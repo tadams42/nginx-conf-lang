@@ -8,14 +8,22 @@ rustdocflags = ["-D", "warnings"]
 
 [alias]
 
-self-clean = ["clean", "--package", "nginx-conf-lang"]
+self-clean = [
+    "clean",
+    "--package",
+    "nginx-conf-lang",
+    "--package",
+    "nginx-conf-ls",
+    "--package",
+    "nginx-conf-fmt",
+]
 
 # Linting requires `--all-targets` and `--all-features` so that it lints both, the code using
 # optional crate features and the code for tests
 chk = ["check", "--workspace", "--all-targets", "--all-features"]
 clp = ["clippy", "--no-deps", "--workspace", "--all-targets", "--all-features"]
 
-docs = ["doc", "--no-deps", "--all-features", "--package", "nginx-conf-lang"]
+docs = ["doc", "--no-deps", "--all-features", "--workspace"]
 
 # Running tests requires `--all-features` so that tests using optional crate features are also ran
 tests = ["test", "--workspace", "--all-features"]

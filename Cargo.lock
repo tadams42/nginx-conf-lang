@@ -3,5 +3,19 @@
 version = 4
 
 [[package]]
+name = "nginx-conf-fmt"
+version = "0.1.0"
+dependencies = [
+ "nginx-conf-lang",
+]
+
+[[package]]
 name = "nginx-conf-lang"
 version = "0.1.0"
+
+[[package]]
+name = "nginx-conf-ls"
+version = "0.1.0"
+dependencies = [
+ "nginx-conf-lang",
+]

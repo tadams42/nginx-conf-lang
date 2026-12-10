@@ -1,16 +1,22 @@
-# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
-[package]
-name = "nginx-conf-lang"
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
 authors = ["tadams42"]
 repository = "https://github.com/tadams42/nginx-conf-lang"
+# Nothing from this workspace goes to crates.io; executables are distributed as GitHub release
+# assets instead. Every member inherits this with `publish.workspace = true`.
+publish = false
 
-[package.metadata.release]
-# `cargo release` bumps and commits and tags, but does not publish and does not push:
-# publishing is done by `.github/workflows/publish.yml` when a GitHub release is published, and
-# pushing stays a manual decision.
+# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+
+[workspace.metadata.release]
+# `cargo release` bumps and commits and tags, but does not publish (nothing here goes to
+# crates.io) and does not push (pushing stays a manual decision).
 publish = false
 push = false
 shared-version = true
@@ -19,7 +25,7 @@ pre-release-commit-message = "build: bumped version to v{{version}}"
 # An empty message makes an unannotated (lightweight) tag.
 tag-message = ""
 
-[lints.clippy]
+[workspace.lints.clippy]
 # suspicious
 cast_abs_to_unsigned = "warn"
 empty_line_after_doc_comments = "warn"

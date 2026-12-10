@@ -1,0 +1,17 @@
+[package]
+name = "nginx-conf-lang"
+description = "Nginx configuration language support shared by `nginx-conf-ls` and `nginx-conf-fmt`."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true
+
+# If you want to override a lint for this crate only, you must remove `[lints] workspace = true`
+# and write the whole `[lints.clippy]` section again, with specific lint settings for this crate.

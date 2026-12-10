@@ -2,7 +2,24 @@
 
 Every command below is run from the repository root.
 
-Formatting the code of this crate requires `nightly`:
+## Layout
+
+This is a `cargo` workspace with three crates, none of them published to crates.io:
+
+- `crates/nginx-conf-lang` - library with everything shared between the two executables
+- `crates/nginx-conf-ls` - language server executable
+- `crates/nginx-conf-fmt` - formatter executable
+
+There are two executables, so `cargo run` needs to be told which one to run:
+
+```sh
+cargo run --bin nginx-conf-ls
+cargo run --bin nginx-conf-fmt
+```
+
+## Building, linting and testing
+
+Formatting the code requires `nightly`:
 
 ```sh
 cargo +nightly fmt
@@ -11,7 +28,7 @@ cargo +nightly fmt
 It can be useful to build docs with warnings:
 
 ```sh
-RUSTDOCFLAGS="-D warnings" cargo doc nginx-conf-lang
+RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --workspace
 ```
 
 Linting requires `--all-targets` and `--all-features` so that it lints both, the code using optional
@@ -26,7 +43,7 @@ cargo clippy --no-deps --workspace --all-targets --all-features
 lint of all local source without recompiling dependencies use:
 
 ```sh
-cargo clean --package nginx-conf-lang
+cargo clean --package nginx-conf-lang --package nginx-conf-ls --package nginx-conf-fmt
 cargo clippy --no-deps --workspace --all-targets --all-features
 ```
 
@@ -55,19 +72,16 @@ The release is cut from `main` - there is no release branch.
 
    ```sh
    cargo release version 0.2.0            # dry run, shows what would change
-   cargo release version 0.2.0 --execute  # bumps both manifests
-   cargo release replace --execute        # rewrites the version in the docs
+   cargo release version 0.2.0 --execute  # bumps `[workspace.package].version`
    cargo release commit --execute         # "build: bumped version to v0.2.0"
    cargo release tag --execute            # unannotated tag `v0.2.0`
    ```
 
-   `replace` is a separate step and takes no version argument - it reads the version already in
-   the manifest, so it has to run *after* `version`. Skipping it leaves the `[dependencies]`
-   snippet in `src/lib.rs.md` advertising the previous release.
+   All crates share one version, inherited from `[workspace.package]` in the root `Cargo.toml`.
 
    `[workspace.metadata.release]` in the root `Cargo.toml` sets `publish = false` and `push =
-   false`, so `cargo release` never uploads anything and never pushes. Both remain deliberate
-   manual steps.
+   false`, so `cargo release` never uploads anything and never pushes. Pushing remains a
+   deliberate manual step.
 
 2. Push the commit and the tag:
 
