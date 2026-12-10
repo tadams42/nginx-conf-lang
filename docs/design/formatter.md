@@ -1,0 +1,268 @@
+# Formatter
+
+`nginx-conf-fmt` and the language server's `textDocument/formatting` run the same function,
+`nginx_conf_lang::fmt::format(&str) -> Result<String, FormatError>`. It has **no options**:
+
+- indentation is 2 spaces, never tabs, not configurable (A5)
+- the maximum line width is 100 columns, not configurable, for comments and directives alike (A3, A4)
+- no configuration file, no CLI flag that changes output, no `.editorconfig` lookup. The LSP
+  ignores `FormattingOptions` (`tabSize`, `insertSpaces`) sent by the editor
+
+Any two installations of the same version produce identical output for identical input.
+
+## Example
+
+Input:
+
+```nginx
+http {
+    include mime.types;
+    default_type  application/octet-stream;
+    sendfile on;  keepalive_timeout 65;
+    #comment without space that is quite long and goes on and on, well past the one hundred character limit for sure
+    server {
+
+        listen 80;
+        server_name example.com www.example.com api.example.com static.example.com media.example.com cdn.example.com;
+        location / { try_files $uri $uri/ =404; }
+    }
+    map $http_upgrade $connection_upgrade {
+        default upgrade;
+        '' close;
+    }
+}
+```
+
+Output:
+
+```nginx
+http {
+  include           mime.types;
+  default_type      application/octet-stream;
+  sendfile          on;
+  keepalive_timeout 65;
+  # comment without space that is quite long and goes on and on, well past the one hundred character
+  # limit for sure
+  server {
+    listen      80;
+    server_name example.com
+      www.example.com
+      api.example.com
+      static.example.com
+      media.example.com
+      cdn.example.com;
+    location / {
+      try_files $uri $uri/ =404;
+    }
+  }
+  map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ''      close;
+  }
+}
+```
+
+## Rules
+
+### Indentation and structure
+
+1. Each block level indents by 2 spaces. Top level is column 0.
+2. One statement per line. `a; b;` on one line becomes two lines.
+3. `{` goes on the directive's line, after one space. `}` goes on its own line at the directive's
+   indentation.
+4. Single-line blocks are expanded: `location / { return 200; }` becomes three lines.
+5. An empty block stays on one line: `events {}`. A block that holds only comments is expanded.
+6. Whitespace between arguments becomes exactly one space, except for alignment (below).
+7. Argument text is never changed. Quotes, escapes, case, and variable syntax are kept byte for
+   byte (A7).
+
+### Alignment (A6, A12)
+
+8. A **run** is a sequence of simple directives (ending in `;`, not blocks) at the same level, with
+   no blank line, comment line or block directive between them.
+9. Within a run, the first argument of every directive starts at the same column: the longest name
+   in the run, plus one space. A run of one directive is just name, space, arguments.
+10. There is no cap. One long name (`proxy_next_upstream_timeout`) pushes the whole run right. The
+    way to avoid that is a blank line, which starts a new run.
+11. Inside table blocks (`map`, `geo`, `types`, `split_clients`, `charset_map`) the key is treated
+    as the name, so tables line up as columns by the same rule. No special case is needed.
+12. A directive with no arguments (`ip_hash;`, `http2_push_preload;`) stays in the run (it doesn't
+    split it), but its name is left out of the width calculation, since it has no value to align.
+13. Only the first argument is aligned. Later arguments are separated by single spaces.
+
+### Line width and wrapping (A4, A19)
+
+14. Width is measured in display columns (`unicode-width`) and includes indentation.
+15. A directive whose formatted line (aligned, with `;`) fits in 100 columns is put on one line,
+    even if the input had it on several. Existing line breaks between arguments are not kept.
+    Rules 15 and 16 apply to directives ending in `;`. Block headers (`location ~* "..." {`,
+    `if (...) {`, `map ... {`) are always one line, whatever their length (see F10 in
+    [open-questions.md](open-questions.md)).
+16. A directive that does not fit is wrapped: the name and first argument stay on the first line
+    (at the aligned column), and every further argument goes on its own line, indented one level
+    (2 spaces) deeper than the directive. `;` follows the last argument.
+17. A single token longer than the remaining width is never split. The line is allowed to exceed
+    100 columns. Long URLs and long quoted `log_format` pieces are the usual cases.
+18. A quoted string containing a literal newline is kept as is. Its lines are not re-indented,
+    because the newlines are part of the value.
+
+`log_format` and similar directives that are made of many quoted pieces come out as:
+
+```nginx
+log_format main
+  '$remote_addr - $remote_user [$time_local] "$request" '
+  '$status $body_bytes_sent "$http_referer" '
+  '"$http_user_agent" "$http_x_forwarded_for"';
+```
+
+### Blank lines (D9)
+
+19. Runs of blank lines collapse to one.
+20. No blank lines directly after `{` or directly before `}`.
+21. No blank lines at the start of the file. Exactly one newline at the end.
+22. Otherwise the author's blank lines (zero or one) are kept. They are how authors group
+    directives, and with rule 8 they also control alignment.
+
+### Trailing whitespace, line endings, encoding
+
+23. Trailing whitespace is removed.
+24. Line endings follow the file: if its first line break is CRLF, every line ends in CRLF;
+    otherwise LF (D8). Line-ending policy belongs to git (`.gitattributes`), not to the formatter.
+25. A UTF-8 BOM is left in place (the language server reports it). Non-UTF-8 input is refused.
+
+### Comments (A3)
+
+Comments are where a formatter most easily destroys information. Prose, commented-out
+configuration, ASCII tables and licence headers all start with `#`, and only prose can be safely
+reflowed.
+
+**Placement.**
+
+26. A comment on its own line is indented to the level of the statement that follows it. At the end
+    of a block it is indented to the level of the block's contents.
+27. A trailing comment (`listen 80; # public`) stays on its line, after one space.
+28. If the directive with its trailing comment would exceed 100 columns **without alignment**
+    (name, one space, arguments, one space, comment), the comment moves to its own line directly
+    above the directive and is reflowed like any comment. As a comment line it then ends the run
+    (rule 8). The test ignores alignment on purpose. If it used the aligned width, moving the
+    comment would change the run, the run would change the alignment, and a second format pass
+    could give a different result. A trailing comment that only overflows because of alignment
+    stays where it is, and the line may exceed 100.
+29. A comment between the arguments of a multi-line directive forces the wrapped layout (rule 16),
+    and the comment stays after the argument it followed.
+
+**Normalising the marker.**
+
+30. `#text` becomes `# text` when the character after `#` is a letter or digit. `##`, `#!`, `#-`,
+    `#=`, `#*` and any other punctuation are left alone, so banner lines (`#####`, `# ---`) survive.
+    A lone `#` (an empty comment line) stays `#`. This applies to every comment line, commented-out
+    code included (`#listen 80;` becomes `# listen 80;`). Only `nginx-conf-fmt: off` regions are
+    exempt. "Verbatim" in the table below means the text after the normalised marker.
+
+**Blocks and classification.** Consecutive own-line comments at the same indentation form a
+comment block. Each line of a block is classified, in this order:
+
+| class              | detection                                                                                                                                                  | treatment                              |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| directive control  | `# nginx-conf-fmt: off` / `on` (see rule 36)                                                                                                               | verbatim                               |
+| commented-out code | the text after `#` lexes as nginx and ends with `;`, `{` or `}`, or is a lone `}`                                                                          | verbatim (only re-indented)            |
+| empty              | `#` and nothing else                                                                                                                                       | paragraph separator, kept              |
+| list item          | text starts with `- `, `* `, `+ `, or `N. `/`N) `                                                                                                          | starts a new paragraph, hanging indent |
+| preformatted       | text is indented by 2+ more spaces than the block's first line, or contains a run of 2+ spaces between words (tables), or box-drawing / mostly punctuation | verbatim                               |
+| prose              | everything else                                                                                                                                            | reflowed                               |
+
+The commented-out-code test is syntactic. It must not need the directive database (see
+[architecture.md](architecture.md)), so the formatter's output doesn't depend on which modules the
+database knows.
+
+**Reflow.**
+
+31. A paragraph is a maximal sequence of prose lines. A list item and the lines after it that are
+    indented to its text are one paragraph.
+32. A line ending in `:` ends its paragraph. (`Example:` followed by a commented-out directive is
+    common, and joining them would be wrong even if the next line were prose.)
+33. The words of a paragraph are joined with single spaces and wrapped greedily so that indentation
+    plus `# ` plus text fits in 100 columns. List items wrap with a hanging indent under their text.
+34. A word that cannot fit is placed alone on its line and may exceed 100 columns (URLs).
+35. Comments inside Lua bodies are part of the verbatim body and never touched.
+
+**Escape hatch.**
+
+36. Lines between `# nginx-conf-fmt: off` and `# nginx-conf-fmt: on` (both on their own lines, same
+    block level) are emitted exactly as written. This is for hand-aligned tables and generated
+    sections. Whether to keep it is in [open-questions.md](open-questions.md).
+
+### Embedded Lua (A20)
+
+37. The `*_by_lua_block {` line is formatted like any block directive.
+38. The body is emitted byte for byte. The formatter does not re-indent it, even when the enclosing
+    block's indentation changes. Lua long strings (`[[...]]`) make any re-indentation risky.
+39. The closing `}` is put at the directive's indentation if it is alone on its line. A one-line
+    block (`content_by_lua_block { ngx.say("ok") }`) stays on one line, and rule 4 doesn't apply.
+
+## Refusals (D6)
+
+The formatter returns an error and changes nothing when:
+
+- the file has syntax errors (any `ERROR` node or token)
+- the file is not valid UTF-8
+- the safety check below fails
+
+The language server shows the reason in a message (`window/showMessage`, once per document version)
+and returns no edits. Formatting half-broken input would mean guessing at structure, and a wrong
+guess that the user saves is worse than no formatting.
+
+## Safety net (D7)
+
+After formatting, before returning, the formatter re-lexes its own output and compares it to the
+input:
+
+- the sequence of non-trivia tokens (words, quoted strings, `;`, `{`, `}`, raw bodies) must be
+  identical, byte for byte
+- the sequence of comment words (comment text split on whitespace, with the `#` marker normalised
+  per rule 30) must be identical
+
+Any difference is a formatter bug. The formatter returns `FormatError::Internal` with the first
+mismatch instead of output, so a bug costs a refused format, never a changed config. The check is
+cheap (two linear scans) and stays on in release builds.
+
+Tests additionally check idempotence, `format(format(x)) == format(x)`, on every fixture, on the
+corpus and under fuzzing.
+
+## CLI
+
+```text
+nginx-conf-fmt [OPTIONS] [PATH]...
+
+  PATH            files or directories. Directories are searched recursively for nginx files
+                  (see below), respecting .gitignore. No PATH, or `-`, reads stdin, writes stdout.
+
+  --check         don't write; list files that would change; exit 1 if any would
+  --diff          don't write; print a unified diff; exit 1 if any file would change
+  --stdin-filepath <PATH>
+                  name used in messages when reading stdin
+  --color <auto|always|never>
+  -q, --quiet     only errors
+  -V, --version
+```
+
+Exit codes: `0` success (or nothing to change), `1` `--check`/`--diff` found changes, `2` an input
+could not be formatted (syntax error, I/O error, refusal). With several inputs, every input is
+attempted and the highest exit code wins.
+
+No flag changes the output. Every flag is about which files to touch and how to report.
+
+Directory search picks up `nginx.conf`, `*.conf`, `*.nginx`, `*.conf.template` and the files of
+standard nginx layouts (`sites-available/*`, `sites-enabled/*`, `conf.d/*`, `snippets/*`).
+Anything else has to be named explicitly. Plain `*.conf` is ambiguous on its own, but in a directory
+the user pointed the formatter at it is a reasonable default.
+
+Writes are atomic: write to a temporary file in the same directory, then rename, keeping the
+original permissions.
+
+Integration points beyond the editor:
+
+- a `.pre-commit-hooks.yaml` in this repository, so `pre-commit` users can format on commit, while CI
+  runs `nginx-conf-fmt --check`
+- stdin/stdout mode is what Helix, Neovim's `conform.nvim` and similar tools call for formatting
+  when they don't use the language server

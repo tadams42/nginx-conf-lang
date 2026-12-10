@@ -1,0 +1,280 @@
+# Language server
+
+`nginx-conf-ls` speaks LSP over stdio, built on `lsp-server` and `lsp-types` (A13). It is meant for
+VS Code first. Nothing in it is VS Code-specific, so Neovim, Helix, Zed and Emacs work with plain
+configuration.
+
+Priorities: **P0** is needed for a first usable release, **P1** is what makes it "rich", **P2**
+comes later. Milestones are in [roadmap.md](roadmap.md).
+
+## Capabilities
+
+| LSP feature                            | priority | what it does here                                                                                                              |
+| -------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `textDocument/publishDiagnostics`      | P0       | syntax, context, arity, unknown names, version. See the catalogue below                                                        |
+| `textDocument/formatting`              | P0       | the embedded formatter (A9), the same code as `nginx-conf-fmt`                                                                 |
+| `textDocument/documentSymbol`          | P0       | outline: `http` > `server` (named by `server_name` and `listen`) > `location` (modifier and path), plus `upstream`, `map`, ... |
+| `textDocument/foldingRange`            | P0       | blocks, runs of comment lines, Lua bodies                                                                                      |
+| `textDocument/semanticTokens/full`     | P0       | see "Semantic tokens"                                                                                                          |
+| `textDocument/completion`              | P0/P1    | directive names (P0), arguments (P1). See "Completion"                                                                         |
+| `textDocument/hover`                   | P0/P1    | directive docs (P0), variables, argument values, effective values (P1)                                                         |
+| `textDocument/definition`              | P1       | upstreams, named locations, variables, zones, `log_format` names, include targets                                              |
+| `textDocument/references`              | P1       | the same symbols                                                                                                               |
+| `textDocument/rename`, `prepareRename` | P1       | variables, upstreams, named locations, zones, `log_format` names                                                               |
+| `textDocument/documentLink`            | P1       | `include` and other path arguments open the file                                                                               |
+| `textDocument/signatureHelp`           | P1       | directive syntax with the current argument highlighted. Triggers on space after the name                                       |
+| `textDocument/codeAction`              | P1       | quick fixes listed in the diagnostic catalogue                                                                                 |
+| `textDocument/selectionRange`          | P1       | word → argument → directive → block → parent block                                                                             |
+| `textDocument/inlayHint`               | P1       | closing-brace hints (`} server example.com`), off by default: effective values                                                 |
+| `workspace/symbol`                     | P1       | servers, upstreams, named locations across every root                                                                          |
+| `textDocument/rangeFormatting`         | P2       | formats the smallest run of whole statements covering the range, aligned with its run                                          |
+| `textDocument/codeLens`                | P2       | "N references" on upstreams. "Simulate request" on `server` blocks                                                             |
+| `textDocument/diagnostic` (pull)       | no       | push is universal (D10). Revisit if an editor needs pull                                                                       |
+| `textDocument/onTypeFormatting`        | no       | the editor's indentation rules cover typing. Formatting is a whole-file action                                                 |
+
+Position encoding: the server offers UTF-8 through `general.positionEncodings` when the client lists
+it, and falls back to UTF-16 (which VS Code uses). Conversions go through `line-index`.
+
+Text sync: incremental. Edits are applied to the stored text, then the file is reparsed in full
+(D2).
+
+## Completion
+
+The completion context is computed from the tree at the cursor:
+
+| cursor position                                                    | candidates                                                                                                                        |
+| ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| start of a statement                                               | directives valid in the context, filtered by target version. Snippets insert argument placeholders and `{ }` for block directives |
+| argument of a `Flag`                                               | `on`, `off`                                                                                                                       |
+| argument of an `Enum`                                              | its values, each with a one-line description if the docs have one                                                                 |
+| `Options` argument (`listen`, `server` in `upstream`)              | remaining parameters (`ssl`, `http2`, `default_server`, `backlog=`)                                                               |
+| after `$`                                                          | variables visible here: embedded, prefix families, user-defined, regex captures in scope                                          |
+| `proxy_pass http://`, `fastcgi_pass`, `grpc_pass`, ...             | upstream names, then nothing (hostnames are free text)                                                                            |
+| after `@` in `try_files`, `error_page`                             | named locations                                                                                                                   |
+| `Ref` arguments                                                    | names of the referenced kind (zones, `log_format` names)                                                                          |
+| `Path` arguments                                                   | files and directories, relative to the root's prefix with path mappings applied                                                   |
+| `location` modifier position                                       | `=`, `~`, `~*`, `^~`, `@`                                                                                                         |
+| `return`, `error_page` status position                             | HTTP status codes with reason phrases                                                                                             |
+| `add_header`, `proxy_set_header`, `more_set_headers` name position | common header names                                                                                                               |
+| inside `types { }`                                                 | MIME types                                                                                                                        |
+| inside a Lua body                                                  | nothing. The editor's Lua support handles it                                                                                      |
+
+Trigger characters: `$`, `@`, `/`, `=`. Directive names complete on identifier characters without a
+trigger.
+
+Ordering: exact prefix matches first, then directives from modules already used in the file, then
+the rest alphabetically. Deprecated directives are marked with `CompletionItemTag::Deprecated` and
+sorted last.
+
+## Hover
+
+| target               | content                                                                                                               |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| directive name       | syntax lines, default, contexts, module, "since 1.x" (target-version mismatch marked), the prose, a link to nginx.org |
+| variable use         | embedded: its docs. User-defined: the defining line(s) as a code block                                                |
+| size / time argument | the value in bytes or seconds (`1h30m` → 5400 s)                                                                      |
+| enum value           | its description                                                                                                       |
+| `location` modifier  | what it means and where it falls in matching order                                                                    |
+| upstream / zone ref  | the definition as a code block                                                                                        |
+| any directive (A16)  | **effective value** section: see below                                                                                |
+
+### Effective values
+
+nginx inherits most settings from the enclosing level unless the inner level sets them. Array-type
+directives (`add_header`, `proxy_set_header`, `fastcgi_param`, ...) are replaced as a whole, so one
+`add_header` in a `location` drops every `add_header` from `server`. This trips people up often, and
+the hover makes it visible:
+
+```text
+client_max_body_size  (effective here: 50m)
+  set in   server { } at conf.d/api.conf:12
+  shadows  http { } at nginx.conf:31  (10m)
+  default  1m
+```
+
+For an array-replace directive, hover on any of them in a `location` lists the full effective set
+and the outer entries it discards. The `inherit` field in the directive database
+([directive-db.md](directive-db.md)) drives this. An opt-in inlay hint shows the effective value of
+selected directives at the end of a `location` header.
+
+## Diagnostics catalogue
+
+Every diagnostic has a stable code (shown in the editor, used to disable it in settings and in
+`# nginx-conf-ls: allow(code)` comments, see [open-questions.md](open-questions.md)).
+
+### Correctness (on by default)
+
+| code                      | severity | condition                                                                      | quick fix                          |
+| ------------------------- | -------- | ------------------------------------------------------------------------------ | ---------------------------------- |
+| `syntax`                  | error    | see [syntax.md](syntax.md)                                                     | insert `;` / `}` when obvious      |
+| `unknown-directive`       | error    | name not in the db for this context or any other                               | "did you mean" (edit distance ≤ 2) |
+| `plus-only`               | warning  | NGINX Plus directive                                                           | -                                  |
+| `wrong-context`           | error    | directive exists, but not here. Lists where it is allowed                      | -                                  |
+| `arity`                   | error    | argument count outside the allowed range                                       | -                                  |
+| `invalid-value`           | error    | bad flag, enum, size, time or number                                           | nearest valid enum value           |
+| `duplicate`               | error    | a second non-repeatable directive at the same level                            | remove                             |
+| `duplicate-location`      | error    | two `location` blocks with the same modifier and pattern                       | -                                  |
+| `unknown-variable`        | error    | variable not defined anywhere in the root's `ConfigTree`                       | did you mean                       |
+| `unknown-named-location`  | warning  | `@name` used but never defined                                                 | -                                  |
+| `include-not-found`       | warning  | non-glob include target missing                                                | -                                  |
+| `include-cycle`           | error    | include forms a cycle                                                          | -                                  |
+| `regex`                   | error    | the regex fails to parse (see note below)                                      | -                                  |
+| `needs-quotes`            | error    | unquoted argument where nginx would split at `{` or `;` (a regex with `{2,3}`) | add quotes                         |
+| `default-server-conflict` | error    | two `default_server` for the same address:port                                 | -                                  |
+| `server-name-conflict`    | warning  | same `server_name` on the same address:port twice (nginx warns too)            | -                                  |
+| `version`                 | warning  | directive newer than, or removed before, the target version                    | -                                  |
+| `deprecated`              | warning  | deprecated directive                                                           | replace with successor             |
+| `bom`, `encoding`         | warning  | BOM or non-UTF-8 content                                                       | remove BOM                         |
+
+PCRE note: nginx uses PCRE2, Rust's `regex` crate is a different dialect. Validation should accept
+the PCRE features nginx configs use (lookaround, backreferences, possessive quantifiers, named
+groups `(?<name>)` and `(?P<name>)`). A crate that parses PCRE-compatible syntax (`fancy-regex`'s
+parser, or a small dedicated parser) is needed. When unsure, the check stays silent: a false
+`regex` error is worse than a missed one.
+
+### Hints (on by default, low severity)
+
+| code              | condition                                                                                                               |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `unused-variable` | `map`/`set` variable defined but never read                                                                             |
+| `unused-upstream` | upstream never referenced                                                                                               |
+| `not-an-upstream` | `proxy_pass http://name` where `name` is no upstream. Fine for hostnames, so it is a hint: "resolved by DNS at startup" |
+| `root-unmapped`   | absolute include unresolved, suggests `pathMappings` (once per root)                                                    |
+
+### Pitfall lints (A8, later milestone)
+
+Built on the same framework: a lint is a function over the `ConfigTree` that emits diagnostics with
+a code, default severity and optional fix. Each one can be turned off and given a different
+severity in settings. Planned first set, inspired by gixy:
+
+- `alias-traversal`: `location /files { alias /data/; }` (missing trailing slash on the location)
+- `add-header-dropped`: an inner `add_header` silently discards outer ones (the effective-value
+  machinery already computes this)
+- `if-in-location`: `if` used with anything other than `return`/`rewrite ... last`
+- `proxy-pass-uri-in-regex`: `proxy_pass` with a URI part inside a regex location (a config error in
+  nginx too)
+- `host-header-spoofing`: `$http_host` used where `$host` is safer
+- `ssrf-proxy-pass-variable`: `proxy_pass` built from a request-controlled variable
+- `resolver-missing`: variables in `proxy_pass` without a `resolver`
+- `weak-ssl`: `ssl_protocols` including SSLv3/TLSv1/TLSv1.1
+
+## Semantic tokens
+
+Legend (standard types where they fit, custom ones declared in the legend):
+
+| token type         | applied to                                                             | modifiers                                  |
+| ------------------ | ---------------------------------------------------------------------- | ------------------------------------------ |
+| `keyword`          | known directive names                                                  | `deprecated`                               |
+| `namespace`        | block directives (`http`, `server`, `location`, ...)                   |                                            |
+| `variable`         | `$var` and `${var}`, in words and double-quoted strings                | `declaration`, `defaultLibrary` (embedded) |
+| `string`           | quoted strings, excluding variable ranges                              |                                            |
+| `number`           | numbers, sizes, times                                                  |                                            |
+| `regexp`           | regex arguments                                                        |                                            |
+| `operator`         | `location` modifiers, `if` operators (`=`, `!=`, `~`, `~*`, `-f`, ...) |                                            |
+| `enumMember`       | flag and enum values                                                   |                                            |
+| `function`         | upstream and named-location references                                 | `declaration` at definition                |
+| `comment`          | comments                                                               |                                            |
+| `unknownDirective` | names not in the db (custom type, rendered like an error by default)   |                                            |
+
+The TextMate grammar in the extension gives immediate colouring before the server starts. Semantic
+tokens then refine it (known vs unknown names, variables inside strings, regexes). Lua bodies get
+no semantic tokens; the grammar embeds the Lua grammar there.
+
+## Custom requests and notifications (A16)
+
+All under the `nginx/` prefix. The server announces each one in
+`ServerCapabilities.experimental` (as rust-analyzer does), so a client can check support instead of
+relying on matching versions.
+
+| method                  | kind         | params → result                                                                                                                      |
+| ----------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `nginx/syntaxTree`      | request      | `{ textDocument }` → indented CST dump as text. Debug aid                                                                            |
+| `nginx/resolvedConfig`  | request      | `{ root }` → full text of the resolved config with `# --- from file:line ---` markers, plus a source map so the client can jump back |
+| `nginx/simulateRequest` | request      | see below                                                                                                                            |
+| `nginx/roots`           | request      | → roots, their include graphs, orphan files with inferred contexts                                                                   |
+| `nginx/status`          | notification | server → client: current file's root and context, loading/health state                                                               |
+| `nginx/reloadWorkspace` | request      | rescan roots and re-read every file                                                                                                  |
+
+### Request simulator
+
+Given a request, report which `server` and which `location` nginx picks, and why.
+
+```jsonc
+// params
+{ "root": "file:///.../nginx.conf", "scheme": "https", "host": "api.example.com",
+  "port": 443, "address": "0.0.0.0", "uri": "/v1/users/42?x=1", "method": "GET" }
+
+// result
+{
+  "server":   { "location": { "uri": "...", "range": { ... } }, "reason": "server_name exact match" },
+  "location": { "location": { ... }, "reason": "regex ~ ^/v1/users/(\\d+)$ matched; longest prefix /v1/ had no ^~" },
+  "captures": { "1": "42" },
+  "trace":    [ "listen 443 ssl matched: 3 servers", "...", "..." ]
+}
+```
+
+Algorithm, mirroring nginx:
+
+1. **Server selection.** Keep servers whose `listen` matches address and port (a server without
+   `listen` listens on `*:80`, or `*:8000` when not run as root; the simulator assumes 80). Among
+   them, match `Host` against `server_name` in nginx's order: exact name, longest wildcard starting
+   with `*.`, longest wildcard ending with `.*`, first matching regex in config order. Fall back to
+   the `default_server` for that listen socket, else the first server for it.
+2. **URI normalisation.** Decode `%XX`, resolve `.` and `..`, merge slashes when `merge_slashes` is
+   on (default), and drop the query string for matching.
+3. **Location selection.** Exact `=` match wins immediately. Otherwise remember the longest prefix
+   match; if it has `^~`, it wins. Otherwise test regex locations in config order, with regex
+   locations nested inside the longest prefix match checked first. The first regex match wins;
+   with none, the remembered prefix wins. Then repeat inside the chosen location for nested
+   locations.
+4. **Report** captures (numbered and named) and the directives in the chosen location that could
+   send the request elsewhere: `try_files`, `rewrite`, `return`, `error_page`, `if`. Version 1 lists
+   them without evaluating them. Version 2 follows `rewrite ... last` and `try_files` fallbacks to
+   named locations. Filesystem checks are impossible, so those are always shown as branches.
+
+The same logic is available on the command line (`nginx-conf-ls simulate`, see below). Every step
+gets table-driven tests whose expected results were confirmed against a real nginx.
+
+## Settings (D11)
+
+One JSON object. The server accepts it in `initializationOptions` and also pulls it with
+`workspace/configuration` (section `nginx-conf-lang`) after `initialized` and on
+`workspace/didChangeConfiguration`. Editors that only support one of the two mechanisms still work.
+
+| key                          | type     | default                  | meaning                                                      |
+| ---------------------------- | -------- | ------------------------ | ------------------------------------------------------------ |
+| `roots`                      | string[] | `[]` (discover)          | root config files ([workspace-model.md](workspace-model.md)) |
+| `pathMappings`               | object   | `{}`                     | deployed prefix → workspace path                             |
+| `version`                    | string   | newest stable known      | target nginx version                                         |
+| `modules`                    | string[] | all bundled              | third-party modules to enable (`lua`, `headers-more`, ...)   |
+| `extraDirectives`            | string[] | `[]`                     | user TOML module definitions                                 |
+| `diagnostics.disabled`       | string[] | `[]`                     | diagnostic codes to turn off                                 |
+| `diagnostics.severity`       | object   | `{}`                     | code → `error`/`warning`/`info`/`hint`                       |
+| `diagnostics.workspace`      | bool     | `true`                   | report for every reachable file, not just open ones          |
+| `inlayHints.closingBrace`    | bool     | `true`                   |                                                              |
+| `inlayHints.effectiveValues` | bool     | `false`                  |                                                              |
+| `lints.enable`               | bool     | `false` until lints ship |                                                              |
+
+There are deliberately **no formatter settings** (A5).
+
+## CLI subcommands (D12)
+
+The server binary doubles as a command-line front end to the analysis code, so CI and terminals can
+use it without an editor:
+
+```sh
+nginx-conf-ls                                  # LSP over stdio (what editors start)
+nginx-conf-ls check [--root nginx.conf] [--format human|json] [--version 1.26]
+nginx-conf-ls simulate --root nginx.conf https://api.example.com/v1/users/42
+```
+
+`check` exits non-zero when any error-level diagnostic is reported. It is the CI counterpart of the
+editor experience, and it doesn't need nginx installed (unlike `nginx -t`, which A11 ruled out for
+the editor as well).
+
+## Logging and diagnostics of the server itself
+
+- Logs go to stderr (the editor shows them in an output channel), level set by `NGINX_CONF_LS_LOG`
+  (`tracing` with an env filter).
+- `--version` prints the version, the git commit and the nginx version range of the embedded
+  database.

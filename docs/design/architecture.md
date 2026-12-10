@@ -1,0 +1,160 @@
+# Architecture
+
+## Crates
+
+The workspace keeps its three crates and gains one:
+
+| crate             | kind | depends on        | contents                                                                 |
+| ----------------- | ---- | ----------------- | ------------------------------------------------------------------------ |
+| `nginx-conf-lang` | lib  | -                 | syntax, directive db, workspace model, analysis, formatter               |
+| `nginx-conf-ls`   | bin  | `nginx-conf-lang` | LSP main loop, LSP type conversion, feature handlers, `check` subcommand |
+| `nginx-conf-fmt`  | bin  | `nginx-conf-lang` | formatter CLI                                                            |
+| `xtask`           | bin  | -                 | regenerates the directive data (never a dependency of anything)          |
+
+`xtask` follows the repository rules in `CLAUDE.md`: `publish.workspace = true`,
+`[lints] workspace = true`, and an entry in the `self-clean` alias. A `cargo xtask` alias
+(`run --package xtask --`) goes into `.cargo/config.toml`. It is the only crate allowed network
+access and heavy dependencies (git, XML parsing), so those never reach the shipped binaries.
+
+The library is one crate with modules (A17). Splitting it into `-syntax`, `-db`, `-fmt` crates
+would enforce layering at compile time, but at this size a module boundary plus review is enough.
+Revisit if incremental compile times of the library start to hurt the LSP edit-build loop.
+
+## Library modules
+
+```text
+crates/nginx-conf-lang/src/
+  syntax/        lexer, parser, SyntaxKind, rowan tree, typed AST wrappers     (syntax.md)
+  db/            directive and variable model, embedded data, overlays, versions (directive-db.md)
+  workspace/     virtual file system, roots, path mappings, include graph       (workspace-model.md)
+  analysis/      contexts, symbol tables, diagnostics, effective values, simulator
+  fmt/           formatter                                                      (formatter.md)
+  text/          line index, UTF-8/UTF-16 offset conversion
+```
+
+Layering, enforced by review: `syntax` depends on nothing. `db` depends on nothing. `fmt` depends
+on `syntax` and `text` only. It must not need `db`: the formatter has to give the same output
+whether or not a directive is known. (The one place it is tempting is detecting commented-out
+directives in comments; that uses a syntactic test instead, see [formatter.md](formatter.md).)
+`workspace` and `analysis` sit on top of `syntax` and `db`.
+
+### Why analysis lives in the library (D3)
+
+Only the language server uses `analysis` today. It still goes into the library because a second
+consumer is likely: a CI-oriented `check` mode, a future linter binary, or tests that should not
+have to start an LSP session. The LSP-specific part (mapping to `lsp-types`, request routing,
+capabilities) stays in `nginx-conf-ls`.
+
+Feature handlers (completion, hover, ...) live in `nginx-conf-ls` and build `lsp-types` values
+directly. rust-analyzer has an extra LSP-agnostic `ide` layer because it serves many front ends.
+This project has one, so that layer would be conversion code with nothing to show for it.
+
+## Data flow
+
+```text
+ text ──lexer──▶ tokens ──parser──▶ green tree (rowan, lossless)
+                                         │
+                       ┌─────────────────┴───────────────────┐
+                       ▼                                     ▼
+                  fmt::format                       workspace::IncludeGraph
+                       │                         (roots, include sites, globs)
+                       ▼                                     ▼
+                 formatted text                  analysis::ConfigTree per root
+                                       (directives with their resolved context and source spans)
+                                                             │
+                                                             ▼
+                                   symbol tables, diagnostics, effective values, simulator
+```
+
+A `ConfigTree` is the logical configuration of one root with every `include` expanded. The same
+file can appear in it more than once, once per include site, and each appearance has its own
+context. See [workspace-model.md](workspace-model.md).
+
+## No incremental computation framework (D2)
+
+nginx configurations are small. A large real-world setup is a few thousand lines across tens of
+files. Reparsing an edited file from scratch and rebuilding the `ConfigTree` of the roots that
+include it should take well under a millisecond per thousand lines. `salsa` would add a lot of
+conceptual weight for no measurable gain.
+
+The plan:
+
+1. On every change, reparse the changed file fully.
+2. Rebuild the include graph edges leaving that file.
+3. Rebuild the `ConfigTree` for each root that reaches the file.
+4. Recompute diagnostics for files in those roots (debounced, see below).
+
+Add a benchmark over a synthetic 20k-line config in milestone M4. If step 3 or 4 becomes visible
+in latency, cache per-file analysis results keyed by (file version, context) before reaching for a
+framework.
+
+## Threading (lsp-server)
+
+`lsp-server` gives a synchronous message loop over stdio with a crossbeam channel. The model:
+
+- The main loop owns the mutable state: open documents, VFS, include graph, settings.
+- Requests that only read (hover, completion, goto, ...) run on the main thread against the
+  current state. They take microseconds to low milliseconds, so the complexity of a worker pool
+  and snapshots (rust-analyzer's approach) is not justified at the start.
+- Diagnostics are computed after edits settle: a 150 ms debounce timer, then one pass, then
+  `publishDiagnostics` for files whose diagnostics changed.
+- `$/cancelRequest` is accepted and answered with `RequestCancelled` if the request has not
+  started. Since requests finish quickly, nothing cancels mid-flight.
+- If profiling later shows a slow request (likely candidates: workspace symbols over many roots,
+  the request simulator), move read-only requests onto a small thread pool fed with an `Arc`
+  snapshot of the state. Keeping state immutable after each update (rebuild instead of mutate in
+  place) makes that move cheap later.
+
+## Error handling
+
+- Library code returns `Result` with `thiserror` error enums per module.
+- The binaries use `anyhow` (or plain boxed errors) at the top level.
+- The language server must never exit because of a bad file. Every handler runs under
+  `std::panic::catch_unwind`. A panic is logged and answered with an `InternalError` response, so
+  a parser bug costs one request, not the session.
+
+## Testing strategy
+
+- **Parser.** `insta` snapshot tests of the CST debug dump for each grammar case. Every error
+  recovery path gets a test.
+- **Round trip.** For every input, the text of the tree equals the input, byte for byte. This is
+  checked as a property test (`proptest`) and with `cargo-fuzz` against the lexer and parser.
+- **Formatter.** Input/output file pairs under `tests/fmt/` plus three invariants checked on every
+  pair and on the corpus: idempotence, token-stream equivalence, and no line over 100 columns
+  unless it holds an unbreakable token.
+- **Corpus.** Real configurations with permissive licences, vendored as test data with their
+  licence files: the configs in nginx's own `nginx-tests` repository (BSD-2-Clause), the h5bp
+  `server-configs-nginx` project (MIT) and the default configs shipped by distributions. Every
+  corpus file must parse without errors, format idempotently and pass equivalence. Licences to
+  verify when vendoring.
+- **LSP features.** Fixture tests in the style of rust-analyzer: a multi-file fixture in one
+  string, with a `$0` cursor marker, checked against expected output with `expect-test` or
+  `insta`. Example:
+
+  ```text
+  //- /nginx.conf
+  http { include conf.d/*.conf; upstream backend { server 127.0.0.1:8080; } }
+  //- /conf.d/site.conf
+  server { location / { proxy_pass http://back$0end; } }
+  ```
+
+- **LSP protocol.** A few end-to-end tests that drive the binary over stdio
+  (`initialize`, `didOpen`, `formatting`, `shutdown`) to cover the main loop and capability
+  negotiation.
+
+## Dependencies (initial picks)
+
+| purpose                | crate                                  | note                                                                 |
+| ---------------------- | -------------------------------------- | -------------------------------------------------------------------- |
+| lossless tree          | `rowan`                                | D1                                                                   |
+| LSP transport, types   | `lsp-server`, `lsp-types`              | A13                                                                  |
+| line/column mapping    | `line-index`                           | from rust-analyzer, handles UTF-16                                   |
+| display width          | `unicode-width`                        | the 100-column limit counts display width                            |
+| data (de)serialisation | `serde`, `serde_json`, `toml`          |                                                                      |
+| glob for `include`     | `glob` or `globset`                    | must match nginx's `glob(3)` semantics                               |
+| file discovery in CLI  | `ignore`                               | respects `.gitignore`                                                |
+| fuzzy matching         | `strsim`                               | "did you mean" suggestions                                           |
+| regex validation       | `regex-syntax` or `fancy-regex` parser | PCRE is not Rust regex. See [language-server.md](language-server.md) |
+| tests                  | `insta`, `expect-test`, `proptest`     | dev-dependencies                                                     |
+
+Check each crate's maintenance status when adding it. These are first candidates, not commitments.
