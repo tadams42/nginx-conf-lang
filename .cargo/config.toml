@@ -1,0 +1,32 @@
+[build]
+# Doc warnings (broken intra-doc links, ...) are errors here, so `cargo docs` catches them.
+#
+# This must be `[build] rustdocflags` and not `[env] RUSTDOCFLAGS`: `cargo` reads `RUSTDOCFLAGS`
+# from its own environment when it starts, while `[env]` only populates the environment of the
+# processes that `cargo` afterwards spawns. An `[env]` entry has no effect on rustdoc lints at all.
+rustdocflags = ["-D", "warnings"]
+
+[alias]
+
+self-clean = ["clean", "--package", "nginx-conf-lang"]
+
+# Linting requires `--all-targets` and `--all-features` so that it lints both, the code using
+# optional crate features and the code for tests
+chk = ["check", "--workspace", "--all-targets", "--all-features"]
+clp = ["clippy", "--no-deps", "--workspace", "--all-targets", "--all-features"]
+
+docs = ["doc", "--no-deps", "--all-features", "--package", "nginx-conf-lang"]
+
+# Running tests requires `--all-features` so that tests using optional crate features are also ran
+tests = ["test", "--workspace", "--all-features"]
+
+# `nextest` is cool and fast(!!) tests runner but it doesn't support `doctests`
+# If using it, remember to also run `cargo test --doc` or our alias `cargo tests --doc`
+nextests = [
+    "nextest",
+    "run",
+    "--workspace",
+    "--all-features",
+    "--show-progress",
+    "only",
+]

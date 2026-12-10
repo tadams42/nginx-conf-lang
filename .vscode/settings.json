@@ -1,0 +1,4 @@
+{
+  "vim.textwidth": 100,
+  "editor.rulers": [100]
+}

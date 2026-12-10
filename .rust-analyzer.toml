@@ -1,0 +1,68 @@
+# Note: support for `.rust-analyzer.toml` is very much incomplete and WIP.
+# This file serves only as a documentation on how we'd like to have `rust-analyzer` set up.
+#
+# For VSCode, the only way to do it is to add following to your user `settings.json` or to
+# `settings: {}` block in `.code-workspace`:
+#
+# ```
+# "rust-analyzer.cargo.allTargets": true,
+# "rust-analyzer.cargo.features": "all",
+# "rust-analyzer.check.command": "clippy",
+# "rust-analyzer.check.features": "all",
+# "rust-analyzer.check.allTargets": true,
+# // "rust-analyzer.rustfmt.overrideCommand": [
+# //   "rustup",
+# //   "run",
+# //   "nightly",
+# //   "rustfmt",
+# //   "--",
+# // ],
+# "rust-analyzer.rustfmt.extraArgs": ["+nightly"],
+# ```
+#
+# Adding it to folder settings in `./.vscode/settings.json` WILL NOT work.
+
+###########################################################
+[cargo]
+# List of features to activate.
+# Default: []
+# Set this to "all" to pass --all-features to cargo.
+features = "all"
+
+# Pass --all-targets to cargo invocation.
+allTargets = true
+
+# Extra arguments that are passed to every cargo invocation.
+# Default: []
+# extraArgs =
+
+# Whether to skip fetching dependencies. If set to “true”, the analysis is performed entirely
+# offline, and Cargo metadata for dependencies is not fetched.
+# Default: false
+# noDeps =
+
+###########################################################
+[check]
+# Cargo command to use for cargo check.
+# Default: "check"
+command = "clippy"
+
+# Extra arguments for cargo check.
+# Default: []
+extraArgs = [
+    # Check all packages in the workspace
+    "--workspace",
+    # Run Clippy only on the given crate, without linting the dependencies
+    "--no-deps",
+]
+
+# Defaults to cargo.features.
+features = "all"
+
+# Defaults to cargo.allTargets.
+allTargets = true
+
+###########################################################
+[rustfmt]
+extraArgs = ["+nightly"]
+# overrideCommand = ["rustup", "run", "nightly", "rustfmt", "--"]
