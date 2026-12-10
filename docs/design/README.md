@@ -21,7 +21,7 @@ can be argued against the original reasoning instead of guessed at.
 
 ## Decision log
 
-"Asked" rows were settled in the design interview on 2026-12-10 (A21 to A30 in a second round on formatter details, A31 to A37 in a third round on the language server and the project). "Default" rows were picked by the
+"Asked" rows were settled in the design interview on 2026-12-10 (A21 to A30 in a second round on formatter details, A31 to A38 in a third round on the language server and the project). "Default" rows were picked by the
 author of these docs because they have a conventional answer. They are listed so they can be
 overruled; the reasoning is in the linked document, and the ones most worth a second look are
 repeated in [open-questions.md](open-questions.md).
@@ -67,6 +67,7 @@ repeated in [open-questions.md](open-questions.md).
 | A35 | completion with several contexts | Directives valid in every context first, the rest after, labelled (L4)                                                                        |
 | A36 | settings prefix                  | `nginx-conf-lang.*` (P2)                                                                                                                      |
 | A37 | nginx forks                      | Data model keeps a `source` field and the `flavor` setting name is reserved. No fork data shipped (P3)                                        |
+| A38 | project settings file            | Server and CLI read `nginx-conf.json` (JSONC) from the workspace folder top. Editor settings override it where set (L6)                       |
 
 ### Default (overrule freely)
 

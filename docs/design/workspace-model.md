@@ -20,7 +20,8 @@ against the directory of the main config file, not the directory of the file con
 
 Discovery, in order:
 
-1. **`roots` setting.** A list of files. If set, nothing is discovered.
+1. **`roots` setting**, from `nginx-conf.json` or the editor (A38). A list of files. If set,
+   nothing is discovered.
 2. **Workspace scan.** Every file named `nginx.conf` in a workspace folder (respecting
    `.gitignore`, skipping `node_modules`, `target`, `.git`) is a root.
 3. **Walk-up.** For a file outside every root found so far, walk up its ancestor directories

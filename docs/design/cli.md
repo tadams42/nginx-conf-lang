@@ -50,7 +50,8 @@ nginx-conf check [OPTIONS] [PATH]...
   --nginx-version <V>  target nginx version (the `version` setting)
   --path-mapping <DEPLOYED=LOCAL>
                        repeatable, the `pathMappings` setting
-  --config <FILE>      read settings from a JSON file with the same schema as the editor settings
+  --config <FILE>      use this settings file instead of discovering `nginx-conf.json`
+  --no-config          ignore any `nginx-conf.json`
   --format <human|json|github>
                        `github` prints GitHub Actions annotations
   --deny <SEVERITY>    lowest severity that fails the run (default: error)
@@ -59,9 +60,11 @@ nginx-conf check [OPTIONS] [PATH]...
 Exit codes: `0` nothing at or above the `--deny` severity, `1` diagnostics found, `2` usage or I/O
 error. In-file `# nginx-conf: allow(...)` comments apply as in the editor.
 
-The settings file option exists so that CI and the editor can share one configuration. Whether the
-server should also read such a file from the workspace (a `nginx-conf.json` next to `nginx.conf`)
-is left open: see [open-questions.md](open-questions.md).
+`check` and `simulate` read the same `nginx-conf.json` the editor uses (A38,
+[language-server.md](language-server.md#project-settings-file-a38)), so CI and the editor agree
+without extra flags. Without `--config`, they look in the current directory and then walk up to the
+filesystem root or the enclosing git repository root, whichever comes first. Command-line flags
+override the file.
 
 ## `nginx-conf simulate`
 

@@ -283,6 +283,56 @@ One JSON object. The server accepts it in `initializationOptions` and also pulls
 
 There are deliberately **no formatter settings** (A5).
 
+### Project settings file (A38)
+
+Facts about a configuration (its roots, where it is deployed, which nginx it targets, which
+diagnostics the team has agreed to ignore) belong in the repository, not in each developer's
+editor. The server and the CLI therefore also read `nginx-conf.json`:
+
+```jsonc
+{
+  "$schema": "https://raw.githubusercontent.com/tadams42/nginx-conf-lang/main/nginx-conf.schema.json",
+  "roots": ["deploy/nginx/nginx.conf"],
+  "pathMappings": { "/etc/nginx": "deploy/nginx" },
+  "version": "1.26",
+  "modules": ["lua", "headers-more"],
+  // the legacy vhosts use `if` on purpose
+  "diagnostics": { "disabled": ["if-in-location"] },
+}
+```
+
+**Where it is found.** At the top of each workspace folder. For files opened outside any workspace
+folder (`/etc/nginx` over Remote-SSH), the nearest `nginx-conf.json` walking up from the file's
+directory, so `/etc/nginx/nginx-conf.json` works. Nested files inside a workspace folder are not
+read. A monorepo with several nginx setups lists all of them under `roots` in the one file.
+Per-root overrides (a different `version` for one root) are not supported yet.
+
+**Format.** JSON with comments and trailing commas allowed, since people want to note why a
+diagnostic is disabled. Relative paths (`roots`, `pathMappings` values, `extraDirectives`) resolve
+against the directory holding the file.
+
+**Which keys.** The project keys: `roots`, `pathMappings`, `version`, `modules`,
+`extraDirectives`, `checkPaths`, `diagnostics.disabled`, `diagnostics.severity` and `lints.*`.
+Editor presentation keys (`inlayHints.*`, `diagnostics.workspace`) are editor-only. In the file
+they produce a warning and are ignored. There is no formatter section, because the formatter has
+no settings (A5).
+
+**Precedence.** Built-in defaults, then `nginx-conf.json`, then editor settings, with later sources
+winning per key. Editor settings only win where the user actually set them. VS Code returns
+declared defaults for unset keys, so the extension declares every project key with a `null`
+default, and the server treats `null` as "not set". Objects (`pathMappings`,
+`diagnostics.severity`) merge per entry. Lists replace as a whole.
+
+**Reloading.** The server watches the file through `workspace/didChangeWatchedFiles` and re-reads
+it on change. A file that fails to parse or validate gets diagnostics on itself and a warning in
+`nginx/status`, and the server carries on as if the file didn't exist. The status notification
+also names the settings file in effect, so "why is this diagnostic off?" has a visible answer.
+
+**Schema.** The Rust settings struct derives a JSON Schema (`schemars`). The schema is committed as
+`nginx-conf.schema.json` at the repository root, attached to releases, and contributed by the VS
+Code extension through `jsonValidation`. Editing `nginx-conf.json` in VS Code then gets completion
+and validation with no extra work.
+
 ## Command line
 
 Editors start the server as `nginx-conf lsp`. The same analysis is available without an editor

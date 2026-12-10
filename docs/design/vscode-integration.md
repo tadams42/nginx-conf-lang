@@ -101,7 +101,10 @@ spinner while the workspace is loading.
 ### Settings
 
 The extension exposes the server settings from [language-server.md](language-server.md) under
-`nginx-conf-lang.*` and passes them through unchanged. Its own settings:
+`nginx-conf-lang.*` and passes them through unchanged. Every project key that can also be set in
+`nginx-conf.json` is declared with a `null` default, so the server can tell "not set" from
+"set to the default" and let the project file win (A38). The extension also contributes
+`jsonValidation` for `nginx-conf.json` with the schema from this repository. Its own settings:
 
 | key                               | meaning                                    |
 | --------------------------------- | ------------------------------------------ |
