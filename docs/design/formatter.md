@@ -96,8 +96,7 @@ http {
 15. A directive whose formatted line (aligned, with `;`) fits in 100 columns is put on one line,
     even if the input had it on several. Existing line breaks between arguments are not kept.
     Rules 15 and 16 apply to directives ending in `;`. Block headers (`location ~* "..." {`,
-    `if (...) {`, `map ... {`) are always one line, whatever their length (see F10 in
-    [open-questions.md](open-questions.md)).
+    `if (...) {`, `map ... {`) are always one line, whatever their length (A30).
 16. A directive that does not fit is wrapped: the name and first argument stay on the first line
     (at the aligned column), and every further argument goes on its own line, indented one level
     (2 spaces) deeper than the directive. `;` follows the last argument.
@@ -141,13 +140,10 @@ reflowed.
 26. A comment on its own line is indented to the level of the statement that follows it. At the end
     of a block it is indented to the level of the block's contents.
 27. A trailing comment (`listen 80; # public`) stays on its line, after one space.
-28. If the directive with its trailing comment would exceed 100 columns **without alignment**
-    (name, one space, arguments, one space, comment), the comment moves to its own line directly
-    above the directive and is reflowed like any comment. As a comment line it then ends the run
-    (rule 8). The test ignores alignment on purpose. If it used the aligned width, moving the
-    comment would change the run, the run would change the alignment, and a second format pass
-    could give a different result. A trailing comment that only overflows because of alignment
-    stays where it is, and the line may exceed 100.
+28. A trailing comment is never moved or reflowed, even when it makes the line longer than 100
+    columns (F4). Like an unbreakable token (rule 17), it is allowed to overflow. The trailing
+    comment is also left out of the width test in rules 15 and 16, so a long comment never forces a
+    directive to wrap. When a directive does wrap, its trailing comment stays after the `;`.
 29. A comment between the arguments of a multi-line directive forces the wrapped layout (rule 16),
     and the comment stays after the argument it followed.
 
@@ -190,7 +186,7 @@ database knows.
 
 36. Lines between `# nginx-conf-fmt: off` and `# nginx-conf-fmt: on` (both on their own lines, same
     block level) are emitted exactly as written. This is for hand-aligned tables and generated
-    sections. Whether to keep it is in [open-questions.md](open-questions.md).
+    sections. Kept by decision A27.
 
 ### Embedded Lua (A20)
 

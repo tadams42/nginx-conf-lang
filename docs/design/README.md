@@ -19,35 +19,45 @@ can be argued against the original reasoning instead of guessed at.
 
 ## Decision log
 
-"Asked" rows were settled in the design interview on 2026-12-10. "Default" rows were picked by the
+"Asked" rows were settled in the design interview on 2026-12-10 (A21 to A30 in a second round on formatter details). "Default" rows were picked by the
 author of these docs because they have a conventional answer. They are listed so they can be
 overruled; the reasoning is in the linked document, and the ones most worth a second look are
 repeated in [open-questions.md](open-questions.md).
 
 ### Asked
 
-| #   | topic                    | decision                                                                                                  |
-| --- | ------------------------ | --------------------------------------------------------------------------------------------------------- |
-| A1  | file context             | Auto-discover root `nginx.conf`, walk the include graph, `roots` setting overrides, inference for orphans |
-| A2  | directive coverage       | All nginx OSS modules plus popular third-party modules. NGINX Plus and forks are out of scope for now     |
-| A3  | comment width            | Guarded paragraph reflow to 100 columns. Commented-out code, lists and preformatted blocks are left alone |
-| A4  | directive width          | Directives wrap at 100 columns too                                                                        |
-| A5  | indentation              | 2 spaces, hardcoded. The formatter has **no** configuration at all                                        |
-| A6  | alignment                | Values of consecutive directives are aligned into a column                                                |
-| A7  | quotes                   | Preserved byte for byte                                                                                   |
-| A8  | gixy-style pitfall lints | Framework designed now, lints shipped in a later milestone                                                |
-| A9  | formatting in the editor | The language server embeds the formatter (`textDocument/formatting`)                                      |
-| A10 | binary distribution      | Platform-specific VSIX with the server binary bundled, `server.path` override                             |
-| A11 | running `nginx -t`       | No                                                                                                        |
-| A12 | alignment outliers       | Pure alignment to the longest name in a run, no cap                                                       |
-| A13 | LSP framework            | `lsp-server` + `lsp-types` (synchronous, rust-analyzer's crate)                                           |
-| A14 | directive data source    | `xtask` scrapes nginx.org XML docs, cross-checks nginx C sources, TOML overlays for the rest              |
-| A15 | VS Code language id      | `nginx` (lowercase)                                                                                       |
-| A16 | extra features           | Request router simulator, resolved-config view, effective-value hover, syntax tree view                   |
-| A17 | crate split              | One library with modules, plus an `xtask` crate                                                           |
-| A18 | nginx version awareness  | Per-directive since/deprecated data and a target-version setting                                          |
-| A19 | wrap style               | First argument stays on the directive line, then one argument per line, one level deeper                  |
-| A20 | embedded Lua blocks      | Body kept verbatim                                                                                        |
+| #   | topic                       | decision                                                                                                  |
+| --- | --------------------------- | --------------------------------------------------------------------------------------------------------- |
+| A1  | file context                | Auto-discover root `nginx.conf`, walk the include graph, `roots` setting overrides, inference for orphans |
+| A2  | directive coverage          | All nginx OSS modules plus popular third-party modules. NGINX Plus and forks are out of scope for now     |
+| A3  | comment width               | Guarded paragraph reflow to 100 columns. Commented-out code, lists and preformatted blocks are left alone |
+| A4  | directive width             | Directives wrap at 100 columns too                                                                        |
+| A5  | indentation                 | 2 spaces, hardcoded. The formatter has **no** configuration at all                                        |
+| A6  | alignment                   | Values of consecutive directives are aligned into a column                                                |
+| A7  | quotes                      | Preserved byte for byte                                                                                   |
+| A8  | gixy-style pitfall lints    | Framework designed now, lints shipped in a later milestone                                                |
+| A9  | formatting in the editor    | The language server embeds the formatter (`textDocument/formatting`)                                      |
+| A10 | binary distribution         | Platform-specific VSIX with the server binary bundled, `server.path` override                             |
+| A11 | running `nginx -t`          | No                                                                                                        |
+| A12 | alignment outliers          | Pure alignment to the longest name in a run, no cap                                                       |
+| A13 | LSP framework               | `lsp-server` + `lsp-types` (synchronous, rust-analyzer's crate)                                           |
+| A14 | directive data source       | `xtask` scrapes nginx.org XML docs, cross-checks nginx C sources, TOML overlays for the rest              |
+| A15 | VS Code language id         | `nginx` (lowercase)                                                                                       |
+| A16 | extra features              | Request router simulator, resolved-config view, effective-value hover, syntax tree view                   |
+| A17 | crate split                 | One library with modules, plus an `xtask` crate                                                           |
+| A18 | nginx version awareness     | Per-directive since/deprecated data and a target-version setting                                          |
+| A19 | wrap style                  | First argument stays on the directive line, then one argument per line, one level deeper                  |
+| A20 | embedded Lua blocks         | Body kept verbatim                                                                                        |
+| A21 | wrapped continuation indent | One level (2 spaces) deeper than the directive, not the value column (F1)                                 |
+| A22 | wrapped directive in a run  | Takes part in the run like any directive (F2)                                                             |
+| A23 | trailing comments in a run  | Not aligned, one space before `#` (F3)                                                                    |
+| A24 | overlong trailing comment   | Never moved or reflowed. The line may exceed 100 (F4)                                                     |
+| A25 | blank lines                 | Author's 0 or 1 kept, none after `{` or before `}` (F5, confirms D9)                                      |
+| A26 | `#text` marker              | Becomes `# text` everywhere, commented-out code included (F6)                                             |
+| A27 | escape hatch                | `# nginx-conf-fmt: off` / `on` kept (F7)                                                                  |
+| A28 | empty blocks                | `events {}` on one line (F8)                                                                              |
+| A29 | line endings                | Follow the file (F9, confirms D8)                                                                         |
+| A30 | overlong block headers      | Never wrapped (F10)                                                                                       |
 
 ### Default (overrule freely)
 

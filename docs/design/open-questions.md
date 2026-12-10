@@ -1,60 +1,14 @@
 # Open questions
 
 I picked these defaults without asking, because each one has a reasonable answer. Each would be
-cheap to change now and annoying to change after a release, especially the formatter ones: every
-formatter change rewrites users' files. They are ordered with the most consequential first.
+cheap to change now and annoying to change after a release. They are ordered with the most
+consequential first within each section.
 
 ## Formatter
 
-**F1. Continuation indent of wrapped directives.** Rule 16 puts continuation lines one level (2
-spaces) deeper than the directive. With alignment, the first argument sits at the run's value
-column, so continuations start left of it:
-
-```nginx
-    listen      80;
-    server_name example.com
-      www.example.com;
-```
-
-The alternative is to indent continuations to the value column (`server_name` arguments stacked in
-one column). That looks tidier, but a long name pushes continuations far right and makes re-alignment
-churn bigger. Current choice: one level.
-
-**F2. Does a wrapped directive take part in its run?** Current choice: yes, its name counts like any
-other. The alternative is to treat a wrapped directive as a run boundary, like a block.
-
-**F3. Trailing comments in a run.** Should trailing comments of a run also line up in a column?
-Current choice: no, one space. This follows from "values are aligned" only loosely, and aligned
-trailing comments cause large diffs.
-
-**F4. Overlong trailing comments.** Rule 28 moves a trailing comment above its directive when the
-unaligned line would exceed 100. The width test ignores alignment so that formatting stays
-idempotent, which means a line can still exceed 100 because of alignment padding. The alternatives
-are to never move trailing comments (simpler, breaks the 100-column promise more often), or to
-keep a moved comment attached to its directive so it doesn't end the run (keeps alignment intact,
-but "a comment line ends a run" then gets an exception).
-
-**F5. Blank lines around blocks.** Current choice: keep the author's zero or one blank line. A more
-opinionated rule would force one blank line between sibling blocks (`server`, `location`) and
-between a run of simple directives and a block.
-
-**F6. `#text` → `# text`.** Rule 30 inserts the space for letters and digits. That also turns
-`#listen 80;` into `# listen 80;`, which some people use to tell "disabled code" from prose. Keep?
-
-**F7. `# nginx-conf-fmt: off/on` escape hatch.** Most opinionated formatters have one (rustfmt's
-`#[rustfmt::skip]`, Black's `# fmt: off`). Without it, a hand-aligned table in a comment that the
-classifier misreads as prose has no way out. Current choice: keep it.
-
-**F8. Empty blocks.** `events {}` on one line (current choice), or always `{` and `}` on separate
-lines.
-
-**F9. Line endings.** Current choice: follow the file. The opinionated alternative is always LF.
-
-**F10. Overlong block headers.** Wrapping rules 15 and 16 cover directives that end in `;`. A long
-`location ~* "...long regex..." {` or `if ($http_user_agent ~* "...") {` has no sensible break
-point. One argument per line would split an `if` condition into `($a`, `~*` and `"..."` on separate
-lines, which nginx accepts but no one wants to read. Current choice: block headers never wrap and
-may exceed 100.
+All formatter questions (F1 to F10) were settled in a second interview round on 2026-12-10. The
+answers are rows A21 to A30 in the [decision log](README.md#decision-log) and are written into
+[formatter.md](formatter.md).
 
 ## Language server
 
