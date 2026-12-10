@@ -5,6 +5,9 @@ extension can start after M3, because by then the server is worth bundling.
 
 ## M0. Syntax
 
+- merge the placeholder crates `nginx-conf-ls` and `nginx-conf-fmt` into one binary crate
+  `crates/nginx-conf` with subcommands (A31), and update `CLAUDE.md`, `DEV_NOTES.md`, `README.md`
+  and the `self-clean` alias to match
 - lexer with all rules from [syntax.md](syntax.md), each rule with a test confirmed against real
   `nginx -t`
 - raw Lua block mode
@@ -18,7 +21,7 @@ extension can start after M3, because by then the server is worth bundling.
 - `fmt::format` with every rule in [formatter.md](formatter.md), comment reflow included
 - safety net (token and comment-word equivalence)
 - idempotence and equivalence over fixtures and corpus
-- `nginx-conf-fmt` CLI: paths, stdin, `--check`, `--diff`, exit codes, atomic writes
+- `nginx-conf fmt`: paths, stdin, `--check`, `--diff`, exit codes, atomic writes
 - `.pre-commit-hooks.yaml`
 
 The formatter is useful on its own, so this can be released before the server exists.
@@ -26,7 +29,8 @@ The formatter is useful on its own, so this can be released before the server ex
 ## M2. Directive database
 
 - `xtask` crate, `cargo xtask gen-db`
-- nginx.org XML scraper (licence verified first), C source scraper, version history over tags
+- nginx.org XML scraper, C source scraper, version history over tags
+- `THIRD_PARTY_NOTICES.md` with the nginx.org copyright notice
 - overlay merge, cross-check failures fixed
 - lua-nginx-module and headers-more definitions
 - load-time benchmark
@@ -57,7 +61,7 @@ The formatter is useful on its own, so this can be released before the server ex
 - goto definition, references, rename, workspace symbols
 - argument completion (all rows of the completion table)
 - document links, signature help, code actions for the M4 diagnostics
-- `nginx-conf-ls check`
+- `nginx-conf check`
 
 ## M6. Depth
 
@@ -71,7 +75,7 @@ The formatter is useful on its own, so this can be released before the server ex
 
 - server and location selection as specified in [language-server.md](language-server.md), with
   tests checked against real nginx
-- `nginx/simulateRequest` and `nginx-conf-ls simulate`
+- `nginx/simulateRequest` and `nginx-conf simulate`
 - version 2: following `rewrite ... last` and `try_files` to named locations
 
 ## M8. Pitfall lints (A8)

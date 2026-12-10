@@ -1,6 +1,6 @@
 # Language server
 
-`nginx-conf-ls` speaks LSP over stdio, built on `lsp-server` and `lsp-types` (A13). It is meant for
+`nginx-conf lsp` speaks LSP over stdio, built on `lsp-server` and `lsp-types` (A13). It is meant for
 VS Code first. Nothing in it is VS Code-specific, so Neovim, Helix, Zed and Emacs work with plain
 configuration.
 
@@ -12,7 +12,7 @@ comes later. Milestones are in [roadmap.md](roadmap.md).
 | LSP feature                            | priority | what it does here                                                                                                              |
 | -------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | `textDocument/publishDiagnostics`      | P0       | syntax, context, arity, unknown names, version. See the catalogue below                                                        |
-| `textDocument/formatting`              | P0       | the embedded formatter (A9), the same code as `nginx-conf-fmt`                                                                 |
+| `textDocument/formatting`              | P0       | the embedded formatter (A9), the same code as `nginx-conf fmt`                                                                 |
 | `textDocument/documentSymbol`          | P0       | outline: `http` > `server` (named by `server_name` and `listen`) > `location` (modifier and path), plus `upstream`, `map`, ... |
 | `textDocument/foldingRange`            | P0       | blocks, runs of comment lines, Lua bodies                                                                                      |
 | `textDocument/semanticTokens/full`     | P0       | see "Semantic tokens"                                                                                                          |
@@ -100,7 +100,7 @@ selected directives at the end of a `location` header.
 ## Diagnostics catalogue
 
 Every diagnostic has a stable code (shown in the editor, used to disable it in settings and in
-`# nginx-conf-ls: allow(code)` comments, see [open-questions.md](open-questions.md)).
+`# nginx-conf: allow(code)` comments, see "Suppression comments" below).
 
 ### Correctness (on by default)
 
@@ -134,12 +134,37 @@ parser, or a small dedicated parser) is needed. When unsure, the check stays sil
 
 ### Hints (on by default, low severity)
 
-| code              | condition                                                                                                               |
-| ----------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `unused-variable` | `map`/`set` variable defined but never read                                                                             |
-| `unused-upstream` | upstream never referenced                                                                                               |
-| `not-an-upstream` | `proxy_pass http://name` where `name` is no upstream. Fine for hostnames, so it is a hint: "resolved by DNS at startup" |
-| `root-unmapped`   | absolute include unresolved, suggests `pathMappings` (once per root)                                                    |
+| code                 | condition                                                                                                                                                                                                                                                                                        |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `unused-variable`    | `map`/`set` variable defined but never read                                                                                                                                                                                                                                                      |
+| `unused-upstream`    | upstream never referenced                                                                                                                                                                                                                                                                        |
+| `not-an-upstream`    | `proxy_pass http://name` where `name` is no upstream. Fine for hostnames, so it is a hint: "resolved by DNS at startup"                                                                                                                                                                          |
+| `root-unmapped`      | absolute include unresolved, suggests `pathMappings` (once per root)                                                                                                                                                                                                                             |
+| `path-not-found`     | a path argument (`ssl_certificate`, `root`, `auth_basic_user_file`, ...) names a file that doesn't exist after path mappings. **Off unless `checkPaths` is set** (A34): repositories rarely hold certificates or web roots, while on a live server over Remote-SSH the check is worth turning on |
+| `unused-suppression` | an `allow(...)` comment suppressed nothing                                                                                                                                                                                                                                                       |
+
+### Suppression comments (A32)
+
+A comment on its own line suppresses diagnostics by code:
+
+```nginx
+# nginx-conf: allow(if-in-location)
+location /old {
+  if ($arg_v = 1) { set $legacy 1; }
+}
+```
+
+- Placed directly above a statement, it applies to that statement. If the statement is a block, it
+  applies to everything inside the block as well.
+- Placed before the first directive of a file, it applies to the whole file.
+- Several codes go in one list: `allow(unknown-directive, version)`.
+- Syntax errors (`syntax`) can't be suppressed.
+- An `allow` that suppressed nothing gets the `unused-suppression` hint, so stale suppressions are
+  found.
+
+All in-file control comments share the `# nginx-conf:` prefix (`allow(...)`, `context=...`,
+`fmt off`, `fmt on`). The formatter treats every such line as a control line and never reflows or
+joins it ([formatter.md](formatter.md)).
 
 ### Pitfall lints (A8, later milestone)
 
@@ -232,7 +257,7 @@ Algorithm, mirroring nginx:
    them without evaluating them. Version 2 follows `rewrite ... last` and `try_files` fallbacks to
    named locations. Filesystem checks are impossible, so those are always shown as branches.
 
-The same logic is available on the command line (`nginx-conf-ls simulate`, see below). Every step
+The same logic is available on the command line (`nginx-conf simulate`, see [cli.md](cli.md)). Every step
 gets table-driven tests whose expected results were confirmed against a real nginx.
 
 ## Settings (D11)
@@ -254,27 +279,18 @@ One JSON object. The server accepts it in `initializationOptions` and also pulls
 | `inlayHints.closingBrace`    | bool     | `true`                   |                                                              |
 | `inlayHints.effectiveValues` | bool     | `false`                  |                                                              |
 | `lints.enable`               | bool     | `false` until lints ship |                                                              |
+| `checkPaths`                 | bool     | `false`                  | warn when files named by path arguments don't exist (A34)    |
 
 There are deliberately **no formatter settings** (A5).
 
-## CLI subcommands (D12)
+## Command line
 
-The server binary doubles as a command-line front end to the analysis code, so CI and terminals can
-use it without an editor:
-
-```sh
-nginx-conf-ls                                  # LSP over stdio (what editors start)
-nginx-conf-ls check [--root nginx.conf] [--format human|json] [--version 1.26]
-nginx-conf-ls simulate --root nginx.conf https://api.example.com/v1/users/42
-```
-
-`check` exits non-zero when any error-level diagnostic is reported. It is the CI counterpart of the
-editor experience, and it doesn't need nginx installed (unlike `nginx -t`, which A11 ruled out for
-the editor as well).
+Editors start the server as `nginx-conf lsp`. The same analysis is available without an editor
+through `nginx-conf check` and `nginx-conf simulate`. See [cli.md](cli.md).
 
 ## Logging and diagnostics of the server itself
 
-- Logs go to stderr (the editor shows them in an output channel), level set by `NGINX_CONF_LS_LOG`
+- Logs go to stderr (the editor shows them in an output channel), level set by `NGINX_CONF_LOG`
   (`tracing` with an env filter).
-- `--version` prints the version, the git commit and the nginx version range of the embedded
-  database.
+- `nginx-conf --version` prints the version, the git commit and the nginx version range of the
+  embedded database.

@@ -12,7 +12,8 @@ its debugger integration, its `cargo` integration) has no counterpart here.
 
 `cargo fmt` is a weaker model. rustfmt runs as a separate process through rust-analyzer, which
 here is the language server calling the formatter library directly (A9). So the extension starts
-one binary, and `nginx-conf-fmt` is for terminals, CI and pre-commit.
+one binary, `nginx-conf lsp`. The same binary's `fmt` subcommand covers terminals, CI and
+pre-commit ([cli.md](cli.md)).
 
 Existing nginx extensions (shanoor's `vscode-nginx`, `vscode-nginx-conf-hint`, the
 `nginx-language-server` Python project) are worth reading for their file associations and
@@ -112,8 +113,8 @@ The extension exposes the server settings from [language-server.md](language-ser
 
 ### This repository's side
 
-A release workflow (GitHub Actions, on a `v*` tag) builds both binaries for each target and attaches
-them to the GitHub release:
+A release workflow (GitHub Actions, on a `v*` tag) builds the `nginx-conf` binary for each target and
+attaches it to the GitHub release, together with `THIRD_PARTY_NOTICES.md`:
 
 | VS Code target | Rust target                  | note                             |
 | -------------- | ---------------------------- | -------------------------------- |
@@ -130,8 +131,11 @@ Static musl builds matter more here than for most language servers. A main use c
 `/etc/nginx` on a server over Remote-SSH, where the extension and the server binary run on the
 server, often an older distribution with an old glibc.
 
-Each archive has a SHA-256 checksum next to it. The binaries print their version and commit with
+Each archive has a SHA-256 checksum next to it. The binary prints its version and commit with
 `--version`.
+
+The extension starts the server as `nginx-conf lsp`. `server.path` points at an `nginx-conf`
+binary, and the extension adds the `lsp` argument itself.
 
 ### The extension's side
 
@@ -154,5 +158,5 @@ on the remote side, next to the files.
 ## Other editors
 
 Nothing above is VS Code-only on the server side. The server README should carry copy-paste setups
-for Neovim (`nvim-lspconfig`), Helix (`languages.toml`, with `nginx-conf-fmt` as the external
+for Neovim (`nvim-lspconfig`), Helix (`languages.toml`, with `nginx-conf fmt -` as the external
 formatter or the LSP formatter), Zed and Emacs (`eglot`). Custom requests are optional extras there.

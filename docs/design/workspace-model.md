@@ -83,7 +83,20 @@ What each feature does with more than one context:
 
 ## Orphans
 
-A file no root reaches still gets the best guess:
+A file no root reaches can declare its context with a pragma comment before its first directive
+(A33):
+
+```nginx
+# nginx-conf: context=server
+location / { ... }
+```
+
+Accepted values are the context names in [directive-db.md](directive-db.md), written in lowercase
+with dashes (`main`, `http`, `server`, `location`, `stream-server`, ...), and several can be listed,
+comma-separated. The pragma beats inference. When a root does include the file, the include sites
+win, and a mismatch with the pragma gets a hint, since the pragma has gone stale.
+
+Without a pragma, the server makes its best guess:
 
 | file contains at top level                     | inferred context                                                                                  |
 | ---------------------------------------------- | ------------------------------------------------------------------------------------------------- |

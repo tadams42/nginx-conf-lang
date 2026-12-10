@@ -99,10 +99,10 @@ directives. This gives names, contexts as written for humans, defaults, `since` 
 prose for hover. The prose is converted to Markdown, and internal links are turned into absolute
 nginx.org URLs.
 
-**To verify before scraping:** the licence of the nginx.org site content. The site's source is
-described as originally written by Igor Sysoev under the 2-clause BSD licence, but the repository's
-own `LICENSE` file has to be read and its terms followed (attribution in a `THIRD_PARTY.md` and in
-the binaries' `--version --verbose` output, or whatever it asks).
+**Licence.** The `LICENSE` file of the nginx/nginx.org repository is the 2-clause BSD licence
+(© Igor Sysoev, © Nginx, Inc., checked on 2026-12-10). Embedding the prose is allowed. The
+copyright notice has to ship with the binary; [cli.md](cli.md#licence-notice) says how. Re-check
+the file whenever the scraper is updated.
 
 ### nginx C sources
 

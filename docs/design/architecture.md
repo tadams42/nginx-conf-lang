@@ -2,19 +2,27 @@
 
 ## Crates
 
-The workspace keeps its three crates and gains one:
+One library and one executable (A31), plus a build tool:
 
-| crate             | kind | depends on        | contents                                                                 |
-| ----------------- | ---- | ----------------- | ------------------------------------------------------------------------ |
-| `nginx-conf-lang` | lib  | -                 | syntax, directive db, workspace model, analysis, formatter               |
-| `nginx-conf-ls`   | bin  | `nginx-conf-lang` | LSP main loop, LSP type conversion, feature handlers, `check` subcommand |
-| `nginx-conf-fmt`  | bin  | `nginx-conf-lang` | formatter CLI                                                            |
-| `xtask`           | bin  | -                 | regenerates the directive data (never a dependency of anything)          |
+| crate             | kind | depends on        | contents                                                                       |
+| ----------------- | ---- | ----------------- | ------------------------------------------------------------------------------ |
+| `nginx-conf-lang` | lib  | -                 | syntax, directive db, workspace model, analysis, formatter                     |
+| `nginx-conf`      | bin  | `nginx-conf-lang` | the `nginx-conf` command: `lsp`, `fmt`, `check`, `simulate` ([cli.md](cli.md)) |
+| `xtask`           | bin  | -                 | regenerates the directive data (never a dependency of anything)                |
+
+The workspace today still has the two placeholder binary crates `nginx-conf-ls` and
+`nginx-conf-fmt`. Merging them into `crates/nginx-conf` is the first task of milestone M0. It also
+means updating the dependency-edge rule in `CLAUDE.md`, `DEV_NOTES.md`, the root `README.md` and
+the `self-clean` alias.
+
+The executable is a thin layer. Everything a second front end could want (a WASM playground, a
+different CLI) is in the library. The binary holds argument parsing, terminal output, and the LSP
+glue.
 
 `xtask` follows the repository rules in `CLAUDE.md`: `publish.workspace = true`,
 `[lints] workspace = true`, and an entry in the `self-clean` alias. A `cargo xtask` alias
 (`run --package xtask --`) goes into `.cargo/config.toml`. It is the only crate allowed network
-access and heavy dependencies (git, XML parsing), so those never reach the shipped binaries.
+access and heavy dependencies (git, XML parsing), so those never reach the shipped binary.
 
 The library is one crate with modules (A17). Splitting it into `-syntax`, `-db`, `-fmt` crates
 would enforce layering at compile time, but at this size a module boundary plus review is enough.
@@ -43,9 +51,9 @@ directives in comments; that uses a syntactic test instead, see [formatter.md](f
 Only the language server uses `analysis` today. It still goes into the library because a second
 consumer is likely: a CI-oriented `check` mode, a future linter binary, or tests that should not
 have to start an LSP session. The LSP-specific part (mapping to `lsp-types`, request routing,
-capabilities) stays in `nginx-conf-ls`.
+capabilities) stays in the binary, under `src/lsp/`.
 
-Feature handlers (completion, hover, ...) live in `nginx-conf-ls` and build `lsp-types` values
+Feature handlers (completion, hover, ...) live there too and build `lsp-types` values
 directly. rust-analyzer has an extra LSP-agnostic `ide` layer because it serves many front ends.
 This project has one, so that layer would be conversion code with nothing to show for it.
 
@@ -108,7 +116,7 @@ framework.
 ## Error handling
 
 - Library code returns `Result` with `thiserror` error enums per module.
-- The binaries use `anyhow` (or plain boxed errors) at the top level.
+- The binary uses `anyhow` (or plain boxed errors) at the top level.
 - The language server must never exit because of a bad file. Every handler runs under
   `std::panic::catch_unwind`. A panic is logged and answered with an `InternalError` response, so
   a parser bug costs one request, not the session.

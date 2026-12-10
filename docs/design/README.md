@@ -1,7 +1,8 @@
 # Design
 
-Plans for the nginx language server (`nginx-conf-ls`), the formatter (`nginx-conf-fmt`) and the
-shared library (`nginx-conf-lang`). Nothing here is implemented yet. These documents are the
+Plans for `nginx-conf`, a single executable with a language server (`nginx-conf lsp`), a formatter
+(`nginx-conf fmt`) and command-line checks (`nginx-conf check`, `nginx-conf simulate`), built on
+the shared library `nginx-conf-lang`. Nothing here is implemented yet. These documents are the
 starting point for implementation, and they record why each choice was made so that later changes
 can be argued against the original reasoning instead of guessed at.
 
@@ -13,66 +14,75 @@ can be argued against the original reasoning instead of guessed at.
 | [workspace-model.md](workspace-model.md)       | roots, include graph, how a file learns its context          |
 | [language-server.md](language-server.md)       | every LSP feature, diagnostics, custom requests              |
 | [formatter.md](formatter.md)                   | exact formatting rules, comment reflow, CLI                  |
+| [cli.md](cli.md)                               | the `nginx-conf` executable and its subcommands              |
 | [vscode-integration.md](vscode-integration.md) | what the separate VS Code extension needs from this repo     |
 | [roadmap.md](roadmap.md)                       | milestones in implementation order                           |
 | [open-questions.md](open-questions.md)         | defaults picked without asking, still open to change         |
 
 ## Decision log
 
-"Asked" rows were settled in the design interview on 2026-12-10 (A21 to A30 in a second round on formatter details). "Default" rows were picked by the
+"Asked" rows were settled in the design interview on 2026-12-10 (A21 to A30 in a second round on formatter details, A31 to A37 in a third round on the language server and the project). "Default" rows were picked by the
 author of these docs because they have a conventional answer. They are listed so they can be
 overruled; the reasoning is in the linked document, and the ones most worth a second look are
 repeated in [open-questions.md](open-questions.md).
 
 ### Asked
 
-| #   | topic                       | decision                                                                                                  |
-| --- | --------------------------- | --------------------------------------------------------------------------------------------------------- |
-| A1  | file context                | Auto-discover root `nginx.conf`, walk the include graph, `roots` setting overrides, inference for orphans |
-| A2  | directive coverage          | All nginx OSS modules plus popular third-party modules. NGINX Plus and forks are out of scope for now     |
-| A3  | comment width               | Guarded paragraph reflow to 100 columns. Commented-out code, lists and preformatted blocks are left alone |
-| A4  | directive width             | Directives wrap at 100 columns too                                                                        |
-| A5  | indentation                 | 2 spaces, hardcoded. The formatter has **no** configuration at all                                        |
-| A6  | alignment                   | Values of consecutive directives are aligned into a column                                                |
-| A7  | quotes                      | Preserved byte for byte                                                                                   |
-| A8  | gixy-style pitfall lints    | Framework designed now, lints shipped in a later milestone                                                |
-| A9  | formatting in the editor    | The language server embeds the formatter (`textDocument/formatting`)                                      |
-| A10 | binary distribution         | Platform-specific VSIX with the server binary bundled, `server.path` override                             |
-| A11 | running `nginx -t`          | No                                                                                                        |
-| A12 | alignment outliers          | Pure alignment to the longest name in a run, no cap                                                       |
-| A13 | LSP framework               | `lsp-server` + `lsp-types` (synchronous, rust-analyzer's crate)                                           |
-| A14 | directive data source       | `xtask` scrapes nginx.org XML docs, cross-checks nginx C sources, TOML overlays for the rest              |
-| A15 | VS Code language id         | `nginx` (lowercase)                                                                                       |
-| A16 | extra features              | Request router simulator, resolved-config view, effective-value hover, syntax tree view                   |
-| A17 | crate split                 | One library with modules, plus an `xtask` crate                                                           |
-| A18 | nginx version awareness     | Per-directive since/deprecated data and a target-version setting                                          |
-| A19 | wrap style                  | First argument stays on the directive line, then one argument per line, one level deeper                  |
-| A20 | embedded Lua blocks         | Body kept verbatim                                                                                        |
-| A21 | wrapped continuation indent | One level (2 spaces) deeper than the directive, not the value column (F1)                                 |
-| A22 | wrapped directive in a run  | Takes part in the run like any directive (F2)                                                             |
-| A23 | trailing comments in a run  | Not aligned, one space before `#` (F3)                                                                    |
-| A24 | overlong trailing comment   | Never moved or reflowed. The line may exceed 100 (F4)                                                     |
-| A25 | blank lines                 | Author's 0 or 1 kept, none after `{` or before `}` (F5, confirms D9)                                      |
-| A26 | `#text` marker              | Becomes `# text` everywhere, commented-out code included (F6)                                             |
-| A27 | escape hatch                | `# nginx-conf-fmt: off` / `on` kept (F7)                                                                  |
-| A28 | empty blocks                | `events {}` on one line (F8)                                                                              |
-| A29 | line endings                | Follow the file (F9, confirms D8)                                                                         |
-| A30 | overlong block headers      | Never wrapped (F10)                                                                                       |
+| #   | topic                            | decision                                                                                                                                      |
+| --- | -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| A1  | file context                     | Auto-discover root `nginx.conf`, walk the include graph, `roots` setting overrides, inference for orphans                                     |
+| A2  | directive coverage               | All nginx OSS modules plus popular third-party modules. NGINX Plus and forks are out of scope for now                                         |
+| A3  | comment width                    | Guarded paragraph reflow to 100 columns. Commented-out code, lists and preformatted blocks are left alone                                     |
+| A4  | directive width                  | Directives wrap at 100 columns too                                                                                                            |
+| A5  | indentation                      | 2 spaces, hardcoded. The formatter has **no** configuration at all                                                                            |
+| A6  | alignment                        | Values of consecutive directives are aligned into a column                                                                                    |
+| A7  | quotes                           | Preserved byte for byte                                                                                                                       |
+| A8  | gixy-style pitfall lints         | Framework designed now, lints shipped in a later milestone                                                                                    |
+| A9  | formatting in the editor         | The language server embeds the formatter (`textDocument/formatting`)                                                                          |
+| A10 | binary distribution              | Platform-specific VSIX with the server binary bundled, `server.path` override                                                                 |
+| A11 | running `nginx -t`               | No                                                                                                                                            |
+| A12 | alignment outliers               | Pure alignment to the longest name in a run, no cap                                                                                           |
+| A13 | LSP framework                    | `lsp-server` + `lsp-types` (synchronous, rust-analyzer's crate)                                                                               |
+| A14 | directive data source            | `xtask` scrapes nginx.org XML docs, cross-checks nginx C sources, TOML overlays for the rest                                                  |
+| A15 | VS Code language id              | `nginx` (lowercase)                                                                                                                           |
+| A16 | extra features                   | Request router simulator, resolved-config view, effective-value hover, syntax tree view                                                       |
+| A17 | crate split                      | One library with modules, plus an `xtask` crate                                                                                               |
+| A18 | nginx version awareness          | Per-directive since/deprecated data and a target-version setting                                                                              |
+| A19 | wrap style                       | First argument stays on the directive line, then one argument per line, one level deeper                                                      |
+| A20 | embedded Lua blocks              | Body kept verbatim                                                                                                                            |
+| A21 | wrapped continuation indent      | One level (2 spaces) deeper than the directive, not the value column (F1)                                                                     |
+| A22 | wrapped directive in a run       | Takes part in the run like any directive (F2)                                                                                                 |
+| A23 | trailing comments in a run       | Not aligned, one space before `#` (F3)                                                                                                        |
+| A24 | overlong trailing comment        | Never moved or reflowed. The line may exceed 100 (F4)                                                                                         |
+| A25 | blank lines                      | Author's 0 or 1 kept, none after `{` or before `}` (F5, confirms D9)                                                                          |
+| A26 | `#text` marker                   | Becomes `# text` everywhere, commented-out code included (F6)                                                                                 |
+| A27 | escape hatch                     | `# nginx-conf: fmt off` / `fmt on` kept (F7)                                                                                                  |
+| A28 | empty blocks                     | `events {}` on one line (F8)                                                                                                                  |
+| A29 | line endings                     | Follow the file (F9, confirms D8)                                                                                                             |
+| A30 | overlong block headers           | Never wrapped (F10)                                                                                                                           |
+| A31 | executables                      | One binary, `nginx-conf`, with `lsp`, `fmt`, `check`, `simulate` subcommands. A bare run prints help. The library stays a separate crate (L5) |
+| A32 | suppression comments             | `# nginx-conf: allow(code, ...)` above a statement (and its block), or before the first directive for the whole file (L1)                     |
+| A33 | context pragma                   | `# nginx-conf: context=server` declares an orphan file's context. Include sites win over it (L2)                                              |
+| A34 | missing-path warnings            | Off by default, `checkPaths` setting turns them on (L3)                                                                                       |
+| A35 | completion with several contexts | Directives valid in every context first, the rest after, labelled (L4)                                                                        |
+| A36 | settings prefix                  | `nginx-conf-lang.*` (P2)                                                                                                                      |
+| A37 | nginx forks                      | Data model keeps a `source` field and the `flavor` setting name is reserved. No fork data shipped (P3)                                        |
 
 ### Default (overrule freely)
 
-| #   | topic                        | decision                                                                                    | where                                          |
-| --- | ---------------------------- | ------------------------------------------------------------------------------------------- | ---------------------------------------------- |
-| D1  | CST library                  | `rowan` (rust-analyzer's lossless tree)                                                     | [syntax.md](syntax.md)                         |
-| D2  | incremental computation      | none, full reparse per edit, no `salsa`                                                     | [architecture.md](architecture.md)             |
-| D3  | where LSP feature code lives | analysis in the library, LSP glue and feature handlers in `nginx-conf-ls`                   | [architecture.md](architecture.md)             |
-| D4  | data file format             | generated JSON for scraped data, TOML for overlays and user-supplied modules                | [directive-db.md](directive-db.md)             |
-| D5  | NGINX Plus directives        | recognised (so not "unknown"), reported as Plus-only, never completed                       | [directive-db.md](directive-db.md)             |
-| D6  | formatter on syntax errors   | refuses to format, reports the error                                                        | [formatter.md](formatter.md)                   |
-| D7  | formatter safety net         | token-stream equivalence check after every format, idempotence tests                        | [formatter.md](formatter.md)                   |
-| D8  | line endings                 | keep the file's existing style                                                              | [formatter.md](formatter.md)                   |
-| D9  | blank lines                  | keep at most one; none after `{` or before `}`                                              | [formatter.md](formatter.md)                   |
-| D10 | diagnostics delivery         | push (`publishDiagnostics`), for every file reachable from a root                           | [language-server.md](language-server.md)       |
-| D11 | server configuration         | one JSON object, accepted both as `initializationOptions` and via `workspace/configuration` | [language-server.md](language-server.md)       |
-| D12 | CI diagnostics               | `nginx-conf-ls check` subcommand                                                            | [language-server.md](language-server.md)       |
-| D13 | Linux binaries               | static musl builds, so they run on old server distros over Remote-SSH                       | [vscode-integration.md](vscode-integration.md) |
+| #   | topic                        | decision                                                                                                   | where                                          |
+| --- | ---------------------------- | ---------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
+| D1  | CST library                  | `rowan` (rust-analyzer's lossless tree)                                                                    | [syntax.md](syntax.md)                         |
+| D2  | incremental computation      | none, full reparse per edit, no `salsa`                                                                    | [architecture.md](architecture.md)             |
+| D3  | where LSP feature code lives | analysis in the library, LSP glue and feature handlers in the binary under `src/lsp/`                      | [architecture.md](architecture.md)             |
+| D4  | data file format             | generated JSON for scraped data, TOML for overlays and user-supplied modules                               | [directive-db.md](directive-db.md)             |
+| D5  | NGINX Plus directives        | recognised (so not "unknown"), reported as Plus-only, never completed                                      | [directive-db.md](directive-db.md)             |
+| D6  | formatter on syntax errors   | refuses to format, reports the error                                                                       | [formatter.md](formatter.md)                   |
+| D7  | formatter safety net         | token-stream equivalence check after every format, idempotence tests                                       | [formatter.md](formatter.md)                   |
+| D8  | line endings                 | keep the file's existing style                                                                             | [formatter.md](formatter.md)                   |
+| D9  | blank lines                  | keep at most one; none after `{` or before `}`                                                             | [formatter.md](formatter.md)                   |
+| D10 | diagnostics delivery         | push (`publishDiagnostics`), for every file reachable from a root                                          | [language-server.md](language-server.md)       |
+| D11 | server configuration         | one JSON object, accepted both as `initializationOptions` and via `workspace/configuration`                | [language-server.md](language-server.md)       |
+| D12 | CI diagnostics               | `nginx-conf check`                                                                                         | [cli.md](cli.md)                               |
+| D13 | Linux binaries               | static musl builds, so they run on old server distros over Remote-SSH                                      | [vscode-integration.md](vscode-integration.md) |
+| D14 | nginx.org docs licence       | 2-clause BSD (checked 2026-12-10). The prose is embedded and the copyright notice ships with every release | [cli.md](cli.md)                               |

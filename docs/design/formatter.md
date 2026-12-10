@@ -1,6 +1,6 @@
 # Formatter
 
-`nginx-conf-fmt` and the language server's `textDocument/formatting` run the same function,
+`nginx-conf fmt` and the language server's `textDocument/formatting` run the same function,
 `nginx_conf_lang::fmt::format(&str) -> Result<String, FormatError>`. It has **no options**:
 
 - indentation is 2 spaces, never tabs, not configurable (A5)
@@ -152,7 +152,7 @@ reflowed.
 30. `#text` becomes `# text` when the character after `#` is a letter or digit. `##`, `#!`, `#-`,
     `#=`, `#*` and any other punctuation are left alone, so banner lines (`#####`, `# ---`) survive.
     A lone `#` (an empty comment line) stays `#`. This applies to every comment line, commented-out
-    code included (`#listen 80;` becomes `# listen 80;`). Only `nginx-conf-fmt: off` regions are
+    code included (`#listen 80;` becomes `# listen 80;`). Only `nginx-conf: fmt off` regions and control lines are
     exempt. "Verbatim" in the table below means the text after the normalised marker.
 
 **Blocks and classification.** Consecutive own-line comments at the same indentation form a
@@ -160,7 +160,7 @@ comment block. Each line of a block is classified, in this order:
 
 | class              | detection                                                                                                                                                  | treatment                              |
 | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| directive control  | `# nginx-conf-fmt: off` / `on` (see rule 36)                                                                                                               | verbatim                               |
+| control line       | any line starting `# nginx-conf:` (rule 36, `allow(...)`, `context=`)                                                                                      | verbatim                               |
 | commented-out code | the text after `#` lexes as nginx and ends with `;`, `{` or `}`, or is a lone `}`                                                                          | verbatim (only re-indented)            |
 | empty              | `#` and nothing else                                                                                                                                       | paragraph separator, kept              |
 | list item          | text starts with `- `, `* `, `+ `, or `N. `/`N) `                                                                                                          | starts a new paragraph, hanging indent |
@@ -184,7 +184,7 @@ database knows.
 
 **Escape hatch.**
 
-36. Lines between `# nginx-conf-fmt: off` and `# nginx-conf-fmt: on` (both on their own lines, same
+36. Lines between `# nginx-conf: fmt off` and `# nginx-conf: fmt on` (both on their own lines, same
     block level) are emitted exactly as written. This is for hand-aligned tables and generated
     sections. Kept by decision A27.
 
@@ -225,10 +225,10 @@ cheap (two linear scans) and stays on in release builds.
 Tests additionally check idempotence, `format(format(x)) == format(x)`, on every fixture, on the
 corpus and under fuzzing.
 
-## CLI
+## Command line
 
 ```text
-nginx-conf-fmt [OPTIONS] [PATH]...
+nginx-conf fmt [OPTIONS] [PATH]...
 
   PATH            files or directories. Directories are searched recursively for nginx files
                   (see below), respecting .gitignore. No PATH, or `-`, reads stdin, writes stdout.
@@ -259,6 +259,6 @@ original permissions.
 Integration points beyond the editor:
 
 - a `.pre-commit-hooks.yaml` in this repository, so `pre-commit` users can format on commit, while CI
-  runs `nginx-conf-fmt --check`
+  runs `nginx-conf fmt --check`
 - stdin/stdout mode is what Helix, Neovim's `conform.nvim` and similar tools call for formatting
   when they don't use the language server
