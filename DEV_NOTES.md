@@ -108,7 +108,7 @@ of its own and needs nightly, so neither `cargo chk` nor CI builds it. After cha
 `syntax` API, check that it still compiles:
 
 ```sh
-cargo install cargo-fuzz                      # once
+cargo binstall cargo-fuzz                     # once
 cargo +nightly fuzz build                     # does it still compile?
 cargo +nightly fuzz run parse fuzz/corpus/parse tests/corpus/nginx-tests \
   tests/corpus/lua-nginx-module -- -max_total_time=300 -max_len=65536
