@@ -131,9 +131,10 @@ framework.
   pair and on the corpus: idempotence, token-stream equivalence, and no line over 100 columns
   unless it holds an unbreakable token.
 - **Corpus.** Real configurations with permissive licences, vendored in `tests/corpus/` with their
-  licence files: nginx's own default configs (`conf/`, what distributions ship), the configs in
-  nginx's `nginx-tests` repository (BSD-2-Clause), the h5bp `server-configs-nginx` project (MIT)
-  and the config sections of lua-nginx-module's tests (BSD-2-Clause), which exercise raw blocks.
+  licence files: nginx's own default configs (`conf/`), the default configs of Debian, Ubuntu and
+  Fedora (Alpine's packaging states no licence), the configs in nginx's `nginx-tests` repository
+  (BSD-2-Clause), the h5bp `server-configs-nginx` project (MIT) and the config sections of
+  lua-nginx-module's tests (BSD-2-Clause), which exercise raw blocks.
   Every corpus file must parse without errors, format idempotently and pass equivalence.
 - **LSP features.** Fixture tests in the style of rust-analyzer: a multi-file fixture in one
   string, with a `$0` cursor marker, checked against expected output with `expect-test` or

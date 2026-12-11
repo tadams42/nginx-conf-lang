@@ -1,0 +1,4 @@
+From https://src.fedoraproject.org/rpms/nginx, which has no licence file. Fedora's policy
+(https://docs.fedoraproject.org/en-US/legal/license-field/, "License of Fedora SPEC Files") is
+that spec files and other dist-git content without a licence notice are under the MIT licence,
+equivalent to MIT No Attribution.

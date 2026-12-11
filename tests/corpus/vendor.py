@@ -4,7 +4,8 @@
     python3 -I tests/corpus/vendor.py CLONES_DIR
 
 CLONES_DIR holds `nginx`, `nginx-tests`, `server-configs-nginx` and `lua-nginx-module`, cloned
-from GitHub. Each source's directory here is replaced, and the commits used are printed for the
+from GitHub, and the distribution packaging repositories `debian-nginx`, `ubuntu-nginx` and
+`fedora-nginx` (README.md has the URLs). Each source's directory here is replaced, and the commits used are printed for the
 README. Files are copied byte for byte, and test configs are extracted without changing a byte
 except the placeholders the test harnesses fill in.
 """
@@ -66,6 +67,35 @@ def h5bp(clone: Path) -> None:
             shutil.copy(path, target / relative)
 
 
+def debian_conf(clone: Path, name: str) -> None:
+    """The `debian/conf/` tree of a Debian-style package (Debian, Ubuntu), installed as
+    `/etc/nginx/`. `debian/copyright` puts `debian/*` under BSD-2-Clause."""
+    target = fresh(name)
+    shutil.copy(clone / "debian" / "copyright", target / "LICENSE")
+    conf = clone / "debian" / "conf"
+    for path in sorted(conf.rglob("*")):
+        if path.is_file():
+            relative = path.relative_to(conf)
+            (target / relative).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(path, target / relative)
+
+
+FEDORA_LICENSE = """\
+From https://src.fedoraproject.org/rpms/nginx, which has no licence file. Fedora's policy
+(https://docs.fedoraproject.org/en-US/legal/license-field/, "License of Fedora SPEC Files") is
+that spec files and other dist-git content without a licence notice are under the MIT licence,
+equivalent to MIT No Attribution.
+"""
+
+
+def fedora(clone: Path) -> None:
+    """Fedora's `nginx.conf`. Its other installed configs are upstream's `conf/`, already in
+    `nginx/`, and `instance.conf` is a template with `@INSTANCE@` placeholders."""
+    target = fresh("fedora")
+    (target / "LICENSE").write_text(FEDORA_LICENSE)
+    shutil.copy(clone / "nginx.conf", target / "nginx.conf")
+
+
 def nginx_tests(clone: Path) -> None:
     """Every single-quoted heredoc that is a whole nginx.conf (it has `%%TEST_GLOBALS%%`)."""
     target = fresh("nginx-tests")
@@ -124,7 +154,18 @@ def main() -> None:
     h5bp(clones / "server-configs-nginx")
     nginx_tests(clones / "nginx-tests")
     lua_nginx_module(clones / "lua-nginx-module")
-    for name in ["nginx", "server-configs-nginx", "nginx-tests", "lua-nginx-module"]:
+    debian_conf(clones / "debian-nginx", "debian")
+    debian_conf(clones / "ubuntu-nginx", "ubuntu")
+    fedora(clones / "fedora-nginx")
+    for name in [
+        "nginx",
+        "server-configs-nginx",
+        "nginx-tests",
+        "lua-nginx-module",
+        "debian-nginx",
+        "ubuntu-nginx",
+        "fedora-nginx",
+    ]:
         print(f"{name} {commit(clones / name)}")
 
 
