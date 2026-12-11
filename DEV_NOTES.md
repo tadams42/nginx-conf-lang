@@ -84,6 +84,39 @@ cargo xtask oracle tests/oracle/lexical.toml  # one file
 It writes the results back into the case files. Review that diff like code and commit it. Normal
 test runs and CI only read the recorded results and need no Docker.
 
+## Snapshot tests
+
+Parser tests compare the tree's debug dump with an inline snapshot (`expect-test`). After a
+deliberate change to the tree, rewrite the snapshots and review the diff:
+
+```sh
+UPDATE_EXPECT=1 cargo tests -p nginx-conf-lang
+```
+
+## The corpus
+
+`tests/corpus/` holds real configurations (nginx's defaults, h5bp, nginx-tests,
+lua-nginx-module's tests), each source with its licence. `tests/corpus/README.md` lists the
+sources and commits, and `tests/corpus/vendor.py` regenerates the files from fresh clones. Every
+file must parse without errors. nginx accepts all of them, so a failure is a parser bug, not a
+reason to edit or drop the file.
+
+## Fuzzing
+
+`fuzz/` holds [`cargo-fuzz`](https://github.com/rust-fuzz/cargo-fuzz) targets. It is a workspace
+of its own and needs nightly, so neither `cargo chk` nor CI builds it. After changing the
+`syntax` API, check that it still compiles:
+
+```sh
+cargo install cargo-fuzz                      # once
+cargo +nightly fuzz build                     # does it still compile?
+cargo +nightly fuzz run parse fuzz/corpus/parse tests/corpus/nginx-tests \
+  tests/corpus/lua-nginx-module -- -max_total_time=300 -max_len=65536
+```
+
+New inputs go into the first directory (`fuzz/corpus/parse`, ignored by git). A failing input is
+saved under `fuzz/artifacts/`: turn it into a unit test before fixing the bug.
+
 ## The directive database
 
 `crates/nginx-conf-lang/data/nginx.json` is generated from the nginx.org documentation and the nginx
@@ -114,7 +147,7 @@ The release is cut from `main` - there is no release branch.
    All crates share one version, inherited from `[workspace.package]` in the root `Cargo.toml`.
 
    `[workspace.metadata.release]` in the root `Cargo.toml` sets `publish = false` and `push =
-   false`, so `cargo release` never uploads anything and never pushes. Pushing remains a
+false`, so `cargo release` never uploads anything and never pushes. Pushing remains a
    deliberate manual step.
 
 2. Push the commit and the tag:
@@ -125,7 +158,7 @@ The release is cut from `main` - there is no release branch.
    ```
 
    **Not `--follow-tags`.** That pushes annotated tags only, and `tag-message = ""` makes
-   `cargo release` produce a *lightweight* tag - so `--follow-tags` silently pushes the commit
+   `cargo release` produce a _lightweight_ tag - so `--follow-tags` silently pushes the commit
    and leaves the tag behind, and the GitHub release then has no tag to be created from. Check
    with `git ls-remote --tags origin`.
 

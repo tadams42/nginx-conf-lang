@@ -111,7 +111,7 @@ Update the status column at the end of each session.
 | --- | ------------------------------------------------------------------ | ------- | ---------- | ------ |
 | S1  | foundation: crate merge, CLI skeleton, CI, `xtask`, nginx oracle   | M0      | -          | done   |
 | S2  | lexer                                                              | M0      | S1         | done   |
-| S3  | parser, tree, recovery, corpus, fuzzing                            | M0      | S2         | todo   |
+| S3  | parser, tree, recovery, corpus, fuzzing                            | M0      | S2         | done   |
 | S4  | directive db: scrapers, `nginx.json`                               | M2      | S1         | done   |
 | S5  | directive db: model, loader, overlays, third-party, notices        | M2      | S4         | todo   |
 | S6  | formatter: layout, alignment, wrapping, safety net, `fmt` CLI      | M1      | S3         | todo   |

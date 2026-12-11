@@ -87,6 +87,16 @@ The tests and CI only read the recordings. Two things give no signal:
 - Recorded results are written by the oracle only. Never edit them by hand to make a test pass. A
   disagreement with `expect` means the case, or the design doc it came from, is wrong.
 
+## The corpus and the fuzz targets
+
+- `tests/corpus/` is written by `tests/corpus/vendor.py` from upstream clones. Every file is a
+  config that real nginx runs, so a parse error there is a parser bug: never edit or drop a
+  corpus file to make a test pass. The files are stored byte for byte (`-text` in
+  `.gitattributes`).
+- `fuzz/` is a separate workspace (cargo-fuzz, nightly). `cargo chk`, `cargo clp` and CI never
+  build it, so an API change can break it silently. After changing the `syntax` API, run
+  `cargo +nightly fuzz build`.
+
 ## The directive database
 
 `crates/nginx-conf-lang/data/nginx.json` and `nginx-cross-check.txt` are written by

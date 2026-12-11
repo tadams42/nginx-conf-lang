@@ -120,18 +120,21 @@ framework.
 
 ## Testing strategy
 
-- **Parser.** `insta` snapshot tests of the CST debug dump for each grammar case. Every error
-  recovery path gets a test.
-- **Round trip.** For every input, the text of the tree equals the input, byte for byte. This is
-  checked as a property test (`proptest`) and with `cargo-fuzz` against the lexer and parser.
+- **Parser.** Inline `expect-test` snapshots of the CST debug dump for each grammar case. Every
+  error recovery path gets a test. (`expect-test` over `insta`: the snapshot sits next to its
+  input, and updating needs no extra tool, just `UPDATE_EXPECT=1`.)
+- **Round trip.** For every input, the text of the tree equals the input, byte for byte, in the
+  lexer's tokens, with every node where the tree shape allows it. This is checked over every input
+  of up to four pieces of an alphabet of special characters, as a property test (`proptest`), and
+  with `cargo-fuzz` against the lexer and parser (`fuzz/`, run on demand, not in CI).
 - **Formatter.** Input/output file pairs under `tests/fmt/` plus three invariants checked on every
   pair and on the corpus: idempotence, token-stream equivalence, and no line over 100 columns
   unless it holds an unbreakable token.
-- **Corpus.** Real configurations with permissive licences, vendored as test data with their
-  licence files: the configs in nginx's own `nginx-tests` repository (BSD-2-Clause), the h5bp
-  `server-configs-nginx` project (MIT) and the default configs shipped by distributions. Every
-  corpus file must parse without errors, format idempotently and pass equivalence. Licences to
-  verify when vendoring.
+- **Corpus.** Real configurations with permissive licences, vendored in `tests/corpus/` with their
+  licence files: nginx's own default configs (`conf/`, what distributions ship), the configs in
+  nginx's `nginx-tests` repository (BSD-2-Clause), the h5bp `server-configs-nginx` project (MIT)
+  and the config sections of lua-nginx-module's tests (BSD-2-Clause), which exercise raw blocks.
+  Every corpus file must parse without errors, format idempotently and pass equivalence.
 - **LSP features.** Fixture tests in the style of rust-analyzer: a multi-file fixture in one
   string, with a `$0` cursor marker, checked against expected output with `expect-test` or
   `insta`. Example:
@@ -160,6 +163,6 @@ framework.
 | file discovery in CLI  | `ignore`                               | respects `.gitignore`                                                |
 | fuzzy matching         | `strsim`                               | "did you mean" suggestions                                           |
 | regex validation       | `regex-syntax` or `fancy-regex` parser | PCRE is not Rust regex. See [language-server.md](language-server.md) |
-| tests                  | `insta`, `expect-test`, `proptest`     | dev-dependencies                                                     |
+| tests                  | `expect-test`, `proptest`              | dev-dependencies                                                     |
 
 Check each crate's maintenance status when adding it. These are first candidates, not commitments.
