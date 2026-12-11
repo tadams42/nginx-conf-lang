@@ -76,8 +76,17 @@ That gives these limits, each confirmed from both sides in `tests/oracle/lexical
 | quoted, followed by whitespace      | 4094 between the quotes  |
 | comment                             | 4096 bytes, `#` included |
 
-Nothing is rejected if the file ends first. The lexer reports these as errors on an otherwise
-normal token.
+Nothing is rejected if the file ends before nginx needs the byte that no longer fits: a 4096-byte
+word is fine as the last thing in a file, and a 4095-byte one followed by a space needs one more
+byte after the space to be rejected.
+
+The same measure covers two error cases. A quoted string followed by anything else (rule 5) is
+measured as if a `;` followed it: when it is too long, nginx runs out of buffer before it reads the
+junk and reports only the length. An unterminated quoted string is too long once 4096 bytes follow
+its opening quote and the file goes on, with the "probably missing terminating" message.
+
+The lexer reports these as errors on an otherwise normal token, and reports the length error
+instead of the junk or unterminated-string error, as nginx does.
 
 ### Raw blocks (embedded Lua)
 
@@ -173,9 +182,13 @@ and the analysis layer explains likely mistakes.
 | missing `;`                         | the next line's words become arguments                                    | if an argument on a later line is a known directive name, report "missing `;`" at the end of the earlier line and offer a quick fix |
 | missing `}` at end of file          | open blocks closed at EOF                                                 | error at EOF. A second hint points at the block whose contents' indentation suggests where the `}` was lost                         |
 | unexpected `}` at top level         | `ERROR` node with the brace                                               | "unexpected `}`"                                                                                                                    |
-| unterminated quoted string          | string runs to EOF, `ERROR_TOKEN`                                         | error at the opening quote                                                                                                          |
-| junk after a closing quote (`"a"b`) | `QUOTED_STRING`, then `ERROR_TOKEN` up to the next whitespace, `;` or `{` | same message nginx gives                                                                                                            |
+| unterminated quoted string          | string runs to EOF, `ERROR_TOKEN`                                         | error at the opening quote (1)                                                                                                      |
+| junk after a closing quote (`"a"b`) | `QUOTED_STRING`, then `ERROR_TOKEN` up to the next whitespace, `;` or `{` | same message nginx gives, or the length error if the string is too long                                                             |
 | directive at EOF without `;`        | `DIRECTIVE` without terminator                                            | "expected `;` or `{`"                                                                                                               |
+
+(1) nginx only reports the end of the file in the middle of a directive, so the message is the
+lexer's own: `missing terminating """ character`. Past 4096 bytes it is nginx's length error
+instead (see "Token length").
 
 The missing-semicolon heuristic needs the directive database, so it lives in `analysis`, not in
 the parser.

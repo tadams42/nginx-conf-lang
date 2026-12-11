@@ -5,8 +5,9 @@
 //!
 //! The lexer never fails. Every byte of the input lands in exactly one token, so the tokens
 //! concatenate back to the input. Problems nginx would reject at the lexical level are reported in
-//! [`Lexed::errors`]. Problems with the order of tokens (`;` without a directive, a `}` with
-//! nothing to close, end of file in the middle of a directive) are the parser's business.
+//! [`Lexed::errors`], with nginx's own message where nginx reports the same problem. Problems with
+//! the order of tokens (`;` without a directive, a `}` with nothing to close, end of file in the
+//! middle of a directive) are the parser's business.
 
 use std::fmt;
 use std::ops::Range;
@@ -41,7 +42,7 @@ impl Token {
     pub fn text<'a>(&self, input: &'a str) -> &'a str { &input[self.range.clone()] }
 }
 
-/// A lexical error, with nginx's own message where nginx has one.
+/// A lexical error, with nginx's own message where nginx reports the same problem.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LexError {
     /// The bytes the error is about.
@@ -222,41 +223,52 @@ impl Lexer<'_> {
                 Some(_) => at += 1,
             }
         };
+        // nginx's token start is after the opening quote.
         let Some(close) = close else {
-            self.error(
-                start..start + 1,
-                format!("missing terminating \"{}\" character", char::from(quote)),
-            );
+            // nginx runs out of buffer inside the quotes, unless the file ends first. Then it only
+            // reports the end of the file, in the middle of a directive. The lexer reports that
+            // at the opening quote, with a message of its own.
+            let too_long = self.check_length(start + 1, None, start, Some((quote, usize::MAX)));
+            if !too_long {
+                self.error(
+                    start..start + 1,
+                    format!("missing terminating \"{}\" character", char::from(quote)),
+                );
+            }
             self.push_argument(SyntaxKind::ErrorToken, self.bytes.len());
             return;
         };
         let after = close + 1;
-        // After the closing quote nginx returns at `;` or `{`, starts a new token with `)`, and
-        // otherwise needs whitespace, after which the next byte resets its token start.
-        let limit = match self.bytes.get(after) {
-            Some(b';' | b'{' | b')') => Some(after),
-            Some(&byte) if is_space(byte) => Some(after + 1),
-            Some(_) => {
-                self.push_argument(SyntaxKind::QuotedString, after);
-                self.junk_after_quote();
-                return;
-            }
-            None => None,
+        // After the closing quote nginx returns at `;` or `{`, starts a new token with `)`, needs
+        // whitespace, after which the next byte resets its token start, and rejects anything else
+        // when it reads it.
+        let (limit, junk) = match self.bytes.get(after) {
+            Some(b';' | b'{' | b')') => (Some(after), false),
+            Some(&byte) if is_space(byte) => (Some(after + 1), false),
+            Some(_) => (Some(after), true),
+            None => (None, false),
         };
-        // nginx's token start is after the opening quote.
-        self.check_length(start + 1, limit, start, Some((quote, close)));
+        let too_long = self.check_length(start + 1, limit, start, Some((quote, close)));
         self.push_argument(SyntaxKind::QuotedString, after);
+        if junk {
+            self.junk_after_quote(!too_long);
+        }
     }
 
     /// Whatever directly follows a closing quote that nginx does not accept there: up to the
-    /// next whitespace, `;` or `{`, as one error token.
-    fn junk_after_quote(&mut self) {
+    /// next whitespace, `;` or `{`, as one error token. `report`: whether to report it, which
+    /// nginx doesn't do if the quoted string was already too long.
+    fn junk_after_quote(&mut self, report: bool) {
         let start = self.pos;
-        let unexpected = self.input[start..].chars().next().unwrap_or_default();
-        self.error(
-            start..start + unexpected.len_utf8(),
-            format!("unexpected \"{unexpected}\""),
-        );
+        if report {
+            // nginx quotes the single byte. That can be part of a character, which a `String`
+            // can't hold, so the message quotes the whole character.
+            let unexpected = self.input[start..].chars().next().unwrap_or_default();
+            self.error(
+                start..start + unexpected.len_utf8(),
+                format!("unexpected \"{unexpected}\""),
+            );
+        }
         let end = self.word_end(start);
         self.push_argument(SyntaxKind::ErrorToken, end);
     }
@@ -369,13 +381,14 @@ impl Lexer<'_> {
     /// before the end of the input). If nginx has to read the byte at `start + BUFFER` before
     /// that, and there is such a byte, it reports the token as too long. `token` is where the
     /// token starts, for the error's range. For a quoted string, `quote` is the quote character
-    /// and the position of the closing quote.
+    /// and the position of the closing quote (`usize::MAX` if there is none). Returns whether it
+    /// reported an error.
     fn check_length(
         &mut self, start: usize, limit: Option<usize>, token: usize, quote: Option<(u8, usize)>,
-    ) {
+    ) -> bool {
         let needed = start + BUFFER;
         if needed >= self.bytes.len() || limit.is_some_and(|limit| needed > limit) {
-            return;
+            return false;
         }
         let message = match quote {
             // nginx is still inside the quotes when its buffer runs out.
@@ -394,6 +407,7 @@ impl Lexer<'_> {
             }
         };
         self.error(token..needed, message);
+        true
     }
 
     fn error(&mut self, range: Range<usize>, message: String) {
@@ -563,6 +577,31 @@ mod tests {
         let lexed = lex("content_by_lua_block {");
         assert_eq!(lexed.tokens.last().map(|token| token.kind), Some(LBrace));
         assert_eq!(lexed.errors.len(), 1);
+    }
+
+    /// The oracle can't test these: its wrapper always puts text after the snippet. Each token is
+    /// just long enough to be rejected if `next` followed it. After whitespace, nginx's buffer
+    /// runs out only when there is a byte after it.
+    #[test]
+    fn nothing_is_too_long_if_the_input_ends_first() {
+        let a = |n: usize| "a".repeat(n);
+        for (input, next) in [
+            (format!("x {}", a(4096)), ";"),
+            (format!("x {}", a(4095)), " ;"),
+            (format!("x \"{}\"", a(4095)), ";"),
+            (format!("x \"{}\"", a(4094)), " ;"),
+            (format!("#{}", a(4095)), "\n"),
+            (format!("x \"{}", a(4096)), "a"),
+        ] {
+            let too_long = |input: &str| {
+                lex(input)
+                    .errors
+                    .iter()
+                    .any(|error| error.message.starts_with("too long"))
+            };
+            assert!(!too_long(&input), "{next:?}");
+            assert!(too_long(&format!("{input}{next}")), "{next:?}");
+        }
     }
 
     #[test]
