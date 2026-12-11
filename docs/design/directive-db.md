@@ -184,8 +184,9 @@ are kept. The entries give what the prose doesn't give reliably:
   `ngx_conf_bitmask_t` array. A handler that returns "is duplicate", itself or through a slot
   handler it calls, rejects a second occurrence. `_str_array_slot`, `_keyval_slot`,
   `_bitmask_slot` (it ORs the values together), `ngx_http_set_predicate_slot` and
-  `ngx_http_types_slot` accept repeats. Other custom handlers leave `repeatable` unknown and get
-  overlay entries. `tests/oracle/directive-db.toml` checks one directive per kind against nginx.
+  `ngx_http_types_slot` accept repeats. Other custom handlers leave `repeatable` unknown, with no
+  overlay entries (A48): a duplicate-directive check skips those directives.
+  `tests/oracle/directive-db.toml` checks one directive per kind against nginx.
 - **What a block contains**, from the block handler's `cf->cmd_type = NGX_..._CONF` assignment
   (`server` opens `http-server`, `if` opens either `if` context). A handler that sets `cf->handler`
   instead parses its own table (`map`, `geo`, `types`, `split_clients`, `charset_map`).

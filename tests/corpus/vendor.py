@@ -4,8 +4,8 @@
     python3 -I tests/corpus/vendor.py CLONES_DIR
 
 CLONES_DIR holds `nginx`, `nginx-tests`, `server-configs-nginx` and `lua-nginx-module`, cloned
-from GitHub, and the distribution packaging repositories `debian-nginx`, `ubuntu-nginx` and
-`fedora-nginx` (README.md has the URLs). Each source's directory here is replaced, and the commits used are printed for the
+from GitHub, and the distribution packaging repositories `debian-nginx` and `ubuntu-nginx` (README.md has
+the URLs). Each source's directory here is replaced, and the commits used are printed for the
 README. Files are copied byte for byte, and test configs are extracted without changing a byte
 except the placeholders the test harnesses fill in.
 """
@@ -80,22 +80,6 @@ def debian_conf(clone: Path, name: str) -> None:
             shutil.copy(path, target / relative)
 
 
-FEDORA_LICENSE = """\
-From https://src.fedoraproject.org/rpms/nginx, which has no licence file. Fedora's legal docs
-(https://docs.fedoraproject.org/en-US/legal/license-field/) say a spec file without a licence
-notice is under the MIT licence, equivalent to MIT No Attribution. Whether that default also
-covers other files in dist-git, such as this nginx.conf, is not confirmed (A47).
-"""
-
-
-def fedora(clone: Path) -> None:
-    """Fedora's `nginx.conf`. Its other installed configs are upstream's `conf/`, already in
-    `nginx/`, and `instance.conf` is a template with `@INSTANCE@` placeholders."""
-    target = fresh("fedora")
-    (target / "LICENSE").write_text(FEDORA_LICENSE)
-    shutil.copy(clone / "nginx.conf", target / "nginx.conf")
-
-
 def nginx_tests(clone: Path) -> None:
     """Every single-quoted heredoc that is a whole nginx.conf (it has `%%TEST_GLOBALS%%`)."""
     target = fresh("nginx-tests")
@@ -156,7 +140,6 @@ def main() -> None:
     lua_nginx_module(clones / "lua-nginx-module")
     debian_conf(clones / "debian-nginx", "debian")
     debian_conf(clones / "ubuntu-nginx", "ubuntu")
-    fedora(clones / "fedora-nginx")
     for name in [
         "nginx",
         "server-configs-nginx",
@@ -164,7 +147,6 @@ def main() -> None:
         "lua-nginx-module",
         "debian-nginx",
         "ubuntu-nginx",
-        "fedora-nginx",
     ]:
         print(f"{name} {commit(clones / name)}")
 
