@@ -1,13 +1,13 @@
 //! `nginx-conf`: language server, formatter and checks for Nginx configuration files.
 //!
-//! The subcommands are described in `docs/design/cli.md`. None of them is implemented yet.
+//! The subcommands are described in `docs/design/cli.md`. Only `fmt` is implemented yet.
+
+mod fmt;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
-// Placeholder until something from the shared library is actually used.
-use nginx_conf_lang as _;
 
 /// Exit code for usage errors, I/O errors and commands that can't run (see `docs/design/cli.md`).
 const EXIT_USAGE: u8 = 2;
@@ -29,10 +29,8 @@ enum Command {
         log_file: Option<PathBuf>,
     },
     /// Format files, or stdin to stdout.
-    Fmt {
-        /// Files or directories to format. Without any, reads stdin and writes stdout.
-        paths: Vec<PathBuf>,
-    },
+    #[command(version)]
+    Fmt(fmt::FmtArgs),
     /// Report diagnostics, for CI.
     Check {
         /// Root config files. Without any, roots are discovered from the current directory.
@@ -49,7 +47,7 @@ impl Command {
     const fn name(&self) -> &'static str {
         match self {
             Self::Lsp { .. } => "lsp",
-            Self::Fmt { .. } => "fmt",
+            Self::Fmt(_) => "fmt",
             Self::Check { .. } => "check",
             Self::Simulate { .. } => "simulate",
         }
@@ -58,6 +56,9 @@ impl Command {
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
+    if let Command::Fmt(args) = &cli.command {
+        return ExitCode::from(fmt::run(args).code());
+    }
     eprintln!("nginx-conf {}: not implemented yet", cli.command.name());
     ExitCode::from(EXIT_USAGE)
 }

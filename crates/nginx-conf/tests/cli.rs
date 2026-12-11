@@ -38,9 +38,9 @@ fn help_subcommand_exits_0() {
 
 #[test]
 fn subcommands_report_not_implemented() {
+    // `fmt` is implemented, see `tests/fmt.rs`.
     for args in [
         &["lsp"][..],
-        &["fmt"],
         &["check"],
         &["simulate", "http://example.com/"],
     ] {

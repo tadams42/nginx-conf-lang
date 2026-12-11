@@ -122,3 +122,5 @@ the linked document, and the ones most worth a second look are repeated in
 | D30 | comment inside a directive   | after the name: arguments on the next line; before `;` or `{`: that on a line of its own                   | [formatter.md](formatter.md)                     |
 | D31 | whitespace after a Lua `{`   | dropped when nothing follows on that line; the safety net compares raw bodies without it                   | [formatter.md](formatter.md)                     |
 | D32 | empty file                   | formats to nothing (or the BOM); a U+FEFF word that would come first keeps a line break before it          | [formatter.md](formatter.md)                     |
+| D33 | `fmt` reporting              | output on stdout, `formatted PATH` and errors on stderr; `-q` drops the `formatted` and `--check` lines    | [formatter.md](formatter.md)                     |
+| D34 | `fmt` directory search       | `ignore` crate defaults (hidden skipped, `.gitignore` in git repos); links followed, each file once        | [formatter.md](formatter.md)                     |

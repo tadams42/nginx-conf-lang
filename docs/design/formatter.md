@@ -279,15 +279,34 @@ Exit codes: `0` success (or nothing to change), `1` `--check`/`--diff` found cha
 could not be formatted (syntax error, I/O error, refusal). With several inputs, every input is
 attempted and the highest exit code wins.
 
+What goes where (D33):
+
+- stdout carries the output: the formatted text in stdin mode (even when unchanged, so an editor
+  can always take it), the diff of `--diff`, the file names `--check` lists (`<stdin>`, or the
+  `--stdin-filepath` name, for stdin). After an error, stdin mode prints nothing on stdout.
+- stderr carries messages: `formatted PATH` for each file rewritten, and errors as
+  `PATH:LINE:COLUMN: error: message` (column in characters), with a `note:` line for a syntax
+  error's hint.
+- `-q` drops the `formatted` lines and the `--check` list. Errors, the diff and stdin mode's
+  output stay, since they are what was asked for.
+- `--color` colors the diff and the `error` label. `auto` means: when the stream is a terminal and
+  `NO_COLOR` is not set.
+
 No flag changes the output. Every flag is about which files to touch and how to report.
 
 Directory search picks up `nginx.conf`, `*.conf`, `*.nginx`, `*.conf.template` and the files of
 standard nginx layouts (`sites-available/*`, `sites-enabled/*`, `conf.d/*`, `snippets/*`).
 Anything else has to be named explicitly. Plain `*.conf` is ambiguous on its own, but in a directory
-the user pointed the formatter at it is a reasonable default.
+the user pointed the formatter at it is a reasonable default. A file named explicitly is formatted
+whatever its name. The search skips hidden files and directories, and honours `.gitignore` inside
+a git repository (the `ignore` crate's defaults, as in ripgrep).
+
+Symbolic links are followed, and each file is formatted once even when several paths lead to it.
+The link stays a link: `sites-enabled/example` pointing into `sites-available/` rewrites the file
+in `sites-available/`.
 
 Writes are atomic: write to a temporary file in the same directory, then rename, keeping the
-original permissions.
+original permissions. A file whose formatting changes nothing is not written.
 
 Integration points beyond the editor:
 

@@ -23,9 +23,6 @@ library never depends on the binary, and nothing depends on `xtask`. Code a seco
 want belongs in the library, not in the binary. `xtask` is the only crate allowed heavy
 dependencies and network or Docker access, so those never reach the shipped executable.
 
-`crates/nginx-conf/src/main.rs` has a `use nginx_conf_lang as _;` placeholder. It exists only to
-silence cargo's unused-dependency warning, so remove it once the binary uses the library for real.
-
 ## Nothing is published to crates.io
 
 The executables will ship as GitHub release assets. Every crate inherits `publish = false` from
