@@ -108,34 +108,58 @@ fn every_settle_entry_has_an_overlay() {
             ));
         }
     }
-    let report = read(&data_dir().join("nginx-cross-check.txt"));
     let mut problems = Vec::new();
-    let mut fields: Option<&[&str]> = None;
-    for line in report.lines() {
-        if let Some(heading) = line.strip_prefix("## ") {
-            fields = None;
-            if let Some(category) = heading.strip_prefix("[settle] ") {
-                fields = settling_fields(category);
-                if fields.is_none() {
-                    problems.push(format!("new [settle] category, teach this test: {category}"));
-                }
-            }
-            continue;
-        }
-        let (Some(fields), false) = (fields, line.trim().is_empty()) else {
+    for entry in settle_entries() {
+        let Some(fields) = settling_fields(&entry.category) else {
+            problems.push(format!("new [settle] category, teach this test: {}", entry.category));
             continue;
         };
-        let mut words = line.split_whitespace();
-        let module = words.next().unwrap_or_default();
-        let name = words.next().unwrap_or_default().trim_end_matches(':');
         let settled = overlays.iter().any(|((m, n), keys)| {
-            m == module && n == name && fields.iter().any(|f| keys.contains(*f))
+            *m == entry.module && *n == entry.name && fields.iter().any(|f| keys.contains(*f))
         });
         if !settled {
-            problems.push(format!("{module} {name}: no overlay sets {}", fields.join(" or ")));
+            problems.push(format!(
+                "{} {}: no overlay sets {}",
+                entry.module,
+                entry.name,
+                fields.join(" or ")
+            ));
         }
     }
     assert!(problems.is_empty(), "\n{}", problems.join("\n"));
+}
+
+/// An entry of a `[settle]` category of `nginx-cross-check.txt`.
+struct SettleEntry {
+    category: String,
+    module:   String,
+    name:     String,
+}
+
+fn settle_entries() -> Vec<SettleEntry> {
+    let report = read(&data_dir().join("nginx-cross-check.txt"));
+    let mut entries = Vec::new();
+    let mut category: Option<&str> = None;
+    for line in report.lines() {
+        if let Some(heading) = line.strip_prefix("## ") {
+            category = heading.strip_prefix("[settle] ");
+            continue;
+        }
+        let (Some(category), false) = (category, line.trim().is_empty()) else {
+            continue;
+        };
+        let mut words = line.split_whitespace();
+        entries.push(SettleEntry {
+            category: category.to_owned(),
+            module:   words.next().unwrap_or_default().to_owned(),
+            name:     words
+                .next()
+                .unwrap_or_default()
+                .trim_end_matches(':')
+                .to_owned(),
+        });
+    }
+    entries
 }
 
 // --- the oracle -------------------------------------------------------------------------------
@@ -143,18 +167,19 @@ fn every_settle_entry_has_an_overlay() {
 /// The database context for an oracle wrapper context (`tests/oracle/README.md`).
 fn db_context(oracle_context: &str) -> Option<Context> {
     Some(match oracle_context {
-        "main" => Context::Main,
+        "main" | "js-main" => Context::Main,
         "events" => Context::Events,
-        "http" => Context::Http,
+        "http" | "js-http" => Context::Http,
         "server" => Context::HttpServer,
         "location" => Context::HttpLocation,
         "if" => Context::HttpIfInLocation,
         "if-in-server" => Context::HttpIfInServer,
         "limit-except" => Context::HttpLimitExcept,
         "upstream" => Context::HttpUpstream,
-        "stream" => Context::Stream,
+        "stream" | "js-stream" => Context::Stream,
         "stream-server" => Context::StreamServer,
         "mail" => Context::Mail,
+        "acme-issuer" => Context::HttpAcmeIssuer,
         "mail-server" => Context::MailServer,
         _ => return None,
     })
@@ -248,6 +273,109 @@ fn agrees_with_the_oracle() {
                     "{name:?}: not \"context ...\", \"repeat ...\" or \"arity ...\""
                 ));
             }
+        }
+    }
+    assert!(problems.is_empty(), "\n{}", problems.join("\n"));
+}
+
+/// `[settle]` entries no oracle case can confirm, with the reason.
+const UNCONFIRMABLE: &[(&str, &str, &str)] = &[
+    ("ngx_http_num_map_module", "num_map", "NGINX Plus"),
+    ("ngx_stream_num_map_module", "num_map", "NGINX Plus"),
+    ("ngx_http_oidc_module", "oidc_provider", "NGINX Plus"),
+    ("ngx_http_upstream_hc_module", "match", "NGINX Plus"),
+    ("ngx_stream_upstream_hc_module", "match", "NGINX Plus"),
+    ("ngx_mgmt_module", "mgmt", "NGINX Plus"),
+    (
+        "ngx_otel_module",
+        "otel_exporter",
+        "nginx-otel isn't in the oracle's image",
+    ),
+];
+
+/// The module family (`http`, `stream`, `mail`) of an oracle wrapper context, if it has one.
+fn context_family(oracle_context: &str) -> Option<&'static str> {
+    match oracle_context {
+        "main" | "events" | "js-main" => None,
+        c if c.starts_with("stream") || c == "js-stream" => Some("stream"),
+        c if c.starts_with("mail") => Some("mail"),
+        _ => Some("http"),
+    }
+}
+
+/// Every overlay that settles a `[settle]` entry is confirmed by an oracle case (A50): an
+/// `arity` case for an arity, a `context` case for contexts or a removal, and a `context` case
+/// inside the block for a block body. nginx doesn't report deprecations, so those can't be.
+#[test]
+fn the_oracle_confirms_every_settle_entry() {
+    let db = database();
+    // (shape, module, name, database context) of every case.
+    let cases: Vec<(String, String, String, Context)> = oracle_cases()
+        .into_iter()
+        .filter_map(|(name, oracle_context, _)| {
+            let context = db_context(&oracle_context)?;
+            let mut words = name.split_whitespace();
+            let (shape, directive) = (words.next()?.to_owned(), words.next()?.to_owned());
+            let family = context_family(&oracle_context);
+            let candidates: Vec<_> = db.named(&directive).iter().collect();
+            let module = match candidates.as_slice() {
+                [only] => only.module.clone(),
+                many => {
+                    let prefix = format!("ngx_{}_", family?);
+                    let mut matching = many.iter().filter(|d| d.module.starts_with(&prefix));
+                    match (matching.next(), matching.next()) {
+                        (Some(d), None) => d.module.clone(),
+                        _ => return None,
+                    }
+                }
+            };
+            Some((shape, module, directive, context))
+        })
+        .collect();
+    let mut problems = Vec::new();
+    let entries = settle_entries();
+    for (module, name, reason) in UNCONFIRMABLE {
+        if !entries
+            .iter()
+            .any(|e| e.module == *module && e.name == *name)
+        {
+            problems.push(format!("{module} {name} ({reason}) is no longer in the report"));
+        }
+    }
+    for entry in &entries {
+        let (module, name) = (entry.module.as_str(), entry.name.as_str());
+        if entry.category.starts_with("obsolete in the prose only")
+            || UNCONFIRMABLE
+                .iter()
+                .any(|(m, n, _)| *m == module && *n == name)
+        {
+            continue;
+        }
+        let has = |shape: &str| {
+            cases
+                .iter()
+                .any(|(s, m, n, _)| s == shape && m == module && n == name)
+        };
+        let confirmed = match settling_fields(&entry.category) {
+            Some(["arity"]) => has("arity"),
+            Some(["contexts"] | ["removed", "package_removed"]) => has("context"),
+            Some(["body"]) => {
+                match db.directive(module, name).map(|d| &d.body) {
+                    Some(Body::Directives(inner)) => {
+                        cases
+                            .iter()
+                            .any(|(s, _, _, c)| s == "context" && inner.contains(*c))
+                    }
+                    _ => false,
+                }
+            }
+            _ => false,
+        };
+        if !confirmed {
+            problems.push(format!(
+                "{module} {name} ({}): no oracle case confirms its overlay",
+                entry.category
+            ));
         }
     }
     assert!(problems.is_empty(), "\n{}", problems.join("\n"));

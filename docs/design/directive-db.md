@@ -233,7 +233,9 @@ source states in machine-readable form, and the decisions on the cross-check rep
 
 - `cross-check.toml`: one entry per `[settle]` entry of the report, setting the field its category
   is about (`arity`, `body`, `contexts`, `deprecated`, `removed`/`package_removed`). A test
-  requires it.
+  requires it, and another requires an oracle case in `tests/oracle/directive-db.toml` that
+  confirms its value (A50). The exceptions are listed in that test: NGINX Plus modules and
+  nginx-otel, which the oracle's image lacks, and deprecations, which `nginx -t` doesn't report.
 - `inherit.toml`: `inherit`, read from the merge functions of the nginx sources (the entries give
   file and line), for the directives where it surprises people: `add_header` and the other lists
   that an inner occurrence replaces, rewrite-module directives that are never inherited.

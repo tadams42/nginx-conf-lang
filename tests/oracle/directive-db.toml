@@ -657,6 +657,355 @@ version = "nginx/1.30.9"
 status = "ok"
 messages = []
 
+[[case]]
+name = "arity dav_access 4"  # docs say `users:permissions ...`, C takes at most 3
+context = "http"
+snippet = 'dav_access user:rw group:rw all:r user:r;'
+expect = "error"
+message = "invalid number of arguments"
+
+[case.recorded]
+input = "5ed0fdfa68d4b742"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] invalid number of arguments in "dav_access" directive at snippet line 1']
+
+[[case]]
+name = "arity fastcgi_store_access 4"
+context = "http"
+snippet = 'fastcgi_store_access user:rw group:rw all:r user:r;'
+expect = "error"
+message = "invalid number of arguments"
+
+[case.recorded]
+input = "85f629380d3b2b94"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] invalid number of arguments in "fastcgi_store_access" directive at snippet line 1']
+
+[[case]]
+name = "arity proxy_store_access 4"
+context = "http"
+snippet = 'proxy_store_access user:rw group:rw all:r user:r;'
+expect = "error"
+message = "invalid number of arguments"
+
+[case.recorded]
+input = "10a2165f87f515cb"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] invalid number of arguments in "proxy_store_access" directive at snippet line 1']
+
+[[case]]
+name = "arity scgi_store_access 4"
+context = "http"
+snippet = 'scgi_store_access user:rw group:rw all:r user:r;'
+expect = "error"
+message = "invalid number of arguments"
+
+[case.recorded]
+input = "dd4c6a580b59de97"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] invalid number of arguments in "scgi_store_access" directive at snippet line 1']
+
+[[case]]
+name = "arity uwsgi_store_access 4"
+context = "http"
+snippet = 'uwsgi_store_access user:rw group:rw all:r user:r;'
+expect = "error"
+message = "invalid number of arguments"
+
+[case.recorded]
+input = "202852bc61fcae32"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] invalid number of arguments in "uwsgi_store_access" directive at snippet line 1']
+
+[[case]]
+name = "arity grpc_ssl_protocols 0"
+context = "http"
+snippet = 'grpc_ssl_protocols;'
+expect = "error"
+message = "invalid number of arguments"
+
+[case.recorded]
+input = "cf5f795cda751eab"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] invalid number of arguments in "grpc_ssl_protocols" directive at snippet line 1']
+
+[[case]]
+name = "arity proxy_ssl_protocols 0"
+context = "http"
+snippet = 'proxy_ssl_protocols;'
+expect = "error"
+message = "invalid number of arguments"
+
+[case.recorded]
+input = "b5881af2f31218c9"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] invalid number of arguments in "proxy_ssl_protocols" directive at snippet line 1']
+
+[[case]]
+name = "arity uwsgi_ssl_protocols 0"
+context = "http"
+snippet = 'uwsgi_ssl_protocols;'
+expect = "error"
+message = "invalid number of arguments"
+
+[case.recorded]
+input = "4f2f43f3e386062e"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] invalid number of arguments in "uwsgi_ssl_protocols" directive at snippet line 1']
+
+[[case]]
+name = "arity ssl_protocols 0"
+context = "mail"
+snippet = 'ssl_protocols;'
+expect = "error"
+message = "invalid number of arguments"
+
+[case.recorded]
+input = "9ff0138dcada6761"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] invalid number of arguments in "ssl_protocols" directive at snippet line 1']
+
+[[case]]
+name = "arity ssl_session_cache 0"
+context = "mail"
+snippet = 'ssl_session_cache;'
+expect = "error"
+message = "invalid number of arguments"
+
+[case.recorded]
+input = "6daa8eaf04369f19"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] invalid number of arguments in "ssl_session_cache" directive at snippet line 1']
+
+[[case]]
+name = "arity proxy_ssl_protocols 0"
+context = "stream"
+snippet = 'proxy_ssl_protocols;'
+expect = "error"
+message = "invalid number of arguments"
+
+[case.recorded]
+input = "1bf1942c04d37049"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] invalid number of arguments in "proxy_ssl_protocols" directive at snippet line 1']
+
+[[case]]
+name = "arity ssl_protocols 0"
+context = "stream"
+snippet = 'ssl_protocols;'
+expect = "error"
+message = "invalid number of arguments"
+
+[case.recorded]
+input = "7e92573bba18f31c"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] invalid number of arguments in "ssl_protocols" directive at snippet line 1']
+
+[[case]]
+name = "arity ssl_session_cache 0"
+context = "stream"
+snippet = 'ssl_session_cache;'
+expect = "error"
+message = "invalid number of arguments"
+
+[case.recorded]
+input = "5ad6fdc7052a2020"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] invalid number of arguments in "ssl_session_cache" directive at snippet line 1']
+
+[[case]]
+name = "arity ssl_ocsp_cache 0"
+context = "stream"
+snippet = 'ssl_ocsp_cache;'
+expect = "error"
+message = "invalid number of arguments"
+
+[case.recorded]
+input = "78761d8dae320317"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] invalid number of arguments in "ssl_ocsp_cache" directive at snippet line 1']
+
+[[case]]
+name = "arity js_fetch_protocols 0"
+context = "js-http"
+snippet = 'js_fetch_protocols;'
+expect = "error"
+message = "invalid number of arguments"
+
+[case.recorded]
+input = "a0825a5e0ec37f90"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] invalid number of arguments in "js_fetch_protocols" directive at snippet line 1']
+
+[[case]]
+name = "arity js_import 2"  # `module.js` or `name from module.js`
+context = "js-http"
+snippet = 'js_import a b;'
+expect = "error"
+message = "invalid number of arguments"
+
+[case.recorded]
+input = "084702af109ca3f0"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] invalid number of arguments in "js_import" directive at snippet line 1']
+
+[[case]]
+name = "arity js_preload_object 2"
+context = "js-http"
+snippet = 'js_preload_object a b;'
+expect = "error"
+message = "invalid number of arguments"
+
+[case.recorded]
+input = "9a3ba19001f3f3a0"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] invalid number of arguments in "js_preload_object" directive at snippet line 1']
+
+[[case]]
+name = "arity js_fetch_protocols 0"
+context = "js-stream"
+snippet = 'js_fetch_protocols;'
+expect = "error"
+message = "invalid number of arguments"
+
+[case.recorded]
+input = "0ac693c511d73510"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] invalid number of arguments in "js_fetch_protocols" directive at snippet line 1']
+
+[[case]]
+name = "arity js_import 2"
+context = "js-stream"
+snippet = 'js_import a b;'
+expect = "error"
+message = "invalid number of arguments"
+
+[case.recorded]
+input = "4c884ca8c4695070"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] invalid number of arguments in "js_import" directive at snippet line 1']
+
+[[case]]
+name = "arity js_preload_object 2"
+context = "js-stream"
+snippet = 'js_preload_object a b;'
+expect = "error"
+message = "invalid number of arguments"
+
+[case.recorded]
+input = "f876c40b64b33020"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] invalid number of arguments in "js_preload_object" directive at snippet line 1']
+
+[[case]]
+name = "arity js_load_http_native_module 2"  # `path` or `path as name`
+context = "js-main"
+snippet = 'js_load_http_native_module a b;'
+expect = "error"
+message = "invalid number of arguments"
+
+[case.recorded]
+input = "adf9d27b7f1382a6"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] invalid number of arguments in "js_load_http_native_module" directive at snippet line 1']
+
+[[case]]
+name = "arity js_load_stream_native_module 2"
+context = "js-main"
+snippet = 'js_load_stream_native_module a b;'
+expect = "error"
+message = "invalid number of arguments"
+
+[case.recorded]
+input = "d6caa4d9212d9c8e"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] invalid number of arguments in "js_load_stream_native_module" directive at snippet line 1']
+
+[[case]]
+name = "context secure_link_secret in http"
+context = "http"
+snippet = 'secure_link_secret s;'
+expect = "ok"
+
+[case.recorded]
+input = "f3662a6352c016ac"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "context js_include in js-http"  # removed in njs 0.7.1
+context = "js-http"
+snippet = 'js_include a.js;'
+expect = "error"
+message = "unknown directive"
+
+[case.recorded]
+input = "10c2ed505d341a38"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] unknown directive "js_include" at snippet line 1']
+
+[[case]]
+name = "context js_include in js-stream"
+context = "js-stream"
+snippet = 'js_include a.js;'
+expect = "error"
+message = "unknown directive"
+
+[case.recorded]
+input = "09fe9855fef13ab8"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] unknown directive "js_include" at snippet line 1']
+
+[[case]]
+name = "context contact in acme-issuer"  # acme_issuer holds directives
+context = "acme-issuer"
+snippet = 'contact admin@example.com;'
+expect = "ok"
+
+[case.recorded]
+input = "9e19af62b78c07da"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "context gzip in acme-issuer"  # nginx-acme parses its own block
+context = "acme-issuer"
+snippet = 'gzip on;'
+expect = "error"
+message = "unknown directive"
+
+[case.recorded]
+input = "0fcd6e494b915d83"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] unknown directive "gzip" at snippet line 1']
+
 # --- third-party modules (data/modules/), on the OpenResty image, which bundles both ---
 
 [[case]]

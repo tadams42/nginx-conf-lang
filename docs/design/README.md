@@ -83,6 +83,7 @@ the linked document, and the ones most worth a second look are repeated in
 | A47 | distribution default configs     | Debian's and Ubuntu's vendored into the corpus; not Alpine's (aports states no licence) or Fedora's (MIT unconfirmed for its `nginx.conf`) (tests/corpus, 2026-12-11) |
 | A48 | `repeatable` for custom handlers | stays unknown for the directives whose handler doesn't say, with no overlays; duplicate checks skip them (directive-db.md, 2026-12-11)                                |
 | A49 | docs/C disagreements             | listed in `nginx-cross-check.txt`, settled by overlays; a test fails on an unsettled one, `gen-db` itself doesn't (directive-db.md, 2026-12-11)                       |
+| A50 | settling overlays checked        | each `[settle]` overlay value is confirmed by an oracle case, except NGINX Plus, nginx-otel and deprecations (directive-db.md, 2026-12-11)                            |
 
 ### Default (overrule freely)
 

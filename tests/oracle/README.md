@@ -58,21 +58,25 @@ stale.
 `context` puts the snippet where it needs to be. The snippet always sits on lines of its own, after
 a one-line prefix:
 
-| context         | prefix                                                                                |
-| --------------- | ------------------------------------------------------------------------------------- |
-| `main`          | `events {}`                                                                           |
-| `events`        | `events {`                                                                            |
-| `http`          | `events {} http {`                                                                    |
-| `server`        | `events {} http { server {`                                                           |
-| `location`      | `events {} http { server { location / {`                                              |
-| `if`            | `events {} http { server { location / { if ($uri) {`                                  |
-| `if-in-server`  | `events {} http { server { if ($uri) {`                                               |
-| `limit-except`  | `events {} http { server { location / { limit_except GET {`                           |
-| `upstream`      | `events {} http { upstream oracle { server 127.0.0.1:9;`                              |
-| `stream`        | `events {} stream {`                                                                  |
-| `stream-server` | `events {} stream { server { listen 127.0.0.1:9;`                                     |
-| `mail`          | `events {} mail {`                                                                    |
-| `mail-server`   | `events {} mail { server { listen 127.0.0.1:9; protocol smtp; auth_http 127.0.0.1:9;` |
+| context         | prefix                                                                                                                           |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `main`          | `events {}`                                                                                                                      |
+| `events`        | `events {`                                                                                                                       |
+| `http`          | `events {} http {`                                                                                                               |
+| `server`        | `events {} http { server {`                                                                                                      |
+| `location`      | `events {} http { server { location / {`                                                                                         |
+| `if`            | `events {} http { server { location / { if ($uri) {`                                                                             |
+| `if-in-server`  | `events {} http { server { if ($uri) {`                                                                                          |
+| `limit-except`  | `events {} http { server { location / { limit_except GET {`                                                                      |
+| `upstream`      | `events {} http { upstream oracle { server 127.0.0.1:9;`                                                                         |
+| `stream`        | `events {} stream {`                                                                                                             |
+| `stream-server` | `events {} stream { server { listen 127.0.0.1:9;`                                                                                |
+| `mail`          | `events {} mail {`                                                                                                               |
+| `js-main`       | `load_module modules/ngx_http_js_module.so; load_module modules/ngx_stream_js_module.so; events {}`                              |
+| `js-http`       | `load_module modules/ngx_http_js_module.so; load_module modules/ngx_stream_js_module.so; events {} http {`                       |
+| `js-stream`     | `load_module modules/ngx_http_js_module.so; load_module modules/ngx_stream_js_module.so; events {} stream {`                     |
+| `acme-issuer`   | `load_module modules/ngx_http_acme_module.so; events {} http { resolver 127.0.0.1; acme_issuer oracle { uri https://127.0.0.1/;` |
+| `mail-server`   | `events {} mail { server { listen 127.0.0.1:9; protocol smtp; auth_http 127.0.0.1:9;`                                            |
 
 A message about a line outside the snippet says "in the wrapper before/after the snippet". That is
 common for errors that only show up at the next token, such as an unterminated directive running
