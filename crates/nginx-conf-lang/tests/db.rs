@@ -454,6 +454,8 @@ fn loader_rules() {
         .contains("exists already")
     );
     assert!(err("", &add("since = \"1.0\"\n")).contains("nginx versions"));
+    assert!(err("", &add("deprecated = { since = \"1.0\" }\n")).contains("nginx versions"));
+    assert!(load("", &add("deprecated = { replacement = \"e\" }\n")).is_ok());
     assert!(
         err("", &format!("{MODULE}[[directive]]\nname = \"d\"\n")).contains("needs `contexts`")
     );
@@ -472,4 +474,45 @@ fn loader_rules() {
         .map(|d| (d.module.as_str(), d.is_block(), d.arg(7).cloned()))
         .collect();
     assert_eq!(d, [("m", false, Some(ArgKind::Flag)), ("x", true, None)]);
+}
+
+/// A module file that fails partway adds nothing: the directives before the bad entry would
+/// otherwise stay in the database unsorted, and the binary search of `named` would miss them.
+#[test]
+fn a_failed_module_file_adds_nothing() {
+    let mut db = load("", MODULE).unwrap_or_else(|e| panic!("{e}"));
+    let before = db.directives().to_vec();
+    let bad = DataFile {
+        path: "extra.toml",
+        text: "[module]\nname = \"y\"\nproject = \"p\"\nurl = \"u\"\n\
+               [[directive]]\nname = \"zz\"\ncontexts = [\"http\"]\n\
+               [[directive]]\nname = \"a\"\ncontexts = [\"http\"]\n\
+               [[directive]]\nname = \"b\"\n",
+    };
+    let err = db.add_module_file(&bad).err().map(|e| e.to_string());
+    assert!(err.is_some_and(|e| e.contains("needs `contexts`")));
+    assert_eq!(db.directives(), before);
+    assert!(db.module("y").is_none());
+    assert_eq!(db.named("d").len(), 1);
+    // The same file, fixed, loads, and every directive is found.
+    let good = DataFile {
+        text: bad
+            .text
+            .replace("name = \"b\"\n", "name = \"b\"\ncontexts = [\"http\"]\n")
+            .leak(),
+        ..bad
+    };
+    db.add_module_file(&good).unwrap_or_else(|e| panic!("{e}"));
+    for name in ["a", "b", "d", "zz"] {
+        assert_eq!(db.named(name).len(), 1, "{name}");
+    }
+    // A directive defined twice in one file is refused.
+    let twice = DataFile {
+        path: "twice.toml",
+        text: "[module]\nname = \"z\"\nproject = \"p\"\nurl = \"u\"\n\
+               [[directive]]\nname = \"q\"\ncontexts = [\"http\"]\n\
+               [[directive]]\nname = \"q\"\ncontexts = [\"http\"]\n",
+    };
+    let err = db.add_module_file(&twice).err().map(|e| e.to_string());
+    assert!(err.is_some_and(|e| e.contains("exists already")));
 }

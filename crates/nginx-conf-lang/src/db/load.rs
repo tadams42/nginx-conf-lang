@@ -446,9 +446,15 @@ impl Database {
                     return Err(error(format!("module {} exists already", module.name)));
                 }
                 let source = Source::ThirdParty(module.project);
+                // Built on the side, so a file that fails partway leaves the database as it was.
+                let mut added = Vec::with_capacity(toml.directive.len());
                 for entry in toml.directive {
-                    self.add(entry, &module.name, &source).map_err(error)?;
+                    let directive = self
+                        .new_directive(entry, &module.name, &source, &added)
+                        .map_err(error)?;
+                    added.push(directive);
                 }
+                self.directives.append(&mut added);
                 self.modules.push(Module {
                     name: module.name,
                     source,
@@ -475,7 +481,10 @@ impl Database {
         update(target, entry).map_err(|e| format!("{id}: {e}"))
     }
 
-    fn add(&mut self, entry: TomlDirective, module: &str, source: &Source) -> Result<(), String> {
+    /// The directive a module file's `entry` defines. `added` holds the file's earlier entries.
+    fn new_directive(
+        &self, entry: TomlDirective, module: &str, source: &Source, added: &[Directive],
+    ) -> Result<Directive, String> {
         let id = format!("{module} {}", entry.name);
         if entry.module.as_deref().is_some_and(|m| m != module) {
             return Err(format!("{id}: `module` differs from the file's [module]"));
@@ -486,6 +495,7 @@ impl Database {
         if self
             .directives
             .iter()
+            .chain(added)
             .any(|d| d.module == module && d.name == entry.name)
         {
             return Err(format!("{id}: exists already"));
@@ -515,14 +525,17 @@ impl Database {
             doc_url:         None,
         };
         update(&mut directive, entry).map_err(|e| format!("{id}: {e}"))?;
+        let nginx_deprecation = directive
+            .deprecated
+            .as_ref()
+            .is_some_and(|d| d.since.is_some());
         if matches!(directive.source, Source::ThirdParty(_))
-            && (directive.since.is_some() || directive.removed.is_some())
+            && (directive.since.is_some() || directive.removed.is_some() || nginx_deprecation)
         {
             // Third-party modules don't follow nginx versions (directive-db.md, "Versions").
             return Err(format!("{id}: a third-party directive has no nginx versions"));
         }
-        self.directives.push(directive);
-        Ok(())
+        Ok(directive)
     }
 }
 
