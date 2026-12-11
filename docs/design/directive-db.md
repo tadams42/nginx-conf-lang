@@ -184,9 +184,11 @@ empty and `package_since` holds `<appeared-in>`, since `since` is compared with 
 or a fact needs a decision: contexts or arity that differ, documented directives missing from C,
 undocumented ones, block bodies that couldn't be read, contexts outside the set, history gaps,
 `<appeared-in>` that differs from history. It is committed next to `nginx.json` so its diff shows
-up in review. The loader's tests in the library require an overlay for each entry that needs one,
-so an unsettled disagreement fails the tests once overlays exist, instead of failing the
-generation run.
+up in review. Each category is marked `[settle]` (every entry needs a decision: an overlay, or a
+scraper fix that makes it go away) or `[info]` (the generator already decided, the list is for
+review: history gaps, undocumented directives, counts C allows beyond the documented syntax). The
+loader's tests in the library require an overlay for each `[settle]` entry, so an unsettled
+disagreement fails the tests once overlays exist, instead of failing the generation run.
 
 ### Overlays
 

@@ -454,7 +454,7 @@ impl Generator<'_> {
             let package = package_of(&module.name);
             if package.is_some_and(|p| p != "njs") {
                 self.report.add(
-                    "no C sources scanned: separately distributed module",
+                    INFO_PACKAGE,
                     format!("{} ({} directives)", module.name, module.directives.len()),
                 );
             }
@@ -568,7 +568,7 @@ impl Generator<'_> {
         let id = format!("{} {}", module.name, doc.name);
         for made_up in &extra_contexts {
             self.report
-                .add("context not in the design's context set", format!("{id}: {made_up}"));
+                .add(SETTLE_CONTEXT_SET, format!("{id}: {made_up}"));
         }
         let commercial = module.commercial || doc.commercial;
 
@@ -619,10 +619,7 @@ impl Generator<'_> {
                 }
             }
             if commercial {
-                self.report.add(
-                    "documented as NGINX Plus only, but in the open source C sources",
-                    id.clone(),
-                );
+                self.report.add(SETTLE_PLUS_IN_C, id.clone());
                 out.source = "nginx-oss";
             }
             self.cross_check(&id, doc, &doc_contexts, &dir);
@@ -631,25 +628,22 @@ impl Generator<'_> {
                 self.apply_history(&mut out, &id, Some(doc), &dir.contexts);
             }
             if njs != (package == Some("njs")) {
-                self.report.add(
-                    "documented and declared in different packages",
-                    format!("{id} declared in {}", dir.file),
-                );
+                self.report
+                    .add(SETTLE_PACKAGE, format!("{id} declared in {}", dir.file));
             }
         } else if !commercial && package.is_none_or(|p| p == "njs") {
             // NGINX Plus and other packages aren't expected in the sources scanned.
             self.without_source(&mut out, &id, &doc_contexts);
         }
         if out.block && out.body.is_none() {
-            self.report
-                .add("block body unknown (no C handler to read it from)", id.clone());
+            self.report.add(SETTLE_BODY_UNKNOWN, id.clone());
         }
         if doc.obsolete && out.deprecated.is_none() && out.removed.is_none() {
             out.deprecated = Some(OutDeprecated {
                 since:       None,
                 replacement: None,
             });
-            self.report.add("obsolete in the prose only", id);
+            self.report.add(SETTLE_OBSOLETE, id);
         }
         self.directives.push(out);
     }
@@ -665,10 +659,8 @@ impl Generator<'_> {
             } else {
                 "nginx"
             };
-            self.report.add(
-                "documented, not in the C sources",
-                format!("{id} (not in any {what} release)"),
-            );
+            self.report
+                .add(SETTLE_NOT_IN_C, format!("{id} (not in any {what} release)"));
             return;
         };
         out.c_module = Some(last.module.clone());
@@ -682,7 +674,7 @@ impl Generator<'_> {
             });
         }
         self.report.add(
-            "documented, removed from nginx",
+            INFO_REMOVED,
             format!("{id}: {} to {}", display(life.since), display(life.removed)),
         );
     }
@@ -695,7 +687,7 @@ impl Generator<'_> {
         let c_only: Vec<_> = dir.contexts.difference(doc_contexts).collect();
         if !docs_only.is_empty() || !c_only.is_empty() {
             self.report.add(
-                "contexts differ",
+                SETTLE_CONTEXTS,
                 format!(
                     "{id}: docs only [{}], C only [{}]",
                     list(docs_only.iter().map(|c| **c)),
@@ -705,17 +697,15 @@ impl Generator<'_> {
         }
         if !dir.unknown_flags.is_empty() {
             self.report
-                .add("unknown flags in C", format!("{id}: {}", list(&dir.unknown_flags)));
+                .add(SETTLE_FLAGS, format!("{id}: {}", list(&dir.unknown_flags)));
         }
         let doc_block = doc.syntax_args.iter().any(|(_, block)| *block);
         if doc_block != dir.block {
-            self.report.add(
-                "block in one, not the other",
-                format!("{id}: docs {doc_block}, C {}", dir.block),
-            );
+            self.report
+                .add(SETTLE_BLOCK, format!("{id}: docs {doc_block}, C {}", dir.block));
         }
         let Some(arity) = &dir.arity else {
-            self.report.add("no arity flag in C", id.to_owned());
+            self.report.add(SETTLE_NO_ARITY, id.to_owned());
             return;
         };
         let lines: Vec<_> = doc
@@ -725,7 +715,7 @@ impl Generator<'_> {
             .collect();
         if lines.iter().any(Option::is_none) {
             self.report
-                .add("syntax line not understood", format!("{id}: {:?}", doc.syntax));
+                .add(SETTLE_SYNTAX, format!("{id}: {:?}", doc.syntax));
             return;
         }
         let Some((doc_min, doc_max)) = syntax_arity::union(lines) else {
@@ -747,11 +737,11 @@ impl Generator<'_> {
         let c_wider =
             arity.min < doc_min || doc_max.is_some_and(|d| arity.max.is_none_or(|c| c > d));
         if docs_wider {
-            self.report
-                .add("arity: docs allow counts C rejects", detail);
-        } else if c_wider && arity.max.is_some() {
-            self.report
-                .add("arity: C allows counts the docs don't show", detail);
+            self.report.add(SETTLE_ARITY, detail.clone());
+        }
+        if c_wider {
+            // Mostly `NGX_CONF_1MORE` handlers that check the count themselves.
+            self.report.add(INFO_ARITY, detail);
         }
     }
 
@@ -784,7 +774,7 @@ impl Generator<'_> {
         }
         if !life.gaps.is_empty() {
             self.report.add(
-                "history: also in older releases, before a gap (since is after the gap)",
+                INFO_GAP,
                 format!(
                     "{id}: since {}, also in {}, missing from {}",
                     display(life.since),
@@ -801,7 +791,7 @@ impl Generator<'_> {
                 .collect();
             if !appeared.is_empty() && !appeared.contains(&since) {
                 self.report.add(
-                    "history: first release differs from <appeared-in>",
+                    INFO_APPEARED,
                     format!("{id}: history {since}, docs {}", list(&doc.appeared_in)),
                 );
             }
@@ -820,7 +810,7 @@ impl Generator<'_> {
             let (dir, facts, njs) = (src.dir.clone(), src.facts.clone(), src.njs);
             let id = format!("{} {}", dir.module, dir.name);
             self.report
-                .add("in the C sources, not documented", format!("{id} ({})", dir.file));
+                .add(INFO_UNDOCUMENTED, format!("{id} ({})", dir.file));
             let mut out = OutDirective {
                 name:          dir.name.clone(),
                 module:        dir.module.clone(),
@@ -854,7 +844,7 @@ impl Generator<'_> {
         for src in &self.src {
             if src.dir.block && src.facts.body.is_none() {
                 self.report.add(
-                    "block body not recognised in the handler",
+                    SETTLE_BODY,
                     format!("{} {} ({})", src.dir.module, src.dir.name, src.dir.handler),
                 );
             }
@@ -972,6 +962,30 @@ fn range(start: Version, end: Version) -> String {
     }
 }
 
+/// Cross-check report categories. `[settle]` entries each need a decision, normally an overlay;
+/// `[info]` entries are facts the generator already handled, listed for review.
+const INFO_APPEARED: &str = "[info] history: first release differs from <appeared-in>";
+const INFO_ARITY: &str = "[info] arity: C allows counts the docs don't show";
+const INFO_GAP: &str =
+    "[info] history: also in older releases, before a gap (since is after the gap)";
+const INFO_PACKAGE: &str = "[info] no C sources scanned: separately distributed module";
+const INFO_REMOVED: &str = "[info] documented, removed from nginx";
+const INFO_UNDOCUMENTED: &str = "[info] in the C sources, not documented";
+const SETTLE_ARITY: &str = "[settle] arity: docs allow counts C rejects";
+const SETTLE_BLOCK: &str = "[settle] block in one, not the other";
+const SETTLE_BODY: &str = "[settle] block body not recognised in the handler";
+const SETTLE_BODY_UNKNOWN: &str = "[settle] block body unknown (no C handler to read it from)";
+const SETTLE_CONTEXTS: &str = "[settle] contexts differ";
+const SETTLE_CONTEXT_SET: &str = "[settle] context not in the design's context set";
+const SETTLE_FLAGS: &str = "[settle] unknown flags in C";
+const SETTLE_NOT_IN_C: &str = "[settle] documented, not in the C sources";
+const SETTLE_NO_ARITY: &str = "[settle] no arity flag in C";
+const SETTLE_OBSOLETE: &str = "[settle] obsolete in the prose only";
+const SETTLE_PACKAGE: &str = "[settle] documented and declared in different packages";
+const SETTLE_PLUS_IN_C: &str =
+    "[settle] documented as NGINX Plus only, but in the open source C sources";
+const SETTLE_SYNTAX: &str = "[settle] syntax line not understood";
+
 /// Cross-check findings, grouped by category.
 #[derive(Default)]
 struct Report {
@@ -989,8 +1003,9 @@ impl Report {
         let _ = writeln!(
             out,
             "# Where the nginx.org documentation and the C sources disagree, or a fact needs a\n\
-             # decision. Written by `cargo xtask gen-db`, don't edit. Each entry is settled by an\n\
-             # overlay (data/overlays/) or by a fix to the scraper.\n\
+             # decision. Written by `cargo xtask gen-db`, don't edit. Each entry of a [settle]\n\
+             # category needs a decision: an overlay (data/overlays/) or a fix to the scraper.\n\
+             # [info] categories list what the generator decided by itself, for review.\n\
              #\n\
              # Sources: {header}\n\
              # {count} entries"
