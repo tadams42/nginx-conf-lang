@@ -15,8 +15,9 @@ The formatter and the language server share one parser. It has to be:
 nginx tokenises configuration in `ngx_conf_read_token()` in `src/core/ngx_conf_file.c`. There is
 no grammar file. The rules below come from that function in nginx 1.30 (the file is identical in
 1.30.0 and 1.30.9), with line numbers from that version. Every rule has a case in
-`tests/oracle/lexical.toml` that a real `nginx -t` confirmed, and the same case states the tokens
-the lexer must produce for it.
+`tests/oracle/lexical*.toml` that a real `nginx -t` confirmed, and the same case states the tokens
+the lexer must produce for it. What the oracle can't reach (the end of the file, NUL bytes, error
+ranges) has unit tests in the lexer.
 
 1. Exactly four bytes separate tokens: space, tab, CR and LF (lines 633, 663, 753). Form feed,
    vertical tab, NUL and non-ASCII bytes are word bytes. (Rust's `is_ascii_whitespace` includes
@@ -40,12 +41,14 @@ the lexer must produce for it.
    Anything else is the error `unexpected "x"`: `"a"b`, `"a""b"`, `"a"#b` and `"a"}` are all
    errors. Quoted strings never join a neighbour. The `)` is not swallowed: it starts the next
    token, so `if ($a = "b")` ends with the arguments `b` and `)`, and `"1")x` is `1` and `)x`.
+   For a non-ASCII character nginx quotes only its first byte, which is not valid UTF-8 alone, so
+   the lexer's message quotes the whole character.
 6. `\` makes the next byte inert, in quoted and unquoted tokens alike, whatever that byte is (lines
    627, 696, 729). `\;` does not end a directive, and a `\` at the start of a token starts a word,
    so `\#x` and `\"x` are words. nginx then unescapes every token (lines 771 to 801), and only
    these escapes change: `\"`, `\'` and `\\` lose the backslash, and `\t`, `\r`, `\n` become tab, CR
-   and LF. Every other escape keeps **both** bytes, so `a\;b` is the value `a\;b` and `\{` in a regex
-   is a literal brace, not part of a quantifier. A backslash before a newline is not a line
+   and LF. Every other escape keeps **both** bytes, so `a\;b` is the value `a\;b` and `\{` in a
+   regex is a literal brace, not part of a quantifier. A backslash before a newline is not a line
    continuation: both bytes stay in the token.
 7. A `{` directly after an unescaped `$` does not end a word, which allows the bracketed variable
    form `${name}` (lines 713, 723). Every `{` in a row after the `$` is skipped (`a${{b` is one
@@ -53,7 +56,8 @@ the lexer must produce for it.
 8. Inside an unquoted word, `}` does not end the token. It is recognised as a block close only at
    the start of a token. (`return 200 ok}` is one argument `ok}`, and the directive is still open.)
 9. A regex that contains `{` or `;` must be quoted, for example
-   `location ~ "^/a{2,3}$"`. Unquoted, the `{` opens a block, and escaping it does not help (rule 6).
+   `location ~ "^/a{2,3}$"`. Unquoted, the `{` opens a block, and escaping it does not help
+   (rule 6).
 10. `if` conditions have no lexical support. `if ($host = "a")` is the tokens `if`, `($host`, `=`,
     `"a"` and `)`. The parentheses are just characters of the first and last word (or separate
     tokens, rule 5). The `if` module reassembles the condition from the tokens.

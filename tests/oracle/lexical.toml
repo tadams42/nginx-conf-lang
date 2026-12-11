@@ -548,6 +548,221 @@ status = "error"
 messages = ['[emerg] unknown directive "﻿worker_processes" at snippet line 1']
 
 [[case]]
+name = "rule 1: tab separates tokens"
+context = "main"
+snippet = "worker_processes\t1;"
+expect = "ok"
+lex = ['Word worker_processes', 'Word 1', ';']
+
+[case.recorded]
+input = "c83ce0bea72be949"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "rule 1: vertical tab is not whitespace"
+context = "main"
+snippet = "worker_processes\u000b1;"
+expect = "error"
+message = 'unknown directive "worker_processes'
+lex = ["Word worker_processes\u000b1", ';']
+
+[case.recorded]
+input = "b61096be9ca36c77"
+version = "nginx/1.30.9"
+status = "error"
+messages = ["[emerg] unknown directive \"worker_processes\u000B1\" at snippet line 1"]
+
+[[case]]
+name = "rule 1: a non-ASCII space is a word byte"
+# A no-break space (U+00A0). NUL is a word byte too, but the oracle writes configs with a shell
+# heredoc, which can't carry it: a unit test in the lexer covers it.
+context = "main"
+snippet = "worker_processes\u00A01;"
+expect = "error"
+message = 'unknown directive "worker_processes'
+lex = ["Word worker_processes\u00A01", ';']
+
+[case.recorded]
+input = "5c629f377635d050"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] unknown directive "worker_processes 1" at snippet line 1']
+
+[[case]]
+name = "rule 2: a semicolon with no directive is an error"
+context = "http"
+snippet = ';'
+expect = "error"
+message = 'unexpected ";"'
+lex = [';']
+
+[case.recorded]
+input = "98e0b7ce35d557c2"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] unexpected ";" at snippet line 1']
+
+[[case]]
+name = "rule 2: an opening brace with no directive is an error"
+context = "http"
+snippet = '{}'
+expect = "error"
+message = 'unexpected "{"'
+lex = ['{', '}']
+
+[case.recorded]
+input = "9c0a12657a3dbd4d"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] unexpected "{" at snippet line 1']
+
+[[case]]
+name = "rule 2: a closing brace while a directive is open is an error"
+context = "location"
+snippet = 'return 200 }'
+expect = "error"
+message = 'unexpected "}"'
+lex = ['Word return', 'Word 200', '}']
+
+[case.recorded]
+input = "e65b964b4e2de883"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] unexpected "}" at snippet line 1']
+
+[[case]]
+name = "rule 2: a semicolon after a closing brace is an error"
+context = "location"
+snippet = 'if ($uri) {};'
+expect = "error"
+message = 'unexpected ";"'
+lex = ['Word if', 'Word ($uri)', '{', '}', ';']
+
+[case.recorded]
+input = "8906dc9f6dd2af11"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] unexpected ";" at snippet line 1']
+
+[[case]]
+name = "rule 4: a single-quoted string"
+context = "http"
+snippet = "add_header X-A 'a b';"
+expect = "ok"
+lex = ['Word add_header', 'Word X-A', "QuotedString 'a b'", ';']
+
+[case.recorded]
+input = "44aee36b94a362ce"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "rule 4: an unterminated single-quoted string runs to the end of the file"
+context = "main"
+snippet = "worker_processes '1;"
+expect = "error"
+message = 'unexpected end of file'
+lex = ['Word worker_processes', "ErrorToken '1;"]
+lex_errors = ["missing terminating \"'\" character"]
+
+[case.recorded]
+input = "1d5b453acfb89def"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] unexpected end of file, expecting ";" or "}" in the wrapper after the snippet']
+
+[[case]]
+name = "rule 5: a word character right after a closing single quote is an error"
+context = "http"
+snippet = "add_header X-A 'a'b;"
+expect = "error"
+message = 'unexpected "b"'
+lex = ['Word add_header', 'Word X-A', "QuotedString 'a'", 'ErrorToken b', ';']
+lex_errors = ['unexpected "b"']
+
+[case.recorded]
+input = "329f42c154f57f84"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] unexpected "b" at snippet line 1']
+
+[[case]]
+name = "rule 5: a non-ASCII character right after a closing quote is an error"
+# nginx quotes only the first byte of the character, which is not valid UTF-8 on its own. The
+# lexer quotes the whole character.
+context = "http"
+snippet = 'add_header X-A "a"é;'
+expect = "error"
+message = 'unexpected "'
+lex = ['Word add_header', 'Word X-A', 'QuotedString "a"', 'ErrorToken é', ';']
+lex_errors = ['unexpected "é"']
+
+[case.recorded]
+input = "03dd5bc13e6a5f48"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] unexpected "�" at snippet line 1']
+
+[[case]]
+name = "rule 6: an escaped backslash before a closing quote"
+context = "main"
+snippet = '"a\\" 1;'
+expect = "error"
+message = 'unknown directive "a\"'
+lex = ['QuotedString "a\\"', 'Word 1', ';']
+
+[case.recorded]
+input = "c3f814b80fa6e2bd"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] unknown directive "a\" at snippet line 1']
+
+[[case]]
+name = "rule 6: an escaped single quote loses its backslash"
+context = "main"
+snippet = "'a\\'b' 1;"
+expect = "error"
+message = "unknown directive \"a'b\""
+lex = ["QuotedString 'a\\'b'", 'Word 1', ';']
+
+[case.recorded]
+input = "9bc07d1e5add4f54"
+version = "nginx/1.30.9"
+status = "error"
+messages = ["""[emerg] unknown directive "a'b" at snippet line 1"""]
+
+[[case]]
+name = "rule 6: an escaped brace keeps its backslash and does not open a block"
+context = "main"
+snippet = 'a\{b;'
+expect = "error"
+message = 'unknown directive "a\{b"'
+lex = ['Word a\{b', ';']
+
+[case.recorded]
+input = "1d08222e61a68c77"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] unknown directive "a\{b" at snippet line 1']
+
+[[case]]
+name = "rule 6: an escaped t becomes a tab"
+context = "main"
+snippet = '"a\tb" 1;'
+expect = "error"
+message = "unknown directive \"a\tb\""
+lex = ['QuotedString "a\tb"', 'Word 1', ';']
+
+[case.recorded]
+input = "942a05007d8392ad"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] unknown directive "a	b" at snippet line 1']
+
+[[case]]
 name = "byte order mark: a hash after it is part of the first word, not a comment"
 # nginx reads the directive `\uFEFF#` with the arguments `c`, `worker_processes` and `1`. The
 # lexer reads a comment (D18): the file is wrong either way, and the server reports the BOM.

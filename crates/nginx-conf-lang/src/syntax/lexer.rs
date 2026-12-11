@@ -615,6 +615,51 @@ mod tests {
         }
     }
 
+    /// The oracle only compares messages.
+    #[test]
+    fn error_ranges() {
+        let range = |input: &str| -> Vec<(usize, usize)> {
+            lex(input)
+                .errors
+                .into_iter()
+                .map(|error| (error.range.start, error.range.end))
+                .collect()
+        };
+        // An unterminated quoted string: the opening quote.
+        assert_eq!(range("a \"b c;"), [(2, 3)]);
+        // Junk after a closing quote: its first character, and the error token runs to the next
+        // whitespace, `;` or `{`.
+        assert_eq!(range("a \"x\"\u{e9}c d;"), [(5, 7)]);
+        assert_eq!(
+            kinds("a \"x\"b}c{"),
+            [
+                (SyntaxKind::Word, "a"),
+                (SyntaxKind::Whitespace, " "),
+                (SyntaxKind::QuotedString, "\"x\""),
+                (SyntaxKind::ErrorToken, "b}c"),
+                (SyntaxKind::LBrace, "{"),
+            ]
+        );
+        // Too long: from the token's start to the byte nginx could not read.
+        let long = "a".repeat(5000);
+        assert_eq!(range(&format!("x {long};")), [(2, 2 + 4096)]);
+        assert_eq!(range(&format!("x \"{long}\";")), [(2, 3 + 4096)]);
+        assert_eq!(range(&format!("#{long}\n")), [(0, 4096)]);
+        // A long bracket: the opening bracket.
+        assert_eq!(range("content_by_lua_block { [==[ }"), [(23, 27)]);
+    }
+
+    #[test]
+    fn nul_and_vertical_tab_are_word_bytes() {
+        assert_eq!(
+            kinds("a\0b\x0bc;"),
+            [
+                (SyntaxKind::Word, "a\0b\x0bc"),
+                (SyntaxKind::Semicolon, ";")
+            ]
+        );
+    }
+
     /// The bracket's close must end within 4096 bytes of where the Lua token starts: the `[` of a
     /// long string, the first `-` of a long comment. Past that, the scan goes on after the close.
     #[test]
