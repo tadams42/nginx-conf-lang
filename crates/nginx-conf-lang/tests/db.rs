@@ -330,6 +330,46 @@ fn overlays_took_effect() {
 }
 
 #[test]
+fn third_party_modules() {
+    let db = database();
+    let lua = db.module("ngx_http_lua_module").map(|m| &m.source);
+    assert_eq!(lua, Some(&Source::ThirdParty("lua-nginx-module".to_owned())));
+    let block: Vec<_> = db
+        .lookup("content_by_lua_block", Context::HttpLocation)
+        .collect();
+    assert_eq!(block.iter().map(|d| &d.body).collect::<Vec<_>>(), [&Body::Raw]);
+    assert!(
+        db.lookup("content_by_lua_block", Context::Http)
+            .next()
+            .is_none()
+    );
+    let old = db.directive("ngx_http_lua_module", "content_by_lua");
+    assert_eq!(
+        old.and_then(|d| d.deprecated.as_ref())
+            .and_then(|d| d.replacement.as_deref()),
+        Some("content_by_lua_block")
+    );
+    let more = db
+        .lookup("more_set_headers", Context::HttpIfInLocation)
+        .next();
+    assert!(more.is_some_and(|d| d.doc.as_deref().is_some_and(|doc| doc.contains("-s"))));
+}
+
+#[test]
+fn every_third_party_module_has_a_notice() {
+    // Embedding a project's prose needs its licence notice (directive-db.md, cli.md).
+    let notices = read(&data_dir().join("../../../THIRD_PARTY_NOTICES.md"));
+    for module in database().modules() {
+        if let Source::ThirdParty(project) = &module.source {
+            assert!(
+                notices.contains(&format!("\n## {project}\n")),
+                "{project} in THIRD_PARTY_NOTICES.md"
+            );
+        }
+    }
+}
+
+#[test]
 fn versions_are_nginx_versions() {
     // `since`, `removed` and `deprecated.since` are compared with the `version` setting, so they
     // never hold versions of separately distributed modules or third-party projects.

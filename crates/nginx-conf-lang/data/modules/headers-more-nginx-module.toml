@@ -1,4 +1,193 @@
+# headers-more-nginx-module: drafted by `cargo xtask draft-module` from https://github.com/openresty/headers-more-nginx-module at c2a794f92bdc0130c9fe8671f67e8897b9bd3189, then corrected by hand
+# (none needed so far).
+# Contexts, arity and argument kinds come from the C sources, prose from the README (BSD licence, see THIRD_PARTY_NOTICES.md).
+
 [module]
 name = "ngx_http_headers_more_filter_module"
 project = "headers-more-nginx-module"
-url = "https://github.com/openresty/headers-more-nginx-module#readme"
+url = "https://github.com/openresty/headers-more-nginx-module"
+
+[[directive]]
+name = "more_clear_headers"
+contexts = ["http", "http-if-in-location", "http-location", "http-server"]
+arity = { min = 1 }
+syntax = ["more_clear_headers [-t <content-type list>]... [-s <status-code list>]... <new-header>..."]
+doc_url = "https://github.com/openresty/headers-more-nginx-module#more_clear_headers"
+doc = '''
+Clears the specified output headers.
+
+In fact,
+
+```nginx
+
+    more_clear_headers -s 404 -t 'text/plain' Foo Baz;
+```
+
+is exactly equivalent to
+
+```nginx
+
+    more_set_headers -s 404 -t 'text/plain' "Foo: " "Baz: ";
+```
+
+or
+
+```nginx
+
+    more_set_headers -s 404 -t 'text/plain' Foo Baz;
+```
+
+See [more_set_headers](https://github.com/openresty/headers-more-nginx-module#more_set_headers) for more details.
+
+The wildcard character, `*`, can also be used at the end of the header name to specify a pattern. For example, the following directive
+effectively clears *any* output headers starting by "`X-Hidden-`":
+
+```nginx
+
+ more_clear_headers 'X-Hidden-*';
+```
+
+The `*` wildcard support was first introduced in [v0.09](https://github.com/openresty/headers-more-nginx-module#v009).'''
+
+[[directive]]
+name = "more_clear_input_headers"
+contexts = ["http", "http-if-in-location", "http-location", "http-server"]
+arity = { min = 1 }
+syntax = ["more_clear_input_headers [-t <content-type list>]... <new-header>..."]
+doc_url = "https://github.com/openresty/headers-more-nginx-module#more_clear_input_headers"
+doc = '''
+Clears the specified input headers.
+
+In fact,
+
+```nginx
+
+    more_clear_input_headers -t 'text/plain' Foo Baz;
+```
+
+is exactly equivalent to
+
+```nginx
+
+    more_set_input_headers -t 'text/plain' "Foo: " "Baz: ";
+```
+
+or
+
+```nginx
+
+    more_set_input_headers -t 'text/plain' Foo Baz
+```
+
+To remove request headers "Foo" and "Baz" for all incoming requests regardless of the content type, we can write
+
+```nginx
+
+    more_clear_input_headers "Foo" "Baz";
+```
+
+See [more_set_input_headers](https://github.com/openresty/headers-more-nginx-module#more_set_input_headers) for more details.
+
+The wildcard character, `*`, can also be used at the end of the header name to specify a pattern. For example, the following directive
+effectively clears *any* input headers starting by "`X-Hidden-`":
+
+```nginx
+
+     more_clear_input_headers 'X-Hidden-*';
+```'''
+
+[[directive]]
+name = "more_set_headers"
+contexts = ["http", "http-if-in-location", "http-location", "http-server"]
+arity = { min = 1 }
+syntax = ["more_set_headers [-t <content-type list>]... [-s <status-code list>]... [-a] <new-header>..."]
+doc_url = "https://github.com/openresty/headers-more-nginx-module#more_set_headers"
+doc = '''
+Replaces (if any) or adds (if not any) the specified output headers when the response status code matches the codes specified by the `-s` option *AND* the response content type matches the types specified by the `-t` option.
+
+If the "-a" option is specified, the specified output headers can be appended directly without clearing the old fields. The behavior of builtin headers such as "Content-Type", "Content-Length", "Server", etc. cannot be changed.
+
+If either `-s` or `-t` is not specified or has an empty list value, then no match is required. Therefore, the following directive set the `Server` output header to the custom value for *any* status code and *any* content type:
+
+```nginx
+
+   more_set_headers    "Server: my_server";
+```
+
+Existing response headers with the same name are always overridden. If you want to add headers incrementally, use the standard [add_header](http://nginx.org/en/docs/http/ngx_http_headers_module.html#add_header) directive instead.
+
+A single directive can set/add multiple output headers. For example
+
+```nginx
+
+   more_set_headers 'Foo: bar' 'Baz: bah';
+```
+
+Multiple occurrences of the options are allowed in a single directive. Their values will be merged together. For instance
+
+```nginx
+
+   more_set_headers -s 404 -s '500 503' 'Foo: bar';
+```
+
+is equivalent to
+
+```nginx
+
+   more_set_headers -s '404 500 503' 'Foo: bar';
+```
+
+The new header should be the one of the forms:
+
+1. `Name: Value`
+1. `Name: `
+1. `Name`
+
+The last two effectively clear the value of the header `Name`.
+
+Nginx variables are allowed in header values. For example:
+
+```nginx
+
+    set $my_var "dog";
+    more_set_headers "Server: $my_var";
+```
+
+But variables won't work in header keys due to performance considerations.
+
+Multiple set/clear header directives are allowed in a single location, and they're executed sequentially.
+
+Directives inherited from an upper level scope (say, http block or server blocks) are executed before the directives in the location block.
+
+Note that although `more_set_headers` is allowed in *location* if blocks, it is *not* allowed in the *server* if blocks, as in
+
+```nginx
+
+   ?  # This is NOT allowed!
+   ?  server {
+   ?      if ($args ~ 'download') {
+   ?          more_set_headers 'Foo: Bar';
+   ?      }
+   ?      ...
+   ?  }
+```
+
+Behind the scene, use of this directive and its friend [more_clear_headers](https://github.com/openresty/headers-more-nginx-module#more_clear_headers) will (lazily) register an ouput header filter that modifies `r->headers_out` the way you specify.'''
+
+[[directive]]
+name = "more_set_input_headers"
+contexts = ["http", "http-if-in-location", "http-location", "http-server"]
+arity = { min = 1 }
+syntax = ["more_set_input_headers [-r] [-t <content-type list>]... <new-header>..."]
+doc_url = "https://github.com/openresty/headers-more-nginx-module#more_set_input_headers"
+doc = '''
+Very much like [more_set_headers](https://github.com/openresty/headers-more-nginx-module#more_set_headers) except that it operates on input headers (or request headers) and it only supports the `-t` option.
+
+Note that using the `-t` option in this directive means filtering by the `Content-Type` *request* header, rather than the response header.
+
+Behind the scene, use of this directive and its friend [more_clear_input_headers](https://github.com/openresty/headers-more-nginx-module#more_clear_input_headers) will (lazily)
+register a `rewrite phase` handler that modifies `r->headers_in` the way you specify. Note that it always run at the *end* of
+the `rewrite` phase so that it runs *after* the standard [rewrite module](http://nginx.org/en/docs/http/ngx_http_rewrite_module.html)
+and works in subrequests as well.
+
+If the `-r` option is specified, then the headers will be replaced to the new values *only if* they already exist.'''

@@ -3,6 +3,7 @@
 //! This crate is never a dependency of anything. It is the only crate in the workspace that may
 //! need Docker, the network or heavy dependencies.
 
+mod draft_module;
 mod gen_db;
 mod oracle;
 
@@ -38,6 +39,16 @@ enum Task {
         #[arg(long)]
         offline: bool,
     },
+    /// Print a first draft of a third-party module file (`data/modules/*.toml`).
+    ///
+    /// Reads the module's `ngx_command_t` arrays from `<DIR>/src/*.c` and the directive sections
+    /// of its agentzh-style README. The draft is corrected by hand before it is committed.
+    DraftModule {
+        /// A git checkout of the module.
+        dir: PathBuf,
+        /// The project's home page, for links (`https://github.com/openresty/<project>`).
+        url: String,
+    },
 }
 
 fn main() -> ExitCode {
@@ -45,6 +56,7 @@ fn main() -> ExitCode {
     let result = match cli.task {
         Task::Oracle { files } => oracle::run(&workspace_root(), &files),
         Task::GenDb { offline } => gen_db::run(&workspace_root(), !offline),
+        Task::DraftModule { dir, url } => draft_module::run(&workspace_root(), &dir, &url),
     };
     match result {
         Ok(true) => ExitCode::SUCCESS,

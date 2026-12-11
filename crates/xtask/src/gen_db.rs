@@ -5,10 +5,10 @@
 //! The design is in `docs/design/directive-db.md`. The repositories are cloned into
 //! `target/xtask/sources/` and read from git objects.
 
-mod c_facts;
-mod c_scrape;
+pub mod c_facts;
+pub mod c_scrape;
 mod history;
-mod sources;
+pub mod sources;
 mod syntax_arity;
 mod xml_scrape;
 
@@ -25,7 +25,7 @@ use serde::Serialize;
 use sources::Repo;
 use xml_scrape::{DocDirective, DocModule};
 
-const NGINX_URL: &str = "https://github.com/nginx/nginx.git";
+pub const NGINX_URL: &str = "https://github.com/nginx/nginx.git";
 const NGINX_ORG_URL: &str = "https://github.com/nginx/nginx.org.git";
 const NJS_URL: &str = "https://github.com/nginx/njs.git";
 

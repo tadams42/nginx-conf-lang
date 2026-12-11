@@ -512,3 +512,96 @@ input = "aae4a360065ef96a"
 version = "nginx/1.30.9"
 status = "ok"
 messages = []
+
+# --- third-party modules (data/modules/), on the OpenResty image, which bundles both ---
+
+[[case]]
+name = "context content_by_lua_block in http"
+context = "http"
+openresty = "1.31.9.1"
+snippet = "content_by_lua_block { ngx.say(1) }"
+expect = "error"
+
+[case.recorded]
+input = "f50747143ea73123"
+version = "openresty/1.31.9.1"
+status = "error"
+messages = ['[emerg] "content_by_lua_block" directive is not allowed here at snippet line 1']
+
+[[case]]
+name = "context content_by_lua_block in location"
+context = "location"
+openresty = "1.31.9.1"
+snippet = "content_by_lua_block { ngx.say(1) }"
+expect = "ok"
+
+[case.recorded]
+input = "433930e8fb90839c"
+version = "openresty/1.31.9.1"
+status = "ok"
+messages = []
+
+[[case]]
+name = "context lua_check_client_abort in if"  # the README leaves out `if`, C allows it
+context = "if"
+openresty = "1.31.9.1"
+snippet = "lua_check_client_abort on;"
+expect = "ok"
+
+[case.recorded]
+input = "7eaeb0772fce74c0"
+version = "openresty/1.31.9.1"
+status = "ok"
+messages = []
+
+[[case]]
+name = "context ssl_certificate_by_lua_block in http"  # the README says server only, C allows http
+context = "http"
+openresty = "1.31.9.1"
+snippet = "ssl_certificate_by_lua_block { ngx.log(ngx.ERR, 1) }"
+expect = "ok"
+
+[case.recorded]
+input = "71de804d7e5c75cb"
+version = "openresty/1.31.9.1"
+status = "ok"
+messages = []
+
+[[case]]
+name = "context lua_shared_dict in server"
+context = "server"
+openresty = "1.31.9.1"
+snippet = "lua_shared_dict cache 1m;"
+expect = "error"
+
+[case.recorded]
+input = "64f0a05832680f58"
+version = "openresty/1.31.9.1"
+status = "error"
+messages = ['[emerg] "lua_shared_dict" directive is not allowed here at snippet line 1']
+
+[[case]]
+name = "context more_set_headers in if"
+context = "if"
+openresty = "1.31.9.1"
+snippet = "more_set_headers 'X-A: b';"
+expect = "ok"
+
+[case.recorded]
+input = "68fe485625e61dd8"
+version = "openresty/1.31.9.1"
+status = "ok"
+messages = []
+
+[[case]]
+name = "arity more_set_headers 0"
+context = "location"
+openresty = "1.31.9.1"
+snippet = "more_set_headers;"
+expect = "error"
+
+[case.recorded]
+input = "fb936f585dbddc9e"
+version = "openresty/1.31.9.1"
+status = "error"
+messages = ['[emerg] invalid number of arguments in "more_set_headers" directive at snippet line 1']
