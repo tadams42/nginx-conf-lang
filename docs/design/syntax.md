@@ -152,23 +152,36 @@ in the lexer next to the suffix rule.
 
 ```text
 SOURCE_FILE
-  DIRECTIVE              name, arguments, then `;` or a BLOCK
-    NAME                 WORD token
-    ARG*                 WORD | QUOTED_STRING
+  BOM?                   only at the very start
+  DIRECTIVE              name, arguments, then `;`, a BLOCK, a RAW_BLOCK or nothing
+    NAME                 WORD | QUOTED_STRING | ERROR_TOKEN
+    ARG*                 WORD | QUOTED_STRING | ERROR_TOKEN
     SEMICOLON | BLOCK | RAW_BLOCK
-  BLOCK                  `{` (DIRECTIVE | COMMENT | trivia)* `}`
-  RAW_BLOCK              `{` RAW_BODY `}`
+  BLOCK                  `{` (DIRECTIVE | ERROR | trivia)* `}`, the `}` missing at EOF
+  RAW_BLOCK              `{` RAW_BODY? `}`, the body missing if empty, the `}` at EOF
   ERROR                  anything the parser could not place
 
 tokens: WORD, QUOTED_STRING, L_BRACE, R_BRACE, SEMICOLON, COMMENT, WHITESPACE, NEWLINE, RAW_BODY,
         BOM, ERROR_TOKEN
 ```
 
+In the code the kinds are `SyntaxKind` variants in CamelCase (`SourceFile`, `QuotedString`, ...).
+
 Notes on the shape:
 
 - **Comments and whitespace are tokens inside the tree**, attached to the innermost enclosing node,
-  as rust-analyzer does. The formatter decides from the surrounding newlines whether a comment
-  belongs to the line above (trailing) or stands on its own line. The tree does not guess.
+  as rust-analyzer does. Trivia between the name, the arguments and the `;` or `{` belong to the
+  `DIRECTIVE` (`server # c` + newline + `{` has the comment inside the directive). Trivia before a
+  directive's name or after its `;` or block belong to the enclosing `BLOCK` or `SOURCE_FILE`, and
+  so do trivia after the last argument of an unterminated directive. The formatter decides from
+  the surrounding newlines whether a comment belongs to the line above (trailing) or stands on its
+  own line. The tree does not guess.
+- **A name can be quoted.** nginx doesn't record quoting (rule 4), so `"worker_processes" 1;` is a
+  directive with a `QUOTED_STRING` name. An `ERROR_TOKEN` (an unterminated string, junk after a
+  closing quote) is a name or an argument like any other token. The lexer has reported it.
+- **Raw blocks follow the lexer.** A directive gets a `RAW_BLOCK` instead of a `BLOCK` when its name
+  is a `WORD` ending in `_by_lua_block`, the same test the lexer uses to switch modes, so
+  `content_by_lua_block {}` is a `RAW_BLOCK` without a body.
 - **Newlines are separate from other whitespace.** Both the formatter and blank-line tracking ask
   "how many newlines are between these two things" constantly. A `NEWLINE` is an LF or a CRLF. A
   lone CR is `WHITESPACE`. `NEWLINE` tokens are not the only line breaks, though: a `WORD` can
@@ -189,20 +202,38 @@ Typed wrappers over the untyped tree live in `syntax::ast`: `ast::Directive::nam
 ## Error recovery
 
 The parser does not try to be clever about what the user meant. It builds the tree nginx would see,
-and the analysis layer explains likely mistakes.
+and the analysis layer explains likely mistakes. Its messages are nginx's (`ngx_conf_parse` and
+`ngx_conf_read_token`). nginx stops at the first error, while the parser goes on and reports one
+error per cause: when the lexer has reported that the input ends inside a quoted string or a raw
+block, the parser reports nothing more about the end of the file.
 
-| input problem                       | tree                                                                      | diagnostic and fix                                                                                                                  |
-| ----------------------------------- | ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| missing `;`                         | the next line's words become arguments                                    | if an argument on a later line is a known directive name, report "missing `;`" at the end of the earlier line and offer a quick fix |
-| missing `}` at end of file          | open blocks closed at EOF                                                 | error at EOF. A second hint points at the block whose contents' indentation suggests where the `}` was lost                         |
-| unexpected `}` at top level         | `ERROR` node with the brace                                               | "unexpected `}`"                                                                                                                    |
-| unterminated quoted string          | string runs to EOF, `ERROR_TOKEN`                                         | error at the opening quote (1)                                                                                                      |
-| junk after a closing quote (`"a"b`) | `QUOTED_STRING`, then `ERROR_TOKEN` up to the next whitespace, `;` or `{` | same message nginx gives, or the length error if the string is too long                                                             |
-| directive at EOF without `;`        | `DIRECTIVE` without terminator                                            | "expected `;` or `{`"                                                                                                               |
+| input problem                       | tree                                                                      | error, then what analysis adds                                                                                                        |
+| ----------------------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| missing `;`                         | the next line's words become arguments                                    | none from the parser. If an argument on a later line is a known directive name, analysis reports "missing `;`" and offers a quick fix |
+| missing `}` at end of file          | open blocks closed at EOF, the `BLOCK` without `}`                        | `unexpected end of file, expecting "}"` at EOF, with a hint (2)                                                                       |
+| `}` with no block to close          | `ERROR` node with the brace                                               | `unexpected "}"`                                                                                                                      |
+| `}` while a directive is open       | the `DIRECTIVE` ends unterminated, the `}` closes the block               | `unexpected "}"`                                                                                                                      |
+| `;` with no directive (also `};`)   | `ERROR` node with the `;`                                                 | `unexpected ";"`                                                                                                                      |
+| `{` with no directive               | `ERROR` node around a normal `BLOCK`, so its `}` still matches            | `unexpected "{"`                                                                                                                      |
+| unterminated quoted string          | string runs to EOF, `ERROR_TOKEN`                                         | the lexer's, at the opening quote (1)                                                                                                 |
+| junk after a closing quote (`"a"b`) | `QUOTED_STRING`, then `ERROR_TOKEN` up to the next whitespace, `;` or `{` | the lexer's: the same message nginx gives, or the length error if the string is too long                                              |
+| directive at EOF without `;`        | `DIRECTIVE` without terminator                                            | `unexpected end of file, expecting ";" or "}"`, empty, right after the directive's last token                                         |
+| raw block body runs to EOF          | `RAW_BLOCK` without `}`                                                   | the lexer's                                                                                                                           |
+| blocks nested over 100 deep         | the rest of the input in one flat `ERROR` node (3)                        | `blocks nested more than 100 deep are not supported`, at the `{`                                                                      |
 
 (1) nginx only reports the end of the file in the middle of a directive, so the message is the
 lexer's own: `missing terminating """ character`. Past 4096 bytes it is nginx's length error
 instead (see "Token length").
+
+(2) The block still open at EOF is often not the one that lost its `}`: the braces after the lost
+one match differently from what the author meant. The indentation tells. Inside the outermost
+unclosed block, the parser looks for the first block that holds a directive indented no deeper than
+the block's own line, or a `}` indented less. The hint points at that block's `{` and names the
+line its `}` probably belongs before. Without such a block it points at the innermost unclosed one.
+
+(3) rowan hashes and drops trees recursively. A tree nested thousands of levels deep is slow to
+build and overflows the stack when it is dropped, which `catch_unwind` in the server can't catch.
+nginx has no such limit, but real configurations nest a handful of levels (D20).
 
 The missing-semicolon heuristic needs the directive database, so it lives in `analysis`, not in
 the parser.

@@ -23,6 +23,10 @@ const BUFFER: usize = 4096;
 /// directive does.
 const RAW_BLOCK_SUFFIX: &str = "_by_lua_block";
 
+/// Whether a directive with this (unquoted) name has a raw block: a body scanned the way
+/// lua-nginx-module does it, see `syntax.md` ("Raw blocks").
+pub(super) fn is_raw_block_name(name: &str) -> bool { name.ends_with(RAW_BLOCK_SUFFIX) }
+
 /// One token: its kind and where it is in the input.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Token {
@@ -42,15 +46,26 @@ impl Token {
     pub fn text<'a>(&self, input: &'a str) -> &'a str { &input[self.range.clone()] }
 }
 
-/// A lexical error, with nginx's own message where nginx reports the same problem.
+/// A syntax error found by the lexer or the parser, with nginx's own message where nginx reports
+/// the same problem.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LexError {
-    /// The bytes the error is about.
+pub struct SyntaxError {
+    /// The bytes the error is about. Empty for an error at a position, such as the end of the
+    /// file.
+    pub range:   Range<usize>,
+    pub message: String,
+    /// A second place worth pointing at, such as the block a missing `}` probably belongs to.
+    pub hint:    Option<Hint>,
+}
+
+/// A second place an error points at, with an explanation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Hint {
     pub range:   Range<usize>,
     pub message: String,
 }
 
-impl fmt::Display for LexError {
+impl fmt::Display for SyntaxError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { f.write_str(&self.message) }
 }
 
@@ -58,9 +73,12 @@ impl fmt::Display for LexError {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Lexed {
     /// Every token, in order. Their ranges are contiguous and cover the whole input.
-    pub tokens: Vec<Token>,
+    pub tokens:       Vec<Token>,
     /// Errors, in input order.
-    pub errors: Vec<LexError>,
+    pub errors:       Vec<SyntaxError>,
+    /// Whether the input ends inside a quoted string or a raw block's body, which the lexer has
+    /// reported. The parser then reports nothing about the end of the file.
+    pub unterminated: bool,
 }
 
 /// Splits `input` into tokens.
@@ -156,7 +174,7 @@ impl Lexer<'_> {
         let raw = self
             .statement_name
             .as_ref()
-            .is_some_and(|name| self.input[name.clone()].ends_with(RAW_BLOCK_SUFFIX));
+            .is_some_and(|name| is_raw_block_name(&self.input[name.clone()]));
         let brace = self.pos;
         self.push(SyntaxKind::LBrace, brace + 1);
         self.end_statement();
@@ -236,6 +254,7 @@ impl Lexer<'_> {
                 );
             }
             self.push_argument(SyntaxKind::ErrorToken, self.bytes.len());
+            self.out.unterminated = true;
             return;
         };
         let after = close + 1;
@@ -323,6 +342,7 @@ impl Lexer<'_> {
                 .to_owned(),
         );
         self.push_raw_body(self.bytes.len());
+        self.out.unterminated = true;
     }
 
     /// A Lua long bracket (`[[`, `[==[`, ...) opening at `at`, in a long comment that starts at
@@ -360,6 +380,7 @@ impl Lexer<'_> {
         }
         self.error(at..content, message);
         self.push_raw_body(self.bytes.len());
+        self.out.unterminated = true;
         Some(Err(()))
     }
 
@@ -422,7 +443,11 @@ impl Lexer<'_> {
     }
 
     fn error(&mut self, range: Range<usize>, message: String) {
-        self.out.errors.push(LexError { range, message });
+        self.out.errors.push(SyntaxError {
+            range,
+            message,
+            hint: None,
+        });
     }
 
     /// Ends the current token at `end`.
@@ -461,7 +486,7 @@ impl Lexer<'_> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
 
     /// The lexer's contract: non-empty, contiguous tokens covering the whole input, and error
@@ -483,41 +508,47 @@ mod tests {
         }
     }
 
-    /// Every string of up to four pieces from an alphabet of everything the lexer treats
-    /// specially, including raw Lua blocks.
-    #[test]
-    fn every_short_input_round_trips() {
-        const PIECES: &[&str] = &[
-            "a",
-            "$",
-            "{",
-            "}",
-            ";",
-            "#",
-            "\"",
-            "'",
-            "\\",
-            ")",
-            " ",
-            "\n",
-            "\r",
-            "x_by_lua_block",
-            "--",
-            "[",
-            "=",
-            "]",
-            "é",
-        ];
+    /// An alphabet of everything the lexer treats specially, including raw Lua blocks.
+    pub(in crate::syntax) const PIECES: &[&str] = &[
+        "a",
+        "$",
+        "{",
+        "}",
+        ";",
+        "#",
+        "\"",
+        "'",
+        "\\",
+        ")",
+        " ",
+        "\n",
+        "\r",
+        "x_by_lua_block",
+        "--",
+        "[",
+        "=",
+        "]",
+        "é",
+    ];
+
+    /// Every string of up to four [`PIECES`].
+    pub(in crate::syntax) fn short_inputs() -> impl Iterator<Item = String> {
         let mut inputs = vec![String::new()];
+        let mut all = Vec::new();
         for _ in 0_u8..4 {
-            let longer: Vec<String> = inputs
+            inputs = inputs
                 .iter()
                 .flat_map(|prefix| PIECES.iter().map(move |piece| format!("{prefix}{piece}")))
                 .collect();
-            for input in &longer {
-                assert_lossless(input);
-            }
-            inputs = longer;
+            all.extend(inputs.iter().cloned());
+        }
+        all.into_iter()
+    }
+
+    #[test]
+    fn every_short_input_round_trips() {
+        for input in short_inputs() {
+            assert_lossless(&input);
         }
         assert_lossless("\u{feff}");
         assert_lossless("\u{feff}a;");
@@ -580,9 +611,10 @@ mod tests {
         );
         assert_eq!(
             lexed.errors,
-            [LexError {
+            [SyntaxError {
                 range:   21..22,
                 message: message.to_owned(),
+                hint:    None,
             }]
         );
         let lexed = lex("content_by_lua_block {");

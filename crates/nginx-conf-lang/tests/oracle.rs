@@ -3,12 +3,13 @@
 //!
 //! Checks that every recording is current and agrees with the case's `expect`, and runs each
 //! case's snippet through the library: the lexer must produce the tokens and errors in the case's
-//! `lex` and `lex_errors`, and must not report an error for a snippet nginx accepts.
+//! `lex` and `lex_errors`, and neither it nor the parser may report an error for a snippet nginx
+//! accepts.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use nginx_conf_lang::syntax::{SyntaxKind, lex};
+use nginx_conf_lang::syntax::{SyntaxKind, lex, parse};
 use serde::Deserialize;
 
 #[derive(Debug, Deserialize)]
@@ -205,6 +206,42 @@ fn lexer_agrees_with_cases() {
                 problems.push(format!(
                     "{what}:\n  lex_errors = {:?}\n  got          {errors:?}",
                     case.lex_errors
+                ));
+            }
+        }
+    }
+    assert!(problems.is_empty(), "\n{}", problems.join("\n"));
+}
+
+/// Every snippet sits on lines of its own inside the wrapper, so one nginx accepts is a complete
+/// sequence of directives and must parse without errors. One nginx rejects with a syntax error
+/// (`unexpected ...`, `too long ...`, a Lua block error) must not: the wrapper's next token, which
+/// nginx's message may be about, is the end of the snippet's own input.
+#[test]
+fn parser_agrees_with_cases() {
+    const SYNTAX_ERRORS: [&str; 3] = ["] unexpected ", "] too long ", "Lua code block"];
+    // Errors that depend on where lua-nginx-module's buffer sits in the file, which the lexer
+    // doesn't emulate (`syntax.md`, "Raw blocks").
+    const NOT_EMULATED: [&str; 1] = ["a 4096-byte long comment can fail, depending on the buffer"];
+    let mut problems = Vec::new();
+    for (path, file) in case_files() {
+        for case in &file.case {
+            let Some(recorded) = &case.recorded else {
+                continue;
+            };
+            let what = format!("{}: {:?}", path.display(), case.name);
+            let errors = parse(&case.snippet).errors().to_vec();
+            let syntax_error = recorded
+                .messages
+                .iter()
+                .any(|m| SYNTAX_ERRORS.iter().any(|e| m.contains(e)));
+            if recorded.status == Expect::Ok && !errors.is_empty() {
+                problems.push(format!("{what}: nginx accepts it, the parser says {errors:?}"));
+            }
+            if syntax_error && errors.is_empty() && !NOT_EMULATED.contains(&case.name.as_str()) {
+                problems.push(format!(
+                    "{what}: nginx says {:?}, the parser finds nothing",
+                    recorded.messages
                 ));
             }
         }
