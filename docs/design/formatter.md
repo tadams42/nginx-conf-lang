@@ -134,8 +134,10 @@ log_format main
 ### Trailing whitespace, line endings, encoding
 
 23. Trailing whitespace is removed.
-24. Line endings follow the file: if its first line break is CRLF, every line ends in CRLF;
-    otherwise LF (D8). Line-ending policy belongs to git (`.gitattributes`), not to the formatter.
+24. Line endings follow the file: if its first line break between tokens is CRLF, every line ends
+    in CRLF; otherwise LF (D8). A line break inside a token doesn't count, since the output's
+    first line break between tokens has to be one the formatter wrote, or formatting the output
+    again could pick the other ending. Line-ending policy belongs to git (`.gitattributes`), not to the formatter.
     Rules 23 and 24 apply to the lines the formatter lays out. Trailing whitespace and line breaks
     inside a token (rule 18) or a Lua body (rule 38) are part of it and kept.
 25. A UTF-8 BOM is left in place (the language server reports it). Non-UTF-8 input is refused.

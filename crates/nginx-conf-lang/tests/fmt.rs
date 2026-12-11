@@ -40,6 +40,9 @@ fn fixtures() {
             }
             Err(error) => failures.push(format!("{stem}: {error}")),
         }
+        for line in unjustified_long_lines(&expected) {
+            failures.push(format!("{stem}: too long: {line}"));
+        }
         match format(&expected) {
             Ok(again) if again == expected => {}
             Ok(again) => failures.push(format!("{stem}: output is not a fixed point:\n{again}")),
@@ -60,11 +63,25 @@ fn line_endings_follow_the_first_line_break() {
         format("http {\nsendfile on;\r\n}\r\n").unwrap(),
         "http {\n  sendfile on;\n}\n"
     );
-    // A line break inside a token belongs to the token and is kept.
+    // A line break inside a token belongs to the token and is kept, and doesn't count.
+    assert_eq!(format("\r\nset $a \"x\ny\";").unwrap(), "set $a \"x\ny\";\r\n");
+    assert_eq!(format("set $a \"x\ny\";\r\n").unwrap(), "set $a \"x\ny\";\r\n");
     assert_eq!(
         format("http {\r\nreturn 200 \"a\nb\";\n}").unwrap(),
         "http {\r\n  return 200 \"a\nb\";\r\n}\r\n"
     );
+}
+
+#[test]
+fn whitespace_inside_tokens_and_lua_bodies_is_kept() {
+    // Rules 23 and 24 are for the lines the formatter lays out: inside a quoted string or a Lua
+    // body, trailing spaces and LF-only line breaks in a CRLF file are part of the value.
+    let input = "http {\r\ncontent_by_lua_block {\r\n  a = 1  \r\n  b = 2\n  }\r\n\
+                 return 200 \"x  \ny\";  \r\n}\r\n";
+    let output = "http {\r\n  content_by_lua_block {\r\n  a = 1  \r\n  b = 2\n  }\r\n  \
+                  return 200 \"x  \ny\";\r\n}\r\n";
+    assert_eq!(format(input).unwrap(), output);
+    assert_eq!(format(output).unwrap(), output);
 }
 
 #[test]

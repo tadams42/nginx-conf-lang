@@ -60,6 +60,19 @@ fn stdin_to_stdout() {
 }
 
 #[test]
+fn version() {
+    let dir = tempfile::tempdir().unwrap();
+    for flag in ["-V", "--version"] {
+        let output = run(dir.path(), &[flag], "");
+        assert_eq!(code(&output), 0);
+        assert_eq!(
+            stdout(&output),
+            concat!("nginx-conf-fmt ", env!("CARGO_PKG_VERSION"), "\n")
+        );
+    }
+}
+
+#[test]
 fn syntax_errors_exit_2_and_print_nothing_on_stdout() {
     let dir = tempfile::tempdir().unwrap();
     let output = run(

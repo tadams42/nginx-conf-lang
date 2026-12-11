@@ -53,8 +53,14 @@ struct Body {
 
 /// Formats the tree of `input`, which must have no syntax errors.
 pub(super) fn format_tree(input: &str, root: &SyntaxNode) -> String {
-    let eol = match input.find('\n') {
-        Some(lf) if input[..lf].ends_with('\r') => "\r\n",
+    // The first line break between tokens, not one inside a token: the output's first is then
+    // one the printer wrote, so formatting the output again picks the same line ending.
+    let first_newline = root
+        .descendants_with_tokens()
+        .filter_map(NodeOrToken::into_token)
+        .find(|token| token.kind() == SyntaxKind::Newline);
+    let eol = match first_newline {
+        Some(newline) if newline.text() == "\r\n" => "\r\n",
         _ => "\n",
     };
     let body = body(root.children_with_tokens(), false);
