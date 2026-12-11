@@ -321,6 +321,14 @@ fn overlays_took_effect() {
             .and_then(|d| d.replacement.as_deref()),
         Some("js_import")
     );
+    assert_eq!(
+        get("ngx_stream_map_module", "map").arg(1),
+        Some(&ArgKind::VariableDef)
+    );
+    assert_eq!(
+        get("ngx_http_rewrite_module", "rewrite").arg(0),
+        Some(&ArgKind::Regex)
+    );
     // Handler kinds from nginx.json.
     assert_eq!(get("ngx_http_core_module", "sendfile").arg(0), Some(&ArgKind::Flag));
     assert!(matches!(

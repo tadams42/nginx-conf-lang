@@ -97,7 +97,7 @@ Enum` and `access_log` is `args: [Path, Ref(log-format)]` with `rest: Options`.
 | `Path`           | `root`, `include`, `ssl_certificate`                             | completion, document links               |
 | `Url`            | `proxy_pass http://backend/`                                     | upstream reference completion and goto   |
 | `VariableDef`    | `set $x ...`, `map ... $x`                                       | definition site of a variable            |
-| `Regex`          | `location ~ ...`, `rewrite`                                      | PCRE validation, named-capture variables |
+| `Regex`          | `rewrite`, `fastcgi_split_path_info`                             | PCRE validation, named-capture variables |
 | `Ref(kind)`      | `proxy_cache` zone, `access_log` format, `limit_req zone=`       | goto, references, rename, completion     |
 | `Define(kind)`   | `keys_zone=name:size`, `log_format name`, `upstream name`        | the definition `Ref`s of its kind go to  |
 | `Options(specs)` | `listen 443 ssl reuseport backlog=511`                           | completion of parameters, validation     |
@@ -235,7 +235,12 @@ source states in machine-readable form, and the decisions on the cross-check rep
   file and line), for the directives where it surprises people: `add_header` and the other lists
   that an inner occurrence replaces, rewrite-module directives that are never inherited.
 - `args.toml`: `Ref`/`Define` pairs (`proxy_cache` refers to `keys_zone` of `proxy_cache_path`),
-  `Url` for the `*_pass` directives, `VariableDef` for `set`, and the `Options` around them.
+  `Url` for the `*_pass` directives, `VariableDef` for the directives that define a variable at a
+  fixed position (`set`, `map`, `split_clients`, `perl_set`, `js_set`, `js_var`,
+  `auth_request_set`), `Regex` for `rewrite` and `fastcgi_split_path_info`, and the `Options`
+  around them. `geo [$address] $variable` and `location ~ regex` don't fit a kind per position:
+  the variable is the last argument, the regex follows a modifier. The analysis layer reads those
+  two itself.
 
 Not done yet: `Options` specs for `listen` and `server` in `upstream`, and deprecation replacements
 that are not a directive (`ssl on` → `listen ... ssl`, removed in 1.25.1 anyway).
@@ -302,8 +307,9 @@ Embedded variables come from the same XML: every `<tag-name>` holding a `<var>`,
 - regex captures (`$1`-`$9`) and named captures (`(?<name>...)`), which are defined by the analysis
   layer from the regexes in scope, not by the database
 
-User-defined variables (`set`, `map`, `geo`, `split_clients`, `perl_set`, `js_set`,
-`auth_request_set`, ...) are found by the analysis layer through `ArgKind::VariableDef`.
+User-defined variables (`set`, `map`, `split_clients`, `perl_set`, `js_set`, `js_var`,
+`auth_request_set`, ...) are found by the analysis layer through `ArgKind::VariableDef`, and those
+of `geo` from its last argument.
 
 ## Versions (A18)
 

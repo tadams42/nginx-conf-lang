@@ -253,3 +253,66 @@ args = [{ type = "variable-def" }, { type = "complex" }]
 module = "ngx_stream_set_module"
 name = "set"
 args = [{ type = "variable-def" }, { type = "complex" }]
+
+[[directive]]
+module = "ngx_http_map_module"
+name = "map"
+args = [{ type = "complex" }, { type = "variable-def" }]
+
+[[directive]]
+module = "ngx_stream_map_module"
+name = "map"
+args = [{ type = "complex" }, { type = "variable-def" }]
+
+[[directive]]
+module = "ngx_http_split_clients_module"
+name = "split_clients"
+args = [{ type = "complex" }, { type = "variable-def" }]
+
+[[directive]]
+module = "ngx_stream_split_clients_module"
+name = "split_clients"
+args = [{ type = "complex" }, { type = "variable-def" }]
+
+[[directive]]
+module = "ngx_http_perl_module"
+name = "perl_set"
+args = [{ type = "variable-def" }, { type = "complex" }]
+
+[[directive]]
+module = "ngx_http_js_module"
+name = "js_set"
+args = [{ type = "variable-def" }, { type = "complex" }, { type = "enum", values = ["nocache"] }]
+
+[[directive]]
+module = "ngx_http_js_module"
+name = "js_var"
+args = [{ type = "variable-def" }, { type = "complex" }]
+
+[[directive]]
+module = "ngx_stream_js_module"
+name = "js_set"
+args = [{ type = "variable-def" }, { type = "complex" }, { type = "enum", values = ["nocache"] }]
+
+[[directive]]
+module = "ngx_stream_js_module"
+name = "js_var"
+args = [{ type = "variable-def" }, { type = "complex" }]
+
+[[directive]]
+module = "ngx_http_auth_request_module"
+name = "auth_request_set"
+args = [{ type = "variable-def" }, { type = "complex" }]
+
+[[directive]]
+module = "ngx_http_rewrite_module"
+name = "rewrite"
+args = [{ type = "regex" }, { type = "complex" }, { type = "enum", values = ["last", "break", "redirect", "permanent"] }]
+
+[[directive]]
+module = "ngx_http_fastcgi_module"
+name = "fastcgi_split_path_info"
+args = [{ type = "regex" }]
+
+# Not here, since a kind per position can't say it: `geo [$address] $variable` defines its last
+# argument, and `location` takes a regex only after `~` or `~*`. The analysis layer handles both.
