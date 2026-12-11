@@ -187,7 +187,7 @@ for the server with a warning diagnostic on line 1. The formatter refuses to tou
 
 A UTF-8 byte order mark is not skipped by nginx: it becomes part of the first directive name,
 which makes it unknown (confirmed by an oracle case). The lexer emits it as a `BOM` token without
-an error, the server reports it, and the formatter leaves it alone (removing it is a quick fix,
+an error, the server reports it as an error (A39), and the formatter leaves it alone (removing it is a quick fix,
 not a formatting decision). Only a BOM at the very start is a `BOM` token. Anywhere else U+FEFF
 is a word character, as it is for nginx.
 

@@ -124,7 +124,8 @@ Every diagnostic has a stable code (shown in the editor, used to disable it in s
 | `server-name-conflict`    | warning  | same `server_name` on the same address:port twice (nginx warns too)            | -                                  |
 | `version`                 | warning  | directive newer than, or removed before, the target version                    | -                                  |
 | `deprecated`              | warning  | deprecated directive                                                           | replace with successor             |
-| `bom`, `encoding`         | warning  | BOM or non-UTF-8 content                                                       | remove BOM                         |
+| `bom`                     | error    | UTF-8 byte order mark: nginx reads it into the first directive name (A39)      | remove BOM                         |
+| `encoding`                | warning  | non-UTF-8 content                                                              | -                                  |
 
 PCRE note: nginx uses PCRE2, Rust's `regex` crate is a different dialect. Validation should accept
 the PCRE features nginx configs use (lookaround, backreferences, possessive quantifiers, named

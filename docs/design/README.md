@@ -23,7 +23,7 @@ that later changes can be argued against the original reasoning instead of guess
 
 ## Decision log
 
-"Asked" rows were settled in the design interview on 2026-12-10 (A21 to A30 in a second round on formatter details, A31 to A38 in a third round on the language server and the project). "Default" rows were picked by the
+"Asked" rows were settled in the design interview on 2026-12-10 (A21 to A30 in a second round on formatter details, A31 to A38 in a third round on the language server and the project, A39 later as noted in the row). "Default" rows were picked by the
 author of these docs because they have a conventional answer. They are listed so they can be
 overruled; the reasoning is in the linked document, and the ones most worth a second look are
 repeated in [open-questions.md](open-questions.md).
@@ -70,6 +70,7 @@ repeated in [open-questions.md](open-questions.md).
 | A36 | settings prefix                  | `nginx-conf-lang.*` (P2)                                                                                                                      |
 | A37 | nginx forks                      | Data model keeps a `source` field and the `flavor` setting name is reserved. No fork data shipped (P3)                                        |
 | A38 | project settings file            | Server and CLI read `nginx-conf.json` (JSONC) from the workspace folder top. Editor settings override it where set (L6)                       |
+| A39 | byte order mark                  | The `bom` diagnostic is an error, as nginx rejects the file. The formatter still keeps the BOM (rule 25) (L8, 2026-12-11)                     |
 
 ### Default (overrule freely)
 
@@ -92,4 +93,4 @@ repeated in [open-questions.md](open-questions.md).
 | D15 | oracle recordings            | written into the case files (`[case.recorded]`), stale-checked by a fingerprint, nginx 1.30 images         | [implementation-plan.md](implementation-plan.md) |
 | D16 | Lua raw-block scanning       | lua-nginx-module's scanner emulated, its buffer-offset effects on Lua lines over 2 KiB are not             | [syntax.md](syntax.md)                           |
 | D17 | quoted raw-block name        | `"content_by_lua_block" {` is lexed with nginx rules, though nginx would switch to Lua mode                | [syntax.md](syntax.md)                           |
-| D18 | byte order mark              | a `BOM` token at the start, not a lexer error, so the formatter can keep it (rule 25)                      | [syntax.md](syntax.md)                           |
+| D18 | byte order mark              | a `BOM` token at the start, not a lexer error: the server reports it (A39), the formatter keeps it         | [syntax.md](syntax.md)                           |
