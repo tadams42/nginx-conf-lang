@@ -84,6 +84,20 @@ cargo xtask oracle tests/oracle/lexical.toml  # one file
 It writes the results back into the case files. Review that diff like code and commit it. Normal
 test runs and CI only read the recorded results and need no Docker.
 
+## The directive database
+
+`crates/nginx-conf-lang/data/nginx.json` is generated from the nginx.org documentation and the nginx
+and njs C sources (design: `docs/design/directive-db.md`). Regenerate it after an nginx release:
+
+```sh
+cargo xtask gen-db            # clones or updates the sources in target/xtask/sources/
+cargo xtask gen-db --offline  # uses the clones as they are
+```
+
+Review the diff of `nginx.json` (with `git diff --stat` and `jq`, it is large) and of
+`data/nginx-cross-check.txt`, which lists every place where the docs and the C sources disagree.
+Fix those with overlays, never by editing `nginx.json`.
+
 ## Releasing
 
 The release is cut from `main` - there is no release branch.

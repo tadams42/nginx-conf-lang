@@ -87,6 +87,13 @@ The tests and CI only read the recordings. Two things give no signal:
 - Recorded results are written by the oracle only. Never edit them by hand to make a test pass. A
   disagreement with `expect` means the case, or the design doc it came from, is wrong.
 
+## The directive database
+
+`crates/nginx-conf-lang/data/nginx.json` and `nginx-cross-check.txt` are written by
+`cargo xtask gen-db` only. A hand edit passes every test and is silently lost at the next run: facts
+the scrapers get wrong go into overlays (`data/overlays/`), or into a scraper fix. The JSON is over
+a megabyte, so query it with `jq` instead of reading it.
+
 ## GitHub Actions
 
 The repository uses **SHA-256 object IDs**. `actions/checkout` (through v7) can't fetch from it and

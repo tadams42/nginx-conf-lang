@@ -92,8 +92,11 @@ the linked document, and the ones most worth a second look are repeated in
 | D11 | server configuration         | one JSON object, accepted both as `initializationOptions` and via `workspace/configuration`                | [language-server.md](language-server.md)         |
 | D12 | CI diagnostics               | `nginx-conf check`                                                                                         | [cli.md](cli.md)                                 |
 | D13 | Linux binaries               | static musl builds, so they run on old server distros over Remote-SSH                                      | [vscode-integration.md](vscode-integration.md)   |
-| D14 | nginx.org docs licence       | 2-clause BSD (checked 2026-12-10). The prose is embedded and the copyright notice ships with every release | [cli.md](cli.md)                                 |
+| D14 | nginx.org docs licence       | 2-clause BSD (checked 2026-12-11). The prose is embedded and the copyright notice ships with every release | [cli.md](cli.md)                                 |
 | D15 | oracle recordings            | written into the case files (`[case.recorded]`), stale-checked by a fingerprint, nginx 1.30 images         | [implementation-plan.md](implementation-plan.md) |
 | D16 | Lua raw-block scanning       | lua-nginx-module's scanner and 4096-byte long-bracket limit emulated, its buffer-offset effects are not    | [syntax.md](syntax.md)                           |
 | D17 | quoted raw-block name        | `"content_by_lua_block" {` is lexed with nginx rules, though nginx would switch to Lua mode                | [syntax.md](syntax.md)                           |
 | D18 | byte order mark              | a `BOM` token, not a lexer error, then normal lexing (A40). The server reports it, the formatter keeps it  | [syntax.md](syntax.md)                           |
+| D19 | docs/C disagreements         | listed in a committed report next to `nginx.json`, settled by overlays; `gen-db` itself doesn't fail       | [directive-db.md](directive-db.md)               |
+| D20 | `since` with backports       | first release of the newest unbroken run of releases that had the directive; older sightings reported      | [directive-db.md](directive-db.md)               |
+| D21 | njs, nginx-acme, nginx-otel  | their `<appeared-in>` is kept as `package_since`, never as `since` (it isn't an nginx version)             | [directive-db.md](directive-db.md)               |

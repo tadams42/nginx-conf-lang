@@ -83,30 +83,52 @@ Unknown       // file of unknown context, see workspace-model.md
 ## Where the data comes from (A14)
 
 ```text
-nginx/nginx.org  (xml/en/docs/**/*.xml) ──┐
-                                          ├─▶ cargo xtask gen-db ─▶ data/nginx.json   (committed)
-nginx/nginx  (src/**/*.c, all release tags)┘
+nginx/nginx.org  (xml/en/docs/**/*.xml) ───┐                      ┌─▶ data/nginx.json   (committed)
+nginx/nginx  (src/**/*.c, all release tags)├─▶ cargo xtask gen-db ─┤
+nginx/njs  (nginx/*.c, newest tag) ────────┘                      └─▶ data/nginx-cross-check.txt
 data/overlays/*.toml (hand-written) ───────────────────────────────▶ merged when loading
 data/modules/*.toml (third-party, hand-written / semi-scraped) ─────▶ merged when loading
 ```
 
+`data/` is `crates/nginx-conf-lang/data/`. `gen-db` keeps bare clones of the three repositories in
+`target/xtask/sources/` and reads them from git objects, so every release tag is read without a
+checkout. `--offline` skips fetching. A full run takes a few seconds.
+
 ### nginx.org XML docs
 
-Every module page is an XML file with one `<directive>` element per directive, carrying `<syntax>`,
-`<default>`, `<context>` and `<appeared-in>` children followed by prose paragraphs. A
-`<section id="variables">` lists the embedded variables. The XML also marks commercial-only
-directives. This gives names, contexts as written for humans, defaults, `since` versions and all the
-prose for hover. The prose is converted to Markdown, and internal links are turned into absolute
-nginx.org URLs.
+Every module page (`xml/en/docs/**/*.xml` with a `<module>` root, 104 of them) has one
+`<directive>` element per directive, carrying `<syntax>`, `<default>`, `<context>` and
+`<appeared-in>` children followed by prose paragraphs. This gives names, contexts as written for
+humans, defaults and all the prose for hover. The prose is converted to Markdown, and links are
+resolved the way the site's XSLT does it into absolute nginx.org URLs. Details that matter:
+
+- The module name is the file stem. `ngx_http_api_module_head.xml` is a fragment, not a page.
+- `<syntax block="yes">` marks a block directive. Several `<syntax>` elements are alternative forms.
+- Commercial-only (NGINX Plus) is marked **only in prose**: a note "This module / directive /
+  functionality / variable is available as part of our commercial subscription". "This module was
+  available ..." marks superseded Plus modules. "This directive was available ... only" before a
+  version means it is open source now. Parameters are marked the same way, which the scraper doesn't
+  read.
+- Context texts map to the names below. A bare `if` (rewrite module) is both `if` contexts,
+  `server` on the core page (`error_log`) is every kind of server, and the empty `<context/>` of
+  `include` is `any`. `oidc_provider`, `acme_issuer` and `mgmt` are blocks of NGINX Plus or of
+  nginx-acme that the context set doesn't have. They are kept under made-up names
+  (`http-oidc-provider`, ...) and listed in the cross-check report.
+- One page can cover several C modules (the core page, upstream, http core), and one documented
+  directive can be declared by several (`error_log` by four). Documentation and C are joined by
+  directive name and overlapping contexts, never by page and module name.
+- `<appeared-in>` on the njs, nginx-acme and nginx-otel pages holds _those packages'_ versions.
+- `&mdash;` and `&nbsp;` come from the DTD and are substituted before parsing.
 
 **Licence.** The `LICENSE` file of the nginx/nginx.org repository is the 2-clause BSD licence
-(© Igor Sysoev, © Nginx, Inc., checked on 2026-12-10). Embedding the prose is allowed. The
-copyright notice has to ship with the binary; [cli.md](cli.md#licence-notice) says how. Re-check
-the file whenever the scraper is updated.
+(© 2002-2021 Igor Sysoev, © 2011-2026 Nginx, Inc., checked on 2026-12-11). Embedding the prose is
+allowed. The copyright notice has to ship with the binary; [cli.md](cli.md#licence-notice) says how.
+Re-check the file whenever the scraper is updated.
 
 ### nginx C sources
 
-Each module declares an `ngx_command_t` array:
+Each module declares an `ngx_command_t` array (njs declares its directives the same way, in the
+`nginx/` directory of the njs repository):
 
 ```c
 { ngx_string("client_max_body_size"),
@@ -115,19 +137,56 @@ Each module declares an `ngx_command_t` array:
 ```
 
 The scraper extracts these entries without compiling anything (a tolerant regex-level parser is
-enough). They give three things the prose doesn't give reliably:
+enough). Comments, preprocessor lines and `#if 0` arms are dropped; both arms of every other `#if`
+are kept. The entries give what the prose doesn't give reliably:
 
 - **Exact contexts and arity** (`NGX_CONF_TAKE12`, `NGX_CONF_1MORE`, `NGX_CONF_FLAG`, `NGX_CONF_BLOCK`).
-  Cross-checked against the XML. A disagreement fails the generation run, and an overlay entry
-  settles it.
+  Cross-checked against the XML. Where C is known it wins in `nginx.json`. Every disagreement is
+  listed in the cross-check report (below), and an overlay entry settles it.
 - **Argument type and repeatability**, inferred from the handler: `ngx_conf_set_flag_slot` is a
-  flag, `_size_slot` a size, `_msec_slot`/`_sec_slot` a time, `_enum_slot` an enum whose values come
-  from the referenced `ngx_conf_enum_t` array. The scalar slot handlers reject a second occurrence
-  ("is duplicate"), while `_str_array_slot` and `_keyval_slot` accept repeats. Custom handlers get
-  overlay entries.
-- **Version history.** Running the extraction over every release tag of `nginx/nginx` gives, for
-  each directive, the first and last version that had it. That is more reliable than
-  `<appeared-in>` and is the only source for `removed`.
+  flag, `_size_slot`/`_off_slot` a size, `_msec_slot`/`_sec_slot` a time, `_enum_slot` and
+  `_bitmask_slot` an enum whose values come from the referenced `ngx_conf_enum_t` or
+  `ngx_conf_bitmask_t` array. A handler that returns "is duplicate", itself or through a slot
+  handler it calls, rejects a second occurrence. `_str_array_slot`, `_keyval_slot`,
+  `_bitmask_slot` (it ORs the values together), `ngx_http_set_predicate_slot` and
+  `ngx_http_types_slot` accept repeats. Other custom handlers leave `repeatable` unknown and get
+  overlay entries. `tests/oracle/directive-db.toml` checks one directive per kind against nginx.
+- **What a block contains**, from the block handler's `cf->cmd_type = NGX_..._CONF` assignment
+  (`server` opens `http-server`, `if` opens either `if` context). A handler that sets `cf->handler`
+  instead parses its own table (`map`, `geo`, `types`, `split_clients`, `charset_map`).
+- **Deprecation**, from an `ngx_conf_deprecated_t` post (which names the replacement) or a handler
+  that logs that its own directive is deprecated or obsolete.
+- **Version history.** Running the extraction over every release tag of `nginx/nginx` (about 600)
+  gives, for each directive, the releases that had it. That is more reliable than `<appeared-in>`
+  and is the only source for `removed`. Releases are ordered by version number, so a stable branch
+  sorts before the mainline it forked from. `since` is the first release of the newest unbroken run
+  of releases that had the directive, and `removed` is the first release after the last one that
+  had it. Sightings before a gap (a feature backported to an old stable branch, an unrelated early
+  directive of the same name) are listed in the report and don't move `since`. A directive is
+  followed across modules by name and overlapping contexts, since directives move (`imap` became
+  `mail`, `spdy_*` moved into the HTTP/2 module).
+
+### Generated output
+
+`nginx.json` holds the sources (repository, tag, commit of nginx.org, nginx and njs), every nginx
+release version, the module pages (with `source` `nginx-oss` or `nginx-plus`, and `package` for
+njs, nginx-acme and nginx-otel), the directives and the variables. A directive entry has the fields
+of `Directive` above, in their raw form: `contexts` as names, `arity` as `{min, max, counts}`
+(`counts` only for gaps, as in `NGX_CONF_TAKE13`), `arg` as the handler's kind (`flag`, `size`,
+`time`, `enum`, ...) with `values`, `handler`, `body` as `{kind: directives, contexts}` or
+`{kind: table, table}`, `deprecated` as `{since, replacement}`. It also has `module` (the
+documentation page, or the C module when undocumented), `c_module`, and `documented`. Entries
+cover every documented directive, every undocumented one of the newest release (`documented:
+false`), and every removed one. For directives of separately distributed modules, `since` stays
+empty and `package_since` holds `<appeared-in>`, since `since` is compared with nginx versions.
+
+`nginx-cross-check.txt` lists, by category, every place where the documentation and C disagree
+or a fact needs a decision: contexts or arity that differ, documented directives missing from C,
+undocumented ones, block bodies that couldn't be read, contexts outside the set, history gaps,
+`<appeared-in>` that differs from history. It is committed next to `nginx.json` so its diff shows
+up in review. The loader's tests in the library require an overlay for each entry that needs one,
+so an unsettled disagreement fails the tests once overlays exist, instead of failing the
+generation run.
 
 ### Overlays
 
@@ -167,12 +226,15 @@ User-supplied `extraDirectives` files use the same TOML schema and the same load
 
 ### Keeping it current
 
-`cargo xtask gen-db` is run by hand after each nginx release, and the diff is reviewed and committed.
+`cargo xtask gen-db` is run by hand after each nginx release, and the diff of both files is
+reviewed and committed.
 A scheduled GitHub workflow can run it weekly and open a pull request when the output changes.
 
 ## Variables
 
-Embedded variables come from the same XML sections. Three kinds:
+Embedded variables come from the same XML: every `<tag-name>` holding a `<var>`, which is mostly in
+`<section id="variables">` but also inside directive descriptions (geoip, `log_format`). One
+`<tag-name>` can hold several variables (`$tcpinfo_rtt`, ...). Three kinds:
 
 - plain (`$host`, `$request_uri`)
 - prefix families (`$http_<name>`, `$arg_<name>`, `$cookie_<name>`, `$sent_http_<name>`,
@@ -195,4 +257,5 @@ changes what the server reports:
 - hover always shows "since 1.x.y" regardless of the target
 
 Third-party modules don't follow nginx versions. Their entries carry no version data in the first
-iteration.
+iteration. The same holds for njs, nginx-acme and nginx-otel, which nginx documents but ships
+separately: their `<appeared-in>` is kept as `package_since`, never as `since`.

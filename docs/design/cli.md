@@ -85,7 +85,7 @@ The JSON output is the `nginx/simulateRequest` result ([language-server.md](lang
 ## Licence notice
 
 The binary embeds documentation text from nginx.org, which is under the 2-clause BSD licence
-(checked on 2026-12-10, © Igor Sysoev, © Nginx, Inc.). Redistribution in binary form must
-reproduce the copyright notice. Release archives and the VSIX therefore include a
+(checked on 2026-12-11, © 2002-2021 Igor Sysoev, © 2011-2026 Nginx, Inc.). Redistribution in binary
+form must reproduce the copyright notice. Release archives and the VSIX therefore include a
 `THIRD_PARTY_NOTICES.md`, and `nginx-conf --version --verbose` prints the notices as well. Embedded
 third-party module docs (lua-nginx-module, headers-more, ...) get entries there when they are added.
