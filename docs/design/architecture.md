@@ -8,12 +8,7 @@ One library and one executable (A31), plus a build tool:
 | ----------------- | ---- | ----------------- | ------------------------------------------------------------------------------ |
 | `nginx-conf-lang` | lib  | -                 | syntax, directive db, workspace model, analysis, formatter                     |
 | `nginx-conf`      | bin  | `nginx-conf-lang` | the `nginx-conf` command: `lsp`, `fmt`, `check`, `simulate` ([cli.md](cli.md)) |
-| `xtask`           | bin  | -                 | regenerates the directive data (never a dependency of anything)                |
-
-The workspace today still has the two placeholder binary crates `nginx-conf-ls` and
-`nginx-conf-fmt`. Merging them into `crates/nginx-conf` is the first task of milestone M0. It also
-means updating the dependency-edge rule in `CLAUDE.md`, `DEV_NOTES.md`, the root `README.md` and
-the `self-clean` alias.
+| `xtask`           | bin  | -                 | runs the nginx oracle, regenerates the directive data (never a dependency)     |
 
 The executable is a thin layer. Everything a second front end could want (a WASM playground, a
 different CLI) is in the library. The binary holds argument parsing, terminal output, and the LSP
@@ -22,7 +17,9 @@ glue.
 `xtask` follows the repository rules in `CLAUDE.md`: `publish.workspace = true`,
 `[lints] workspace = true`, and an entry in the `self-clean` alias. A `cargo xtask` alias
 (`run --package xtask --`) goes into `.cargo/config.toml`. It is the only crate allowed network
-access and heavy dependencies (git, XML parsing), so those never reach the shipped binary.
+access, Docker and heavy dependencies (git, XML parsing), so those never reach the shipped binary.
+Its first task is `cargo xtask oracle` (see "Verification" in
+[implementation-plan.md](implementation-plan.md) and `tests/oracle/README.md`).
 
 The library is one crate with modules (A17). Splitting it into `-syntax`, `-db`, `-fmt` crates
 would enforce layering at compile time, but at this size a module boundary plus review is enough.

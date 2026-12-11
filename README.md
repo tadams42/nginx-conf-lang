@@ -1,11 +1,17 @@
 # nginx-conf-lang
 
-Language server and formatter for Nginx configuration files.
+Language server, formatter and command-line checks for Nginx configuration files, in one
+executable:
 
-- `nginx-conf-ls` - language server
-- `nginx-conf-fmt` - formatter
+```text
+nginx-conf lsp                 language server over stdio (what editors start)
+nginx-conf fmt [PATH]...       format files, or stdin to stdout
+nginx-conf check [PATH]...     report diagnostics, for CI
+nginx-conf simulate URL        show which server and location handle a request
+```
 
-Both are work in progress and do not do anything useful yet.
+This is work in progress and does not do anything useful yet. The plans are in
+[docs/design](docs/design/README.md).
 
 ## License
 

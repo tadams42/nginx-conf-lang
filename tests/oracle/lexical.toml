@@ -1,0 +1,232 @@
+# Seed cases for the lexical rules in docs/design/syntax.md ("nginx's lexical rules").
+# Rule numbers refer to that list. Format: tests/oracle/README.md.
+
+nginx = "1.30"
+
+[[case]]
+name = "rule 1: a directive can span lines"
+context = "http"
+snippet = '''
+add_header
+    X-A
+    foo;
+'''
+expect = "ok"
+
+[case.recorded]
+input = "0449f0b1b22d1e27"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "rule 2: semicolon ends a directive"
+context = "http"
+snippet = 'add_header X-A foo; add_header X-B bar;'
+expect = "ok"
+
+[case.recorded]
+input = "2e080bc9e962b92b"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "rule 3: hash inside a word is not a comment"
+context = "http"
+snippet = 'add_header X-A foo#bar;'
+expect = "ok"
+
+[case.recorded]
+input = "aea1e485d3570ecd"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "rule 3: hash at the start of a token starts a comment"
+context = "http"
+snippet = 'add_header X-A foo #bar;'
+expect = "error"
+message = 'unexpected "}"'
+
+[case.recorded]
+input = "70945710f403a8b9"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] unexpected "}" in the wrapper after the snippet']
+
+[[case]]
+name = "rule 3: hash right after a semicolon starts a comment"
+context = "http"
+snippet = 'add_header X-A foo;#bar'
+expect = "ok"
+
+[case.recorded]
+input = "60788ffb56b06815"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "rule 4: double quote inside a word is ordinary"
+context = "http"
+snippet = 'add_header X-A foo"bar;'
+expect = "ok"
+
+[case.recorded]
+input = "055b91a698df3272"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "rule 4: single quote inside a word is ordinary"
+context = "http"
+snippet = "add_header X-A it's;"
+expect = "ok"
+
+[case.recorded]
+input = "774c1d5451026736"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "rule 5: a word character right after a closing quote is an error"
+context = "http"
+snippet = 'add_header X-A "foo"bar;'
+expect = "error"
+message = 'unexpected "b"'
+
+[case.recorded]
+input = "25ce4e6bf65e285c"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] unexpected "b" at snippet line 1']
+
+[[case]]
+name = "rule 5: closing quote may be followed by a semicolon"
+context = "http"
+snippet = 'add_header X-A "foo";'
+expect = "ok"
+
+[case.recorded]
+input = "6952d969f94a7c57"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "rule 5: closing quote may be followed by an opening brace"
+context = "server"
+snippet = 'location ~ "^/a"{}'
+expect = "ok"
+
+[case.recorded]
+input = "c19b2db6f5c1741f"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "rules 5 and 10: closing quote may be followed by a parenthesis"
+context = "location"
+snippet = 'if ($host = "a") { return 404; }'
+expect = "ok"
+
+[case.recorded]
+input = "9fac188917b02b31"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "rule 6: backslash escapes a semicolon in a word"
+context = "http"
+snippet = 'add_header X-A foo\;bar;'
+expect = "ok"
+
+[case.recorded]
+input = "12a1c7b74b30ea5d"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "rule 6: backslash escapes a quote in a quoted string"
+context = "http"
+snippet = 'add_header X-A "a\"b";'
+expect = "ok"
+
+[case.recorded]
+input = "7fa62b37700acc0a"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "rule 7: dollar and brace in a word is a variable, not a block"
+context = "server"
+snippet = 'set $a ${host}x;'
+expect = "ok"
+
+[case.recorded]
+input = "95c96d9b1446f2bc"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "rule 8: closing brace inside a word is part of the word"
+context = "location"
+snippet = 'return 200 ok};'
+expect = "ok"
+
+[case.recorded]
+input = "46efe17962ccdade"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "rule 9: unquoted regex with a brace opens a block"
+context = "server"
+snippet = 'location ~ ^/a{2,3}$ {}'
+expect = "error"
+
+[case.recorded]
+input = "02f10c25f7407dd2"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] unknown directive "2,3}$" at snippet line 1']
+
+[[case]]
+name = "rule 9: quoted regex may contain a brace"
+context = "server"
+snippet = 'location ~ "^/a{2,3}$" {}'
+expect = "ok"
+
+[case.recorded]
+input = "1b5efcec410b0040"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "raw blocks: a closing brace in a Lua comment does not close the block"
+context = "location"
+openresty = "1.31.9.1"
+snippet = '''
+content_by_lua_block {
+    -- }
+    ngx.say("ok")
+}
+'''
+expect = "ok"
+
+[case.recorded]
+input = "03c48200c61236c2"
+version = "openresty/1.31.9.1"
+status = "ok"
+messages = []

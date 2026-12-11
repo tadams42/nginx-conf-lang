@@ -1,2 +1,1 @@
-//! Nginx configuration language support shared by the `nginx-conf-ls` language server and the
-//! `nginx-conf-fmt` formatter.
+//! Nginx configuration language support: everything the `nginx-conf` executable is built on.

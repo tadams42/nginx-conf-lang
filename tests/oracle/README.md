@@ -1,0 +1,57 @@
+# nginx oracle cases
+
+Facts about nginx's behaviour (lexical rules, where a directive is allowed, ...) are checked
+against a real `nginx -t` instead of a reading of its C source. The design is in
+`docs/design/implementation-plan.md` under "Verification".
+
+- `cargo xtask oracle [FILE]...` runs the cases in Docker and writes each result into the case's
+  `[case.recorded]` table. Without arguments it runs every `tests/oracle/*.toml`. It exits with 1
+  if a result disagrees with a case's `expect`.
+- `cargo nextests` (no Docker) reads the recordings in `crates/nginx-conf-lang/tests/oracle.rs`.
+  It fails when a case has no recording, when the recording is stale (the case's snippet, context
+  or nginx version changed since), or when the recording disagrees with `expect` or `message`.
+
+Re-running the oracle is a deliberate act: after adding or changing cases, or bumping the nginx
+version. Review the diff of the recorded results like code.
+
+## Format
+
+```toml
+# Default nginx version for every case in this file (Docker image `nginx:<version>-alpine`).
+# `openresty = "<version>"` instead uses `openresty/openresty:<version>-alpine`.
+nginx = "1.30"
+
+[[case]]
+name = "hash inside a word is not a comment"
+context = "http"
+snippet = 'add_header X-A foo#bar;'
+expect = "ok"                # "ok" or "error": what nginx -t should say
+# message = 'unexpected "b"' # optional: a substring of one recorded message
+# openresty = "1.31.9.1"     # optional: overrides the file's default, e.g. for Lua cases
+
+# Written by `cargo xtask oracle`, don't edit:
+[case.recorded]
+input = "aea1e485d3570ecd"   # fingerprint of image, context and snippet
+version = "nginx/1.30.9"     # `nginx -v` of the image that produced the result
+status = "ok"
+messages = []                # nginx's messages, paths replaced with snippet line numbers
+```
+
+`context` puts the snippet where it needs to be. The snippet always sits on lines of its own, after
+a one-line prefix:
+
+| context         | prefix                                               |
+| --------------- | ---------------------------------------------------- |
+| `main`          | `events {}`                                          |
+| `events`        | `events {`                                           |
+| `http`          | `events {} http {`                                   |
+| `server`        | `events {} http { server {`                          |
+| `location`      | `events {} http { server { location / {`             |
+| `if`            | `events {} http { server { location / { if ($uri) {` |
+| `upstream`      | `events {} http { upstream oracle {`                 |
+| `stream`        | `events {} stream {`                                 |
+| `stream-server` | `events {} stream { server { listen 127.0.0.1:9;`    |
+
+A message about a line outside the snippet says "in the wrapper before/after the snippet". That is
+common for errors that only show up at the next token, such as an unterminated directive running
+into the wrapper's closing `}`.

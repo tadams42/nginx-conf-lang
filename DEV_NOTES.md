@@ -6,16 +6,19 @@ Every command below is run from the repository root.
 
 This is a `cargo` workspace with three crates, none of them published to crates.io:
 
-- `crates/nginx-conf-lang` - library with everything shared between the two executables
-- `crates/nginx-conf-ls` - language server executable
-- `crates/nginx-conf-fmt` - formatter executable
+- `crates/nginx-conf-lang` - library with everything the executable is built on
+- `crates/nginx-conf` - the `nginx-conf` executable, with the `lsp`, `fmt`, `check` and `simulate`
+  subcommands
+- `crates/xtask` - repository tasks, run as `cargo xtask <task>` (never shipped)
 
-There are two executables, so `cargo run` needs to be told which one to run:
+`xtask` is a binary as well, so `cargo run` needs to be told which one to run:
 
 ```sh
-cargo run --bin nginx-conf-ls
-cargo run --bin nginx-conf-fmt
+cargo run -p nginx-conf -- fmt some.conf
+cargo xtask --help
 ```
+
+The design documents are in `docs/design/`, starting with `docs/design/README.md`.
 
 ## Building, linting and testing
 
@@ -43,7 +46,7 @@ cargo clippy --no-deps --workspace --all-targets --all-features
 lint of all local source without recompiling dependencies use:
 
 ```sh
-cargo clean --package nginx-conf-lang --package nginx-conf-ls --package nginx-conf-fmt
+cargo clean --package nginx-conf-lang --package nginx-conf --package xtask
 cargo clippy --no-deps --workspace --all-targets --all-features
 ```
 
@@ -63,6 +66,23 @@ cargo tests
 cargo nextests
 cargo self-clean
 ```
+
+CI (`.github/workflows/ci.yml`) runs every one of these on each push, with clippy warnings turned
+into errors (`cargo clp -- -D warnings`).
+
+## The nginx oracle
+
+Facts about nginx's behaviour are tested against a real `nginx -t`. The cases live in
+`tests/oracle/*.toml`, and `tests/oracle/README.md` describes the format. Running the oracle needs
+Docker:
+
+```sh
+cargo xtask oracle                            # every case file
+cargo xtask oracle tests/oracle/lexical.toml  # one file
+```
+
+It writes the results back into the case files. Review that diff like code and commit it. Normal
+test runs and CI only read the recorded results and need no Docker.
 
 ## Releasing
 

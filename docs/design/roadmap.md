@@ -8,6 +8,7 @@ extension can start after M3, because by then the server is worth bundling.
 - merge the placeholder crates `nginx-conf-ls` and `nginx-conf-fmt` into one binary crate
   `crates/nginx-conf` with subcommands (A31), and update `CLAUDE.md`, `DEV_NOTES.md`, `README.md`
   and the `self-clean` alias to match
+- `xtask` crate with `cargo xtask oracle`, CI workflow
 - lexer with all rules from [syntax.md](syntax.md), each rule with a test confirmed against real
   `nginx -t`
 - raw Lua block mode
@@ -28,7 +29,7 @@ The formatter is useful on its own, so this can be released before the server ex
 
 ## M2. Directive database
 
-- `xtask` crate, `cargo xtask gen-db`
+- `cargo xtask gen-db`
 - nginx.org XML scraper, C source scraper, version history over tags
 - `THIRD_PARTY_NOTICES.md` with the nginx.org copyright notice
 - overlay merge, cross-check failures fixed

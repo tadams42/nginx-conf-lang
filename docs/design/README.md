@@ -2,9 +2,10 @@
 
 Plans for `nginx-conf`, a single executable with a language server (`nginx-conf lsp`), a formatter
 (`nginx-conf fmt`) and command-line checks (`nginx-conf check`, `nginx-conf simulate`), built on
-the shared library `nginx-conf-lang`. Nothing here is implemented yet. These documents are the
-starting point for implementation, and they record why each choice was made so that later changes
-can be argued against the original reasoning instead of guessed at.
+the shared library `nginx-conf-lang`. Implementation follows
+[implementation-plan.md](implementation-plan.md), whose session table shows what exists. These
+documents are the starting point for implementation, and they record why each choice was made so
+that later changes can be argued against the original reasoning instead of guessed at.
 
 | document                                         | covers                                                         |
 | ------------------------------------------------ | -------------------------------------------------------------- |
@@ -72,19 +73,20 @@ repeated in [open-questions.md](open-questions.md).
 
 ### Default (overrule freely)
 
-| #   | topic                        | decision                                                                                                   | where                                          |
-| --- | ---------------------------- | ---------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
-| D1  | CST library                  | `rowan` (rust-analyzer's lossless tree)                                                                    | [syntax.md](syntax.md)                         |
-| D2  | incremental computation      | none, full reparse per edit, no `salsa`                                                                    | [architecture.md](architecture.md)             |
-| D3  | where LSP feature code lives | analysis in the library, LSP glue and feature handlers in the binary under `src/lsp/`                      | [architecture.md](architecture.md)             |
-| D4  | data file format             | generated JSON for scraped data, TOML for overlays and user-supplied modules                               | [directive-db.md](directive-db.md)             |
-| D5  | NGINX Plus directives        | recognised (so not "unknown"), reported as Plus-only, never completed                                      | [directive-db.md](directive-db.md)             |
-| D6  | formatter on syntax errors   | refuses to format, reports the error                                                                       | [formatter.md](formatter.md)                   |
-| D7  | formatter safety net         | token-stream equivalence check after every format, idempotence tests                                       | [formatter.md](formatter.md)                   |
-| D8  | line endings                 | keep the file's existing style                                                                             | [formatter.md](formatter.md)                   |
-| D9  | blank lines                  | keep at most one; none after `{` or before `}`                                                             | [formatter.md](formatter.md)                   |
-| D10 | diagnostics delivery         | push (`publishDiagnostics`), for every file reachable from a root                                          | [language-server.md](language-server.md)       |
-| D11 | server configuration         | one JSON object, accepted both as `initializationOptions` and via `workspace/configuration`                | [language-server.md](language-server.md)       |
-| D12 | CI diagnostics               | `nginx-conf check`                                                                                         | [cli.md](cli.md)                               |
-| D13 | Linux binaries               | static musl builds, so they run on old server distros over Remote-SSH                                      | [vscode-integration.md](vscode-integration.md) |
-| D14 | nginx.org docs licence       | 2-clause BSD (checked 2026-12-10). The prose is embedded and the copyright notice ships with every release | [cli.md](cli.md)                               |
+| #   | topic                        | decision                                                                                                   | where                                            |
+| --- | ---------------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| D1  | CST library                  | `rowan` (rust-analyzer's lossless tree)                                                                    | [syntax.md](syntax.md)                           |
+| D2  | incremental computation      | none, full reparse per edit, no `salsa`                                                                    | [architecture.md](architecture.md)               |
+| D3  | where LSP feature code lives | analysis in the library, LSP glue and feature handlers in the binary under `src/lsp/`                      | [architecture.md](architecture.md)               |
+| D4  | data file format             | generated JSON for scraped data, TOML for overlays and user-supplied modules                               | [directive-db.md](directive-db.md)               |
+| D5  | NGINX Plus directives        | recognised (so not "unknown"), reported as Plus-only, never completed                                      | [directive-db.md](directive-db.md)               |
+| D6  | formatter on syntax errors   | refuses to format, reports the error                                                                       | [formatter.md](formatter.md)                     |
+| D7  | formatter safety net         | token-stream equivalence check after every format, idempotence tests                                       | [formatter.md](formatter.md)                     |
+| D8  | line endings                 | keep the file's existing style                                                                             | [formatter.md](formatter.md)                     |
+| D9  | blank lines                  | keep at most one; none after `{` or before `}`                                                             | [formatter.md](formatter.md)                     |
+| D10 | diagnostics delivery         | push (`publishDiagnostics`), for every file reachable from a root                                          | [language-server.md](language-server.md)         |
+| D11 | server configuration         | one JSON object, accepted both as `initializationOptions` and via `workspace/configuration`                | [language-server.md](language-server.md)         |
+| D12 | CI diagnostics               | `nginx-conf check`                                                                                         | [cli.md](cli.md)                                 |
+| D13 | Linux binaries               | static musl builds, so they run on old server distros over Remote-SSH                                      | [vscode-integration.md](vscode-integration.md)   |
+| D14 | nginx.org docs licence       | 2-clause BSD (checked 2026-12-10). The prose is embedded and the copyright notice ships with every release | [cli.md](cli.md)                                 |
+| D15 | oracle recordings            | written into the case files (`[case.recorded]`), stale-checked by a fingerprint, nginx 1.30 images         | [implementation-plan.md](implementation-plan.md) |

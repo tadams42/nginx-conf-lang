@@ -1,6 +1,6 @@
 [package]
 name = "nginx-conf-lang"
-description = "Nginx configuration language support shared by `nginx-conf-ls` and `nginx-conf-fmt`."
+description = "Nginx configuration language support used by the `nginx-conf` executable."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -9,6 +9,10 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+
+[dev-dependencies]
+serde = { version = "1.0.230", features = ["derive"] }
+toml = "1.2.3"
 
 [lints]
 workspace = true

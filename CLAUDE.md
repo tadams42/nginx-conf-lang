@@ -6,24 +6,25 @@ repeated here. `DEV_NOTES.md` has the longer human-oriented notes, including the
 
 ## What this repository is
 
-A language server and a formatter for Nginx configuration files, as a `cargo` workspace:
+A language server, a formatter and command-line checks for Nginx configuration files, all in one
+executable, as a `cargo` workspace:
 
-| crate                    | kind | role                                         |
-| ------------------------ | ---- | -------------------------------------------- |
-| `crates/nginx-conf-lang` | lib  | everything shared by the two executables     |
-| `crates/nginx-conf-ls`   | bin  | language server                              |
-| `crates/nginx-conf-fmt`  | bin  | formatter                                    |
+| crate                    | kind | role                                                                |
+| ------------------------ | ---- | ------------------------------------------------------------------- |
+| `crates/nginx-conf-lang` | lib  | everything a front end needs: syntax, formatter, analysis           |
+| `crates/nginx-conf`      | bin  | the `nginx-conf` executable: `lsp`, `fmt`, `check`, `simulate`      |
+| `crates/xtask`           | bin  | repository tasks (`cargo xtask ...`): nginx oracle, data generation |
 
 The root `Cargo.toml` is a virtual manifest. Commands run from the **workspace root**, which is
 also where `Cargo.lock`, `target/`, `LICENSE` and every dotfile sit.
 
-**The dependency edges are `nginx-conf-ls → nginx-conf-lang` and `nginx-conf-fmt →
-nginx-conf-lang`, and nothing else.** The two binaries never depend on each other, and the library
-never depends on either. Code needed by both belongs in the library; don't duplicate it across the
-binaries.
+**The only dependency edge between workspace crates is `nginx-conf → nginx-conf-lang`.** The
+library never depends on the binary, and nothing depends on `xtask`. Code a second front end could
+want belongs in the library, not in the binary. `xtask` is the only crate allowed heavy
+dependencies and network or Docker access, so those never reach the shipped executable.
 
-Each binary's `main.rs` has a `use nginx_conf_lang as _;` placeholder. It exists only to silence
-cargo's unused-dependency warning, so remove it once that binary uses the library for real.
+`crates/nginx-conf/src/main.rs` has a `use nginx_conf_lang as _;` placeholder. It exists only to
+silence cargo's unused-dependency warning, so remove it once the binary uses the library for real.
 
 ## Nothing is published to crates.io
 
@@ -52,7 +53,8 @@ cargo nextests     # nextest run --workspace --all-features --show-progress only
 cargo self-clean   # cleans build artifacts only for crates in this workspace
 ```
 
-There are two binaries, so `cargo run` needs `--bin nginx-conf-ls` or `--bin nginx-conf-fmt`.
+`xtask` is a binary too, so a bare `cargo run` is ambiguous. Use `cargo run -p nginx-conf -- fmt`
+(and `cargo xtask ...` for the other one).
 
 `cargo-nextest` runs **no doctests**, so pair `cargo nextests` with `cargo tests --doc`.
 
@@ -72,3 +74,15 @@ The clippy lint set lives in `[workspace.lints.clippy]` in the root `Cargo.toml`
 opts in with `[lints] workspace = true`. A crate without that line silently gets **no** lints.
 Cargo can't override single workspace lints per crate: to change a lint for one crate, drop
 `[lints] workspace = true` there and copy the whole `[lints.clippy]` section into it.
+
+## The nginx oracle
+
+`tests/oracle/*.toml` holds facts checked against a real `nginx -t` (format and workflow in
+`tests/oracle/README.md`). `cargo xtask oracle` needs Docker and records results into those files.
+The tests and CI only read the recordings. Two things give no signal:
+
+- A recording is marked stale when a case's image, context or snippet changes, but **not** when the
+  wrapper in `crates/xtask/src/oracle.rs` changes. After changing the wrapper, rerun
+  `cargo xtask oracle` and review the diff.
+- Recorded results are written by the oracle only. Never edit them by hand to make a test pass. A
+  disagreement with `expect` means the case, or the design doc it came from, is wrong.

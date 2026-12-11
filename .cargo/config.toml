@@ -13,10 +13,13 @@ self-clean = [
     "--package",
     "nginx-conf-lang",
     "--package",
-    "nginx-conf-ls",
+    "nginx-conf",
     "--package",
-    "nginx-conf-fmt",
+    "xtask",
 ]
+
+# Repository tasks (oracle runs, data generation), see `crates/xtask`.
+xtask = ["run", "--package", "xtask", "--"]
 
 # Linting requires `--all-targets` and `--all-features` so that it lints both, the code using
 # optional crate features and the code for tests
