@@ -36,7 +36,7 @@ the linked document, and the ones most worth a second look are repeated in
 | --- | -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | A1  | file context                     | Auto-discover root `nginx.conf`, walk the include graph, `roots` setting overrides, inference for orphans                                                             |
 | A2  | directive coverage               | All nginx OSS modules plus popular third-party modules. NGINX Plus and forks are out of scope for now                                                                 |
-| A3  | comment width                    | Guarded paragraph reflow to 100 columns. Commented-out code, lists and preformatted blocks are left alone                                                             |
+| A3  | comment width                    | Guarded paragraph reflow to 100 columns. Commented-out code and preformatted blocks are left alone (lists: A58, which paragraphs: A57)                                |
 | A4  | directive width                  | Directives wrap at 100 columns too                                                                                                                                    |
 | A5  | indentation                      | 2 spaces, hardcoded. The formatter has **no** configuration at all                                                                                                    |
 | A6  | alignment                        | Values of consecutive directives are aligned into a column                                                                                                            |
@@ -90,6 +90,9 @@ the linked document, and the ones most worth a second look are repeated in
 | A54 | whitespace after a Lua `{`       | dropped when nothing follows on that line; the safety net compares raw bodies without it (formatter.md rule 38, 2026-12-11)                                           |
 | A55 | empty file                       | formats to nothing, or the BOM alone if it has one (formatter.md rule 21, 2026-12-11)                                                                                 |
 | A56 | `fmt` reporting                  | output on stdout, messages on stderr; `-q` drops the `formatted` lines and the `--check` list, not the diff or stdin's output (formatter.md, 2026-12-11)              |
+| A57 | comment reflow scope             | only a paragraph with a line over 100 columns is rewrapped; shorter hand-wrapped lines are never joined (formatter.md rule 33, 2026-12-11)                            |
+| A58 | lists in comments                | reflowed like prose under A57, with a hanging indent under the item's text (formatter.md rules 31 and 33, 2026-12-11)                                                 |
+| A59 | pre-commit                       | no `.pre-commit-hooks.yaml`: a documented `repo: local` hook, as pre-commit can't fetch SHA-256 repositories (formatter.md, 2026-12-11)                               |
 
 ### Default (overrule freely)
 
@@ -125,3 +128,8 @@ the linked document, and the ones most worth a second look are repeated in
 | D29 | adding module files          | `Database::add_module_file` exists ahead of S17, so `extraDirectives` reuses the loader                    | [directive-db.md](directive-db.md)               |
 | D32 | U+FEFF word first in a file  | keeps a line break before it, since at the very start of the output it would read as a BOM                 | [formatter.md](formatter.md)                     |
 | D34 | `fmt` directory search       | `ignore` crate defaults (hidden skipped, `.gitignore` in git repos); links followed, each file once        | [formatter.md](formatter.md)                     |
+| D35 | control line spelling        | `#`, any spaces or tabs, `nginx-conf:`, so `#nginx-conf: fmt off` works; its marker isn't normalised       | [formatter.md](formatter.md)                     |
+| D36 | `fmt off` without `fmt on`   | the region runs to the end of its block, or of the file                                                    | [formatter.md](formatter.md)                     |
+| D37 | comment block                | own-line comments with no blank line between, whatever the input indented their `#` to                     | [formatter.md](formatter.md)                     |
+| D38 | more preformatted comments   | `#` followed by punctuation or a tab, or any tab in the line, is kept verbatim, not reflowed               | [formatter.md](formatter.md)                     |
+| D39 | idempotent comment breaks    | no break that a second run would classify differently; a line overflows when no other break is allowed     | [formatter.md](formatter.md)                     |

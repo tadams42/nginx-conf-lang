@@ -23,7 +23,7 @@ extension can start after M3, because by then the server is worth bundling.
 - safety net (token and comment-word equivalence)
 - idempotence and equivalence over fixtures and corpus
 - `nginx-conf fmt`: paths, stdin, `--check`, `--diff`, exit codes, atomic writes
-- `.pre-commit-hooks.yaml`
+- a documented local `pre-commit` hook (no `.pre-commit-hooks.yaml`, see A59)
 
 The formatter is useful on its own, so this can be released before the server exists.
 

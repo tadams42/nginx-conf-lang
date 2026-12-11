@@ -6,6 +6,7 @@
 //! net), so a formatter bug costs a refused format, never a changed configuration.
 
 mod check;
+mod comment;
 mod layout;
 
 use std::fmt;

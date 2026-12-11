@@ -5,6 +5,7 @@
 use rowan::{NodeOrToken, TextSize};
 use unicode_width::UnicodeWidthStr;
 
+use super::comment::{self, Switch};
 use super::{INDENT, WIDTH};
 use crate::syntax::{SyntaxElement, SyntaxKind, SyntaxNode};
 
@@ -19,6 +20,9 @@ enum Item {
     /// A comment on its own line, its trailing whitespace removed.
     Comment(String),
     Statement(Statement),
+    /// The lines between `# nginx-conf: fmt off` and `fmt on`, or the end of the block, as
+    /// written (rule 36). The text ends in a line break when a `fmt on` follows.
+    Verbatim(String),
 }
 
 struct Statement {
@@ -63,7 +67,7 @@ pub(super) fn format_tree(input: &str, root: &SyntaxNode) -> String {
         Some(newline) if newline.text() == "\r\n" => "\r\n",
         _ => "\n",
     };
-    let body = body(root.children_with_tokens(), false);
+    let body = body(input, root.children_with_tokens(), false);
     let mut printer = Printer {
         out: String::with_capacity(input.len() + input.len() / 4),
         eol,
@@ -83,20 +87,99 @@ pub(super) fn format_tree(input: &str, root: &SyntaxNode) -> String {
 
 fn comment_text(text: &str) -> String { text.trim_end_matches([' ', '\t']).to_owned() }
 
+/// A `fmt off` region of a body (rule 36), while the elements after the `fmt off` line are read.
+struct Off {
+    /// The offset after the `fmt off` line, once its line break has been read.
+    start:    Option<usize>,
+    /// The end of the last statement or comment in the region.
+    end:      usize,
+    /// The offset after the last line break in the region.
+    line:     usize,
+    /// Line breaks since the last statement or comment.
+    newlines: usize,
+}
+
+impl Off {
+    fn new() -> Self {
+        Self {
+            start:    None,
+            end:      0,
+            line:     0,
+            newlines: 0,
+        }
+    }
+
+    /// Reads the next element of the body. At an own-line `fmt on`, returns the region's text, up
+    /// to the start of that line, and the `fmt on` comment.
+    fn step(&mut self, input: &str, element: &SyntaxElement) -> Option<(String, String)> {
+        let end = usize::from(element.text_range().end());
+        let NodeOrToken::Token(token) = element else {
+            self.end = end;
+            self.newlines = 0;
+            return None;
+        };
+        match token.kind() {
+            SyntaxKind::Newline => {
+                if self.start.is_none() {
+                    self.start = Some(end);
+                    self.end = end;
+                }
+                self.line = end;
+                self.newlines += 1;
+            }
+            // The block's `}` ends the region but isn't part of it.
+            SyntaxKind::Whitespace | SyntaxKind::RBrace => {}
+            SyntaxKind::Comment
+                if self.newlines > 0
+                    && comment::switch(&comment_text(token.text())) == Some(Switch::On) =>
+            {
+                let start = self.start.unwrap_or(self.line);
+                return Some((input[start..self.line].to_owned(), comment_text(token.text())));
+            }
+            _ => {
+                self.end = end;
+                self.newlines = 0;
+            }
+        }
+        None
+    }
+
+    /// The region's text when the body ends without a `fmt on`: up to its last statement or
+    /// comment, or `None` if it has none.
+    fn rest(&self, input: &str) -> Option<String> {
+        let start = self.start?;
+        (self.end > start).then(|| input[start..self.end].to_owned())
+    }
+}
+
 /// The contents of the file (`in_block` false) or of a block: its statements and comments.
-fn body(elements: impl Iterator<Item = SyntaxElement>, in_block: bool) -> Body {
+fn body(input: &str, elements: impl Iterator<Item = SyntaxElement>, in_block: bool) -> Body {
     let mut body = Body {
         comment: None,
         entries: Vec::new(),
     };
     // Line breaks since the last statement or comment, or since the `{`.
     let mut newlines = 0_usize;
+    let mut off: Option<Off> = None;
     for element in elements {
+        if let Some(region) = &mut off {
+            if let Some((text, on)) = region.step(input, &element) {
+                off = None;
+                newlines = 0;
+                for item in [Item::Verbatim(text), Item::Comment(on)] {
+                    body.entries.push(Entry {
+                        blank_before: false,
+                        item,
+                    });
+                }
+            }
+            continue;
+        }
         match element {
             NodeOrToken::Node(node) if node.kind() == SyntaxKind::Directive => {
                 body.entries.push(Entry {
                     blank_before: newlines > 1 && !body.entries.is_empty(),
-                    item:         Item::Statement(statement(&node)),
+                    item:         Item::Statement(statement(input, &node)),
                 });
                 newlines = 0;
             }
@@ -117,6 +200,9 @@ fn body(elements: impl Iterator<Item = SyntaxElement>, in_block: bool) -> Body {
                                 body.comment = Some(text);
                             }
                             _ => {
+                                if comment::switch(&text) == Some(Switch::Off) {
+                                    off = Some(Off::new());
+                                }
                                 body.entries.push(Entry {
                                     blank_before: newlines > 1 && !body.entries.is_empty(),
                                     item:         Item::Comment(text),
@@ -130,10 +216,17 @@ fn body(elements: impl Iterator<Item = SyntaxElement>, in_block: bool) -> Body {
             }
         }
     }
+    // No `fmt on`: the region runs to the end of the block, or of the file.
+    if let Some(text) = off.and_then(|region| region.rest(input)) {
+        body.entries.push(Entry {
+            blank_before: false,
+            item:         Item::Verbatim(text),
+        });
+    }
     body
 }
 
-fn statement(node: &SyntaxNode) -> Statement {
+fn statement(input: &str, node: &SyntaxNode) -> Statement {
     let mut statement = Statement {
         name:     String::new(),
         parts:    Vec::new(),
@@ -162,7 +255,7 @@ fn statement(node: &SyntaxNode) -> Statement {
                         newlines = 0;
                     }
                     SyntaxKind::Block => {
-                        statement.end = End::Block(body(child.children_with_tokens(), true));
+                        statement.end = End::Block(body(input, child.children_with_tokens(), true));
                     }
                     SyntaxKind::RawBlock => {
                         let raw = child
@@ -286,18 +379,47 @@ impl Printer {
 
     fn entries(&mut self, entries: &[Entry], level: usize) {
         let indent = level * INDENT;
-        for (entry, column) in entries.iter().zip(alignment(entries)) {
+        let columns = alignment(entries);
+        let mut index = 0;
+        while index < entries.len() {
+            let entry = &entries[index];
             if entry.blank_before {
                 self.end_line();
             }
             match &entry.item {
-                Item::Comment(text) => {
-                    self.start_line(indent);
-                    self.push(text);
-                    self.end_line();
+                Item::Comment(_) => {
+                    // A comment block: this comment and the ones directly after it.
+                    let mut comments = Vec::new();
+                    for (offset, next) in entries[index..].iter().enumerate() {
+                        match &next.item {
+                            Item::Comment(text) if offset == 0 || !next.blank_before => {
+                                comments.push(text.as_str());
+                            }
+                            _ => break,
+                        }
+                    }
+                    index += comments.len();
+                    self.comment_lines(&comments, indent);
+                    continue;
                 }
-                Item::Statement(statement) => self.statement(statement, level, column),
+                Item::Statement(statement) => self.statement(statement, level, columns[index]),
+                Item::Verbatim(text) => {
+                    self.push(text);
+                    if !text.is_empty() && !text.ends_with('\n') {
+                        self.end_line();
+                    }
+                }
             }
+            index += 1;
+        }
+    }
+
+    /// Own-line comments, classified and reflowed as one block, each line at `indent`.
+    fn comment_lines(&mut self, comments: &[&str], indent: usize) {
+        for line in comment::block(comments, indent) {
+            self.start_line(indent);
+            self.push(&line);
+            self.end_line();
         }
     }
 
@@ -332,9 +454,9 @@ impl Printer {
                 if body.entries.is_empty() && body.comment.is_none() {
                     self.push("}");
                 } else {
-                    if let Some(comment) = &body.comment {
+                    if let Some(text) = &body.comment {
                         self.push(" ");
-                        self.push(comment);
+                        self.push(&comment::marker(text));
                     }
                     self.end_line();
                     self.entries(&body.entries, level + 1);
@@ -347,9 +469,9 @@ impl Printer {
                 self.push("}");
             }
         }
-        if let Some(comment) = &statement.trailing {
+        if let Some(text) = &statement.trailing {
             self.push(" ");
-            self.push(comment);
+            self.push(&comment::marker(text));
         }
         self.end_line();
     }
@@ -362,8 +484,9 @@ impl Printer {
         self.push(&statement.name);
         // Whether the current line ends in a comment, so nothing can follow on it.
         let mut closed = false;
-        for (index, part) in statement.parts.iter().enumerate() {
-            match part {
+        let mut index = 0;
+        while index < statement.parts.len() {
+            match &statement.parts[index] {
                 Part::Arg { text, glued } => {
                     if index == 0 {
                         if !glued {
@@ -376,17 +499,40 @@ impl Printer {
                     self.push(text);
                     closed = false;
                 }
-                Part::Comment { text, own_line } => {
-                    if *own_line {
-                        self.end_line();
+                Part::Comment { own_line: true, .. } => {
+                    // A block of own-line comments, one level deeper than the directive.
+                    let comments: Vec<&str> = statement.parts[index..]
+                        .iter()
+                        .map_while(|part| {
+                            match part {
+                                Part::Comment {
+                                    text,
+                                    own_line: true,
+                                } => Some(text.as_str()),
+                                _ => None,
+                            }
+                        })
+                        .collect();
+                    index += comments.len();
+                    self.end_line();
+                    let lines = comment::block(&comments, indent + INDENT);
+                    for (number, line) in lines.iter().enumerate() {
+                        if number > 0 {
+                            self.end_line();
+                        }
                         self.start_line(indent + INDENT);
-                    } else {
-                        self.push(" ");
+                        self.push(line);
                     }
-                    self.push(text);
+                    closed = true;
+                    continue;
+                }
+                Part::Comment { text, .. } => {
+                    self.push(" ");
+                    self.push(&comment::marker(text));
                     closed = true;
                 }
             }
+            index += 1;
         }
         match (&statement.end, closed) {
             (End::Semicolon, false) => self.push(";"),

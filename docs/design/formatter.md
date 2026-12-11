@@ -183,41 +183,63 @@ reflowed.
 30. `#text` becomes `# text` when the character after `#` is a letter or digit. `##`, `#!`, `#-`,
     `#=`, `#*` and any other punctuation are left alone, so banner lines (`#####`, `# ---`) survive.
     A lone `#` (an empty comment line) stays `#`. This applies to every comment line, commented-out
-    code included (`#listen 80;` becomes `# listen 80;`). Only `nginx-conf: fmt off` regions and control lines are
-    exempt. "Verbatim" in the table below means the text after the normalised marker.
+    code, trailing comments and comments between arguments included (`#listen 80;` becomes
+    `# listen 80;`). Only `nginx-conf: fmt off` regions and control lines are exempt. "Verbatim"
+    in the table below means the text after the normalised marker.
 
-**Blocks and classification.** Consecutive own-line comments at the same indentation form a
-comment block. Each line of a block is classified, in this order:
+**Blocks and classification.** Consecutive own-line comments with no blank line or statement
+between them form a comment block, and so do consecutive own-line comments between a directive's
+arguments (rule 29). The block is taken as the formatter prints it, at one indentation: how the
+input indented the `#`s doesn't split it, or a second run would see a different block (D37). Each
+line of a block is classified, in this order:
 
-| class              | detection                                                                                                                                                  | treatment                              |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| control line       | any line starting `# nginx-conf:` (rule 36, `allow(...)`, `context=`)                                                                                      | verbatim                               |
-| commented-out code | the text after `#` lexes as nginx and ends with `;`, `{` or `}`, or is a lone `}`                                                                          | verbatim (only re-indented)            |
-| empty              | `#` and nothing else                                                                                                                                       | paragraph separator, kept              |
-| list item          | text starts with `- `, `* `, `+ `, or `N. `/`N) `                                                                                                          | starts a new paragraph, hanging indent |
-| preformatted       | text is indented by 2+ more spaces than the block's first line, or contains a run of 2+ spaces between words (tables), or box-drawing / mostly punctuation | verbatim                               |
-| prose              | everything else                                                                                                                                            | reflowed                               |
+| class              | detection                                                                                                                                                                                          | treatment                              |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| control line       | `#`, any spaces or tabs, then `nginx-conf:` (rule 36, `allow(...)`, `context=`) (D35)                                                                                                              | verbatim, marker not normalised        |
+| commented-out code | the text after `#` lexes as nginx without an error token, and its last token other than a comment is `;`, `{` or `}` (so a lone `}`, and `content_by_lua_block {` though its body never closes)    | verbatim (only re-indented)            |
+| empty              | `#` and nothing else                                                                                                                                                                               | paragraph separator, kept              |
+| preformatted       | `#` not followed by a space (`##`, `#!`, `#-`, which rule 30 leaves alone), a tab anywhere, a run of 2+ spaces between words (tables), box drawing (U+2500 to U+257F), or mostly punctuation (D38) | verbatim                               |
+| list item          | text starts with `- `, `* `, `+ `, or `N. `/`N) `                                                                                                                                                  | starts a new paragraph, hanging indent |
+| preformatted       | prose indented by 2+ more spaces than the block's first prose or list line, unless it continues a list item (rule 31)                                                                              | verbatim                               |
+| prose              | everything else                                                                                                                                                                                    | reflowed                               |
 
-The commented-out-code test is syntactic. It must not need the directive database (see
-[architecture.md](architecture.md)), so the formatter's output doesn't depend on which modules the
-database knows.
+"Mostly punctuation" means fewer than half of the characters other than whitespace are letters or
+digits (`# -----`, `# | a |`). The commented-out-code test is syntactic. It must not need the
+directive database (see [architecture.md](architecture.md)), so the formatter's output doesn't
+depend on which modules the database knows.
 
 **Reflow.**
 
 31. A paragraph is a maximal sequence of prose lines. A list item and the lines after it that are
-    indented to its text are one paragraph.
+    indented exactly to its text are one paragraph. A prose line after a list item that is not
+    indented to its text starts a new paragraph.
 32. A line ending in `:` ends its paragraph. (`Example:` followed by a commented-out directive is
     common, and joining them would be wrong even if the next line were prose.)
-33. The words of a paragraph are joined with single spaces and wrapped greedily so that indentation
-    plus `# ` plus text fits in 100 columns. List items wrap with a hanging indent under their text.
+33. A paragraph is rewrapped only when one of its lines is longer than 100 columns at its new
+    indentation (A57). Otherwise its lines are kept as written, however short, so hand-wrapped
+    comments, licence headers and lines like "Self signed certs ... / Don't use them in production!"
+    stay as they are. A rewrapped paragraph's words are joined with single spaces and filled
+    greedily so that indentation plus `#` plus the text fits in 100 columns. Every line keeps the
+    first line's spaces after `#`. List items wrap with a hanging indent under their text (A58).
 34. A word that cannot fit is placed alone on its line and may exceed 100 columns (URLs).
 35. Comments inside Lua bodies are part of the verbatim body and never touched.
 
+A break is never put where a second run of the formatter would read the lines differently, since
+formatting must be idempotent (D39): a line must keep its class (a list item's first line stays a
+list item, every other line stays prose, not commented-out code or punctuation) and must not end
+in `:` (rule 32), and the next line must not start with a list marker (`-`, `1.`) or
+`nginx-conf:`. Where the greedy break isn't allowed, the line gives up words until one is. Where
+none is, it takes words past the width until one is.
+
 **Escape hatch.**
 
-36. Lines between `# nginx-conf: fmt off` and `# nginx-conf: fmt on` (both on their own lines, same
-    block level) are emitted exactly as written. This is for hand-aligned tables and generated
-    sections. Kept by decision A27.
+36. Lines between `# nginx-conf: fmt off` and `# nginx-conf: fmt on` (both on their own lines, in
+    the same block, not between a directive's arguments) are emitted exactly as written: their
+    indentation, blank lines, trailing whitespace and line endings included. The two control lines
+    themselves are indented like any comment. A `fmt off` with no `fmt on` after it in its block
+    runs to the end of the block, or of the file (D36). A `fmt on` inside a nested block or after a
+    statement doesn't end the region. This is for hand-aligned tables and generated sections. Kept
+    by decision A27.
 
 ### Embedded Lua (A20)
 
@@ -312,7 +334,23 @@ original permissions. A file whose formatting changes nothing is not written.
 
 Integration points beyond the editor:
 
-- a `.pre-commit-hooks.yaml` in this repository, so `pre-commit` users can format on commit, while CI
-  runs `nginx-conf fmt --check`
+- `pre-commit` users format on commit with a local hook, while CI runs `nginx-conf fmt --check`.
+  This repository has no `.pre-commit-hooks.yaml` (A59): pre-commit can't fetch from a SHA-256
+  repository ("mismatched algorithms"), and its `language: rust` runs `cargo install --path .` at
+  the root, which is a virtual manifest. The hook uses the `nginx-conf` binary on `PATH`, and its
+  `files` are the names the directory search picks up:
+
+  ```yaml
+  repos:
+    - repo: local
+      hooks:
+        - id: nginx-conf-fmt
+          name: nginx-conf fmt
+          entry: nginx-conf fmt
+          language: system
+          files: (^|/)(nginx\.conf|[^/]+\.(conf|nginx|conf\.template)|(sites-available|sites-enabled|conf\.d|snippets)/[^/]+)$
+          types: [text]
+  ```
+
 - stdin/stdout mode is what Helix, Neovim's `conform.nvim` and similar tools call for formatting
   when they don't use the language server
