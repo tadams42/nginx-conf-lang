@@ -1,2 +1,4 @@
 # The corpus is test data: stored byte for byte, line endings included.
 tests/corpus/** -text
+# Formatter fixtures: their trailing whitespace and line endings are what the tests check.
+crates/nginx-conf-lang/tests/fmt/** -text

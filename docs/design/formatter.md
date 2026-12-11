@@ -72,7 +72,10 @@ http {
    indentation.
 4. Single-line blocks are expanded: `location / { return 200; }` becomes three lines.
 5. An empty block stays on one line: `events {}`. A block that holds only comments is expanded.
-6. Whitespace between arguments becomes exactly one space, except for alignment (below).
+6. Whitespace between arguments becomes exactly one space, except for alignment (below). Two
+   arguments with no whitespace between them stay that way (A51). nginx lexes a quote directly
+   followed by `)` as two tokens, so `if ($a = "0") {` keeps its `"0")`. When wrapping, the pair
+   moves as one unit.
 7. Argument text is never changed. Quotes, escapes, case, and variable syntax are kept byte for
    byte (A7).
 
@@ -88,6 +91,8 @@ http {
     as the name, so tables line up as columns by the same rule. No special case is needed.
 12. A directive with no arguments (`ip_hash;`, `http2_push_preload;`) stays in the run (it doesn't
     split it), but its name is left out of the width calculation, since it has no value to align.
+    The same goes for a directive whose first argument doesn't follow its name on the same line,
+    because a comment comes between them (rule 29).
 13. Only the first argument is aligned. Later arguments are separated by single spaces.
 
 ### Line width and wrapping (A4, A19)
@@ -105,7 +110,8 @@ http {
 18. A quoted string containing a literal newline is kept as is. Its lines are not re-indented,
     because the newlines are part of the value. The same goes for a word with an escaped newline
     (`a\` at the end of a line): nginx has no line continuation, so the newline is part of the
-    word ([syntax.md](syntax.md), rule 6).
+    word ([syntax.md](syntax.md), rule 6). A directive holding such a token is never wrapped
+    (A52): it gets the one-line layout of rule 15, whatever the width of its lines.
 
 `log_format` and similar directives that are made of many quoted pieces come out as:
 
@@ -120,7 +126,8 @@ log_format main
 
 19. Runs of blank lines collapse to one.
 20. No blank lines directly after `{` or directly before `}`.
-21. No blank lines at the start of the file. Exactly one newline at the end.
+21. No blank lines at the start of the file. Exactly one newline at the end. A file with no
+    statements and no comments formats to nothing (just the BOM, if it has one).
 22. Otherwise the author's blank lines (zero or one) are kept. They are how authors group
     directives, and with rule 8 they also control alignment.
 
@@ -129,7 +136,11 @@ log_format main
 23. Trailing whitespace is removed.
 24. Line endings follow the file: if its first line break is CRLF, every line ends in CRLF;
     otherwise LF (D8). Line-ending policy belongs to git (`.gitattributes`), not to the formatter.
+    Rules 23 and 24 apply to the lines the formatter lays out. Trailing whitespace and line breaks
+    inside a token (rule 18) or a Lua body (rule 38) are part of it and kept.
 25. A UTF-8 BOM is left in place (the language server reports it). Non-UTF-8 input is refused.
+    U+FEFF anywhere else is part of a word. When such a word would come first in the output, one
+    line break stays before it, since at the very start it would read as a BOM.
 
 ### Comments (A3)
 
@@ -147,7 +158,23 @@ reflowed.
     comment is also left out of the width test in rules 15 and 16, so a long comment never forces a
     directive to wrap. When a directive does wrap, its trailing comment stays after the `;`.
 29. A comment between the arguments of a multi-line directive forces the wrapped layout (rule 16),
-    and the comment stays after the argument it followed.
+    and the comment stays after the argument it followed. A comment that was on a line of its own
+    stays on a line of its own, one level deeper than the directive. Where the comment ends a line
+    that something must follow (D30):
+    - after the name: the arguments start on the next line, one level deeper
+    - after the last argument of a `;` directive: the `;` goes on a line of its own, one level
+      deeper
+    - after the last argument of a block header: the `{` goes on a line of its own, at the
+      directive's indentation
+
+    ```nginx
+    resolver
+      # (1)
+      1.1.1.1
+      # (2)
+      8.8.8.8
+      valid=60s;
+    ```
 
 **Normalising the marker.**
 
@@ -194,7 +221,9 @@ database knows.
 
 37. The `*_by_lua_block {` line is formatted like any block directive.
 38. The body is emitted byte for byte. The formatter does not re-indent it, even when the enclosing
-    block's indentation changes. Lua long strings (`[[...]]`) make any re-indentation risky.
+    block's indentation changes. Lua long strings (`[[...]]`) make any re-indentation risky. The
+    one exception is spaces and tabs after the `{` when nothing else follows on that line: they
+    are trailing whitespace and dropped (D31). No Lua token can be open there.
 39. The closing `}` is put at the directive's indentation if it is alone on its line. A one-line
     block (`content_by_lua_block { ngx.say("ok") }`) stays on one line, and rule 4 doesn't apply.
 
@@ -215,10 +244,12 @@ guess that the user saves is worse than no formatting.
 After formatting, before returning, the formatter re-lexes its own output and compares it to the
 input:
 
-- the sequence of non-trivia tokens (words, quoted strings, `;`, `{`, `}`, raw bodies) must be
-  identical, byte for byte
-- the sequence of comment words (comment text split on whitespace, with the `#` marker normalised
-  per rule 30) must be identical
+- the sequence of non-trivia tokens (words, quoted strings, `;`, `{`, `}`, raw bodies, the BOM)
+  must be identical, byte for byte. A raw body is compared without the whitespace rules 38 and 39
+  change: spaces and tabs before its first line break when nothing precedes them, and after its
+  last line break when nothing follows them
+- the sequence of comment words (the text after each comment's `#`, split on whitespace, so the
+  marker normalisation of rule 30 and reflow don't change it) must be identical
 
 Any difference is a formatter bug. The formatter returns `FormatError::Internal` with the first
 mismatch instead of output, so a bug costs a refused format, never a changed config. The check is

@@ -127,9 +127,11 @@ framework.
   lexer's tokens, with every node where the tree shape allows it. This is checked over every input
   of up to four pieces of an alphabet of special characters, as a property test (`proptest`), and
   with `cargo-fuzz` against the lexer and parser (`fuzz/`, run on demand, not in CI).
-- **Formatter.** Input/output file pairs under `tests/fmt/` plus three invariants checked on every
-  pair and on the corpus: idempotence, token-stream equivalence, and no line over 100 columns
-  unless it holds an unbreakable token.
+- **Formatter.** Input/output file pairs under `tests/fmt/`, named by the rule they check, plus
+  three invariants checked on every pair and on the corpus: idempotence, token-stream equivalence,
+  and no line over 100 columns unless nothing on it can be broken (a comment, a block header, a
+  multi-line token, a raw body, or at most a name and one argument). The same invariants run as a
+  property test over generated configurations, and as a `cargo-fuzz` target (`fmt`).
 - **Corpus.** Real configurations with permissive licences, vendored in `tests/corpus/` with their
   licence files: nginx's own default configs (`conf/`), the default configs of Debian and Ubuntu
   (A47: not Alpine's or Fedora's, whose licences are unclear), the configs in nginx's

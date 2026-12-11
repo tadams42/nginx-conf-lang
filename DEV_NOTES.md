@@ -112,9 +112,16 @@ cargo binstall cargo-fuzz                     # once
 cargo +nightly fuzz build                     # does it still compile?
 cargo +nightly fuzz run parse fuzz/corpus/parse tests/corpus/nginx-tests \
   tests/corpus/lua-nginx-module -- -max_total_time=300 -max_len=65536
+cargo +nightly fuzz run fmt fuzz/corpus/fmt tests/corpus/nginx-tests \
+  tests/corpus/lua-nginx-module crates/nginx-conf-lang/tests/fmt -- -max_total_time=300 -max_len=65536
 ```
 
-New inputs go into the first directory (`fuzz/corpus/parse`, ignored by git). A failing input is
+`parse` checks the lexer and parser, `fmt` the formatter: no refusal of input without syntax
+errors, idempotence, output that parses. If `cargo fuzz` tries to build for
+`x86_64-unknown-linux-musl` and fails (a `cargo-fuzz` installed as a musl build defaults to its own
+target), add `--target x86_64-unknown-linux-gnu`.
+
+New inputs go into the first directory (`fuzz/corpus/<target>`, ignored by git). A failing input is
 saved under `fuzz/artifacts/`: turn it into a unit test before fixing the bug.
 
 ## The directive database
