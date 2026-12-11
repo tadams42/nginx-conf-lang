@@ -1,6 +1,6 @@
 //! Reading `nginx.json` and merging the TOML files into it.
 //!
-//! Two kinds of TOML files share one schema (`data/README.md`):
+//! Two kinds of TOML files share one schema (`directive-db.md`, "Overlays and module files"):
 //!
 //! - an **overlay** patches entries that already exist. An entry naming a `(module, name)` that
 //!   doesn't exist is an error, which catches typos and entries a regeneration made stale.

@@ -31,41 +31,63 @@ Directive names are not unique. `listen` and `server` mean different things in `
 `mail`, and `server` inside `upstream` is a different directive from the `server` block. Entries
 are keyed by `(module, name)` and looked up by `(name, context)`.
 
+The model is in `crates/nginx-conf-lang/src/db/model.rs`. In short:
+
 ```rust
 pub struct Directive {
-    pub name: &'static str,
-    pub module: ModuleId,              // ngx_http_proxy_module, lua-nginx-module, ...
-    pub source: Source,                // NginxOss | NginxPlus | ThirdParty(name)
+    pub name: String,
+    pub module: String,                // doc page (ngx_http_proxy_module), or C module if undocumented
+    pub c_module: Option<String>,
+    pub source: Source,                // NginxOss | NginxPlus | ThirdParty(project)
+    pub package: Option<String>,       // njs, nginx-acme, nginx-otel
+    pub documented: bool,
     pub contexts: ContextSet,          // bitset, see below
-    pub body: Body,                    // None | Directives(Context) | Table(TableKind) | Raw
-    pub arity: Arity,                  // min, max (None = unbounded)
-    pub args: Vec<ArgSpec>,            // typed positional args and `key=value` options
-    pub syntax: Vec<&'static str>,     // display lines, as on nginx.org
-    pub default: Option<&'static str>,
-    pub repeatable: bool,              // false: a second occurrence is "is duplicate"
-    pub inherit: Inherit,              // Merge | ArrayReplace | None
+    pub body: Body,                    // None | Directives(ContextSet) | Table(TableKind) | Raw | Unknown
+    pub arity: Option<Arity>,          // min, max (None = unbounded), counts with gaps
+    pub args: Vec<ArgKind>,            // positional argument kinds ...
+    pub rest: Option<ArgKind>,         // ... and the kind of every argument after them
+    pub syntax: Vec<String>,           // display lines, as on nginx.org
+    pub default: Option<String>,
+    pub repeatable: Option<bool>,      // Some(false): a second occurrence is "is duplicate"
+    pub inherit: Option<Inherit>,      // Merge | ArrayReplace | NotInherited
     pub since: Option<Version>,
-    pub deprecated: Option<Deprecation>, // since, replacement directive
+    pub package_since: Option<Version>,
+    pub deprecated: Option<Deprecation>, // since, replacement
     pub removed: Option<Version>,
-    pub doc: &'static str,             // Markdown, converted from the XML prose
-    pub doc_url: &'static str,         // nginx.org anchor or module README anchor
+    pub package_removed: Option<Version>,
+    pub doc: Option<String>,           // Markdown, converted from the XML prose
+    pub doc_url: Option<String>,       // nginx.org anchor or module README anchor
 }
 ```
 
-Contexts follow nginx's own flags (`NGX_HTTP_MAIN_CONF`, `NGX_HTTP_SIF_CONF`, ...):
+Strings are owned: the doc prose has escapes, so serde can't borrow it from the embedded JSON.
+`None` means no source states the fact. That is common for `arity` (NGINX Plus and modules without
+C sources), `repeatable` (custom handlers) and `inherit` (recorded for the important directives
+only), and the analysis then stays silent instead of guessing. `deprecated.replacement` is a
+directive name when a quick fix can rename the directive, otherwise text for the message.
+
+Contexts follow nginx's own flags (`NGX_HTTP_MAIN_CONF`, `NGX_HTTP_SIF_CONF`, ...), plus the blocks
+of nginx-acme and NGINX Plus that have no C sources:
 
 ```text
 Main  Events
 Http  HttpServer  HttpLocation  HttpIfInServer  HttpIfInLocation  HttpLimitExcept  HttpUpstream
+HttpAcmeIssuer  HttpOidcProvider
 Stream  StreamServer  StreamUpstream
 Mail  MailServer
-Table(kind)   // inside map/geo/types/split_clients/charset_map
-Unknown       // file of unknown context, see workspace-model.md
+Mgmt
 ```
 
-`ArgSpec` types drive completion, validation and hover on arguments:
+`any` in the data (`include`) is the set of all of them. A table body (`map`, `geo`, `types`,
+`split_clients`, `charset_map`, and Plus `num_map`, `match`, nginx-otel `otel_exporter`) and a file
+of unknown context (see workspace-model.md) are places the analysis layer tracks; no directive is
+declared for them, so they are not in `ContextSet`.
 
-| arg type         | example                                                          | used for                                 |
+Argument kinds drive completion, validation and hover on arguments. A directive's `args` list the
+kinds by position and `rest` the kind of every further argument, so `ssl_protocols` is `rest:
+Enum` and `access_log` is `args: [Path, Ref(log-format)]` with `rest: Options`.
+
+| arg kind         | example                                                          | used for                                 |
 | ---------------- | ---------------------------------------------------------------- | ---------------------------------------- |
 | `Flag`           | `on` / `off`                                                     | completion, validation                   |
 | `Enum(values)`   | `gzip_proxied expired no-cache`, `ssl_protocols TLSv1.2 TLSv1.3` | completion, validation                   |
@@ -76,9 +98,20 @@ Unknown       // file of unknown context, see workspace-model.md
 | `Url`            | `proxy_pass http://backend/`                                     | upstream reference completion and goto   |
 | `VariableDef`    | `set $x ...`, `map ... $x`                                       | definition site of a variable            |
 | `Regex`          | `location ~ ...`, `rewrite`                                      | PCRE validation, named-capture variables |
-| `Ref(kind)`      | zone name, `log_format` name, named location                     | goto, references, rename, completion     |
+| `Ref(kind)`      | `proxy_cache` zone, `access_log` format, `limit_req zone=`       | goto, references, rename, completion     |
+| `Define(kind)`   | `keys_zone=name:size`, `log_format name`, `upstream name`        | the definition `Ref`s of its kind go to  |
 | `Options(specs)` | `listen 443 ssl reuseport backlog=511`                           | completion of parameters, validation     |
 | `Complex`        | any string that may contain variables                            | variable completion only                 |
+
+Kinds of `Ref`/`Define`: `upstream`, `log-format`, the four cache zones, `limit-req-zone`,
+`limit-conn-zone`. A zone's value is `name:size`, and `name` is what is defined. Named locations
+(`@name`) aren't argument kinds: an argument starting with `@` in `try_files`, `error_page` and
+the like is recognised by the analysis layer.
+
+The loader derives kinds from the handler kind `gen-db` reads (`arg` in `nginx.json`): `flag`,
+`enum`, `size`, `time`, `number`, `path` and `complex` give one argument of that kind, `bitmask`
+and `predicate` a `rest`, `bufs` `[Number, Size]`, `keyval` two `Complex`. `string`, `access` and
+`mime-types` stay unknown. Overlays replace `args` and `rest` where that is wrong or missing.
 
 ## Where the data comes from (A14)
 
@@ -111,9 +144,9 @@ resolved the way the site's XSLT does it into absolute nginx.org URLs. Details t
   read.
 - Context texts map to the names below. A bare `if` (rewrite module) is both `if` contexts,
   `server` on the core page (`error_log`) is every kind of server, and the empty `<context/>` of
-  `include` is `any`. `oidc_provider`, `acme_issuer` and `mgmt` are blocks of NGINX Plus or of
-  nginx-acme that the context set doesn't have. They are kept under made-up names
-  (`http-oidc-provider`, ...) and listed in the cross-check report.
+  `include` is `any`. `acme_issuer`, `oidc_provider` and `mgmt` (blocks of nginx-acme and NGINX
+  Plus) are `http-acme-issuer`, `http-oidc-provider` and `mgmt`. Any other context text gets a
+  made-up name and a `[settle]` entry in the cross-check report.
 - One page can cover several C modules (the core page, upstream, http core), and one documented
   directive can be declared by several (`error_log` by four). Documentation and C are joined by
   directive name and overlapping contexts, never by page and module name.
@@ -190,15 +223,27 @@ review: history gaps, undocumented directives, counts C allows beyond the docume
 loader's tests in the library require an overlay for each `[settle]` entry, so an unsettled
 disagreement fails the tests once overlays exist, instead of failing the generation run.
 
-### Overlays
+### Overlays and module files
 
-TOML files in `crates/nginx-conf-lang/data/overlays/` patch or extend generated entries. They hold
-facts no source states in machine-readable form:
+TOML files in `crates/nginx-conf-lang/data/overlays/` patch generated entries. They hold facts no
+source states in machine-readable form, and the decisions on the cross-check report:
 
-- `inherit` semantics (which directives use array replacement, the `add_header` behaviour)
-- `Ref` argument kinds (`proxy_cache` refers to a `keys_zone` from `proxy_cache_path`)
-- deprecation replacements (`ssl on` → `listen ... ssl`)
-- `Options` specs for `listen`, `server` in `upstream`, `proxy_cache_path` and similar
+- `cross-check.toml`: one entry per `[settle]` entry of the report, setting the field its category
+  is about (`arity`, `body`, `contexts`, `deprecated`, `removed`/`package_removed`). A test
+  requires it.
+- `inherit.toml`: `inherit`, read from the merge functions of the nginx sources (the entries give
+  file and line), for the directives where it surprises people: `add_header` and the other lists
+  that an inner occurrence replaces, rewrite-module directives that are never inherited.
+- `args.toml`: `Ref`/`Define` pairs (`proxy_cache` refers to `keys_zone` of `proxy_cache_path`),
+  `Url` for the `*_pass` directives, `VariableDef` for `set`, and the `Options` around them.
+
+Not done yet: `Options` specs for `listen` and `server` in `upstream`, and deprecation replacements
+that are not a directive (`ssl on` → `listen ... ssl`, removed in 1.25.1 anyway).
+
+Overlays only patch: an entry for a `(module, name)` that doesn't exist fails to load, so typos and
+entries a regeneration made stale are caught. Every key is checked (unknown keys, contexts, kinds
+are errors), and `note` holds the reason, which the loader ignores. `since`/`removed` are refused on
+a package's directive and `package_since`/`package_removed` on any other (A42).
 
 ```toml
 [[directive]]
@@ -212,17 +257,29 @@ name = "proxy_cache"
 args = [{ type = "ref", kind = "proxy-cache-zone" }]
 ```
 
-Third-party modules (`data/modules/*.toml`) are whole entries in the same schema. The agentzh-style
-READMEs of OpenResty modules have a regular `syntax:` / `default:` / `context:` / `phase:` layout,
-so `xtask` can produce a first draft that is then corrected by hand.
+Third-party modules (`data/modules/*.toml`) are whole entries in the same schema, with a
+`[module]` table (`name`, `project`, `url`) that makes their source `ThirdParty(project)`. A module
+file only adds: redefining an existing directive or module fails, and nginx versions are refused.
+`extraDirectives` files will load the same way (`Database::add_module_file`).
+
+`cargo xtask draft-module <checkout> <url>` writes a first draft that is then corrected by hand.
+Contexts, arity, block-ness, argument kind and repeatability come from the module's
+`ngx_command_t` arrays, read by the `gen-db` scraper, so C wins as it does for nginx. Syntax lines,
+defaults and prose come from the agentzh-style README (`syntax:` / `default:` / `context:` /
+`phase:`). Where the README's contexts differ, the draft says so in a comment; the OpenResty
+oracle cases in `tests/oracle/directive-db.toml` confirmed C in each case checked
+(`lua_check_client_abort` in `if`, `ssl_certificate_by_lua_block` in `http`). Shipped so far:
+lua-nginx-module (with the README's deprecations of the non-`_block` forms added by hand) and
+headers-more-nginx-module. Each has its licence in `THIRD_PARTY_NOTICES.md`, which a test checks.
 
 ### Formats (D4)
 
 The scraped output is pretty-printed JSON with stable key order, so an nginx release shows up as a
 readable diff. Overlays and third-party modules are TOML because people write them. At startup the
 library deserialises the embedded JSON (`include_str!`) and merges the TOML, once, behind a
-`LazyLock`. Measured cost should be a few milliseconds. If it isn't, switch to generating Rust
-source from the same JSON.
+`LazyLock`. Measured on 2026-12-11 (`cargo bench -p nginx-conf-lang --bench db_load`, release
+build): 3.3 ms median for 1.4 MB of JSON, three overlays and two modules. If that grows past what a
+server start tolerates, switch to generating Rust source from the same JSON.
 
 User-supplied `extraDirectives` files use the same TOML schema and the same loader.
 

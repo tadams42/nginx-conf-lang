@@ -129,7 +129,27 @@ cargo xtask gen-db --offline  # uses the clones as they are
 
 Review the diff of `nginx.json` (with `git diff --stat` and `jq`, it is large) and of
 `data/nginx-cross-check.txt`, which lists every place where the docs and the C sources disagree.
-Fix those with overlays, never by editing `nginx.json`.
+Every `[settle]` entry needs an overlay in `data/overlays/` (a test fails until it has one). Fix
+those with overlays, never by editing `nginx.json`. An overlay that names a directive the new
+`nginx.json` no longer has fails to load, so stale overlays show up too.
+
+Third-party modules live in `data/modules/*.toml`, hand-maintained after a first draft from a
+checkout of the module:
+
+```sh
+git clone --depth 1 https://github.com/openresty/headers-more-nginx-module /tmp/hm
+cargo xtask draft-module /tmp/hm https://github.com/openresty/headers-more-nginx-module > draft.toml
+```
+
+Merge the draft into the module file by hand, keeping earlier hand corrections, and add the
+project's licence to `THIRD_PARTY_NOTICES.md` (a test checks there is an entry). A new TOML file
+must also be listed in `OVERLAYS` or `MODULES` in `src/db.rs` (a test checks that too).
+
+Loading the database costs a few milliseconds on first use:
+
+```sh
+cargo bench -p nginx-conf-lang --bench db_load
+```
 
 ## Releasing
 
