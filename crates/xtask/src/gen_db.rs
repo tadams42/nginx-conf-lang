@@ -428,13 +428,6 @@ fn doc_context(family: &str, text: &str) -> Result<&'static [&'static str], Stri
     })
 }
 
-fn overlap(a: &BTreeSet<&'static str>, b: &BTreeSet<&'static str>) -> usize {
-    if a.contains("any") || b.contains("any") {
-        return 1;
-    }
-    a.intersection(b).count()
-}
-
 fn src_family(contexts: &BTreeSet<&'static str>) -> &'static str {
     for family in ["http", "stream", "mail"] {
         if contexts.iter().any(|c| c.starts_with(family)) {
@@ -535,7 +528,7 @@ impl Generator<'_> {
             .iter()
             .enumerate()
             .filter(|(_, s)| !s.matched && s.dir.name == name)
-            .map(|(i, s)| (overlap(&s.dir.contexts, contexts), i))
+            .map(|(i, s)| (history::context_overlap(&s.dir.contexts, contexts), i))
             .filter(|(n, _)| *n > 0)
             .max_by_key(|(n, i)| (*n, std::cmp::Reverse(*i)))
             .map(|(_, i)| i)

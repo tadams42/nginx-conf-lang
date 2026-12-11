@@ -11,13 +11,12 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
-use std::process::Command;
 
 use anyhow::{Context as _, Result, bail};
 
 use crate::gen_db::c_facts::{self, SrcDirective};
 use crate::gen_db::c_scrape;
-use crate::gen_db::sources::Repo;
+use crate::gen_db::sources::{Repo, git};
 
 /// Writes the draft for the checkout `dir` to stdout. `url` is the project's home page.
 pub fn run(root: &Path, dir: &Path, url: &str) -> Result<bool> {
@@ -26,7 +25,7 @@ pub fn run(root: &Path, dir: &Path, url: &str) -> Result<bool> {
         .and_then(|n| n.to_str())
         .context("checkout directory has no name")?
         .to_owned();
-    let commit = git_head(dir)?;
+    let commit = git(dir, &["rev-parse", "HEAD"])?.trim().to_owned();
 
     // Stock slot handlers (`ngx_conf_set_flag_slot`, ...) live in nginx itself; their bodies say
     // whether a repeat is "is duplicate". Read them from the `gen-db` clone.
@@ -69,9 +68,9 @@ pub fn run(root: &Path, dir: &Path, url: &str) -> Result<bool> {
     writeln!(
         out,
         "[module]\nname = {}\nproject = {}\nurl = {}",
-        q(&module),
-        q(&project),
-        q(url)
+        toml_string(&module),
+        toml_string(&project),
+        toml_string(url)
     )?;
     for d in &directives {
         let facts = c_facts::handler_facts(d, &functions);
@@ -95,12 +94,16 @@ fn entry(
     if d.module != module {
         writeln!(out, "# C module {} differs from the file's", d.module)?;
     }
-    writeln!(out, "name = {}", q(&d.name))?;
+    writeln!(out, "name = {}", toml_string(&d.name))?;
     let contexts: Vec<&str> = d.contexts.iter().copied().collect();
     writeln!(
         out,
         "contexts = [{}]",
-        contexts.iter().map(|c| q(c)).collect::<Vec<_>>().join(", ")
+        contexts
+            .iter()
+            .map(|c| toml_string(c))
+            .collect::<Vec<_>>()
+            .join(", ")
     )?;
     if let Some(doc) = doc
         && let Some(readme_contexts) = &doc.contexts
@@ -116,13 +119,17 @@ fn entry(
                 Some(c_facts::Body::Directives { contexts }) => {
                     format!(
                         "{{ kind = \"directives\", contexts = [{}] }}",
-                        contexts.iter().map(|c| q(c)).collect::<Vec<_>>().join(", ")
+                        contexts
+                            .iter()
+                            .map(|c| toml_string(c))
+                            .collect::<Vec<_>>()
+                            .join(", ")
                     )
                 }
                 Some(c_facts::Body::Table { table }) => {
                     format!(
                         "{{ kind = \"table\", table = {} }} # FIXME: a known table kind?",
-                        q(table)
+                        toml_string(table)
                     )
                 }
                 None => "{ kind = \"raw\" } # FIXME: body not read from C".to_owned(),
@@ -140,7 +147,7 @@ fn entry(
         }
         writeln!(out, "arity = {{ {} }}", parts.join(", "))?;
     }
-    if let Some(arg) = toml_arg(facts.arg, d.values.as_deref()) {
+    if let Some(arg) = toml_arg(facts.arg, d.values.as_deref())? {
         writeln!(out, "{arg}")?;
     }
     if let Some(repeatable) = facts.repeatable {
@@ -153,32 +160,23 @@ fn entry(
                 "syntax = [{}]",
                 doc.syntax
                     .iter()
-                    .map(|s| q(s))
+                    .map(|s| toml_string(s))
                     .collect::<Vec<_>>()
                     .join(", ")
             )?;
             if let Some(default) = &doc.default {
-                writeln!(out, "default = {}", q(default))?;
+                writeln!(out, "default = {}", toml_string(default))?;
             }
-            writeln!(out, "doc_url = {}", q(&format!("{url}#{}", anchor(&d.name))))?;
+            writeln!(
+                out,
+                "doc_url = {}",
+                toml_string(&format!("{url}#{}", anchor(&d.name)))
+            )?;
             writeln!(out, "doc = {}", multiline(&doc.prose))?;
         }
         None => out.push_str("# not documented in the README\n"),
     }
     Ok(out)
-}
-
-fn git_head(dir: &Path) -> Result<String> {
-    let out = Command::new("git")
-        .arg("-C")
-        .arg(dir)
-        .args(["rev-parse", "HEAD"])
-        .output()
-        .context("running git")?;
-    if !out.status.success() {
-        bail!("{} is not a git checkout", dir.display());
-    }
-    Ok(String::from_utf8_lossy(&out.stdout).trim().to_owned())
 }
 
 /// Every function of nginx's `src/core` and `src/http`, from the default branch of the `gen-db`
@@ -197,29 +195,47 @@ fn nginx_functions(root: &Path) -> Result<BTreeMap<String, String>> {
     Ok(functions)
 }
 
-/// The TOML `args`/`rest` line for a handler's argument kind, as the loader would derive it from
-/// `nginx.json`.
-fn toml_arg(arg: Option<&str>, values: Option<&[String]>) -> Option<String> {
-    let enum_values = || {
-        let values = values.unwrap_or_default();
-        format!(
-            "{{ type = \"enum\", values = [{}] }}",
-            values.iter().map(|v| q(v)).collect::<Vec<_>>().join(", ")
-        )
+/// The argument kinds of the stock slot handlers, which the loader reads as well
+/// (`nginx-conf-lang/data/handler-args.toml`), so a draft's kinds are the ones the loader derives
+/// from `nginx.json`.
+const HANDLER_ARGS: &str = include_str!("../../nginx-conf-lang/data/handler-args.toml");
+
+/// The TOML `args`/`rest` lines for a handler's argument kind, from [`HANDLER_ARGS`].
+fn toml_arg(arg: Option<&str>, values: Option<&[String]>) -> Result<Option<String>> {
+    let table: toml_edit::DocumentMut = HANDLER_ARGS.parse().context("handler-args.toml")?;
+    let Some(entry) = arg
+        .and_then(|a| table.get(a))
+        .and_then(toml_edit::Item::as_table_like)
+    else {
+        return Ok(None);
     };
-    Some(match arg? {
-        "flag" => "args = [{ type = \"flag\" }]".to_owned(),
-        "size" | "complex-size" => "args = [{ type = \"size\" }]".to_owned(),
-        "time" => "args = [{ type = \"time\" }]".to_owned(),
-        "number" => "args = [{ type = \"number\" }]".to_owned(),
-        "path" => "args = [{ type = \"path\" }]".to_owned(),
-        "complex" => "args = [{ type = \"complex\" }]".to_owned(),
-        "enum" => format!("args = [{}]", enum_values()),
-        "bitmask" => format!("rest = {}", enum_values()),
-        "bufs" => "args = [{ type = \"number\" }, { type = \"size\" }]".to_owned(),
-        "keyval" => "args = [{ type = \"complex\" }, { type = \"complex\" }]".to_owned(),
-        _ => return None,
-    })
+    let mut lines = Vec::new();
+    for key in ["args", "rest"] {
+        if let Some(value) = entry.get(key).and_then(toml_edit::Item::as_value) {
+            let mut value = value.clone();
+            fill_enum_values(&mut value, values.unwrap_or_default());
+            lines.push(format!("{key} = {}", value.to_string().trim()));
+        }
+    }
+    Ok(Some(lines.join("\n")))
+}
+
+/// Puts `values` into every `enum` kind of `value` that has none.
+fn fill_enum_values(value: &mut toml_edit::Value, values: &[String]) {
+    match value {
+        toml_edit::Value::Array(kinds) => {
+            kinds
+                .iter_mut()
+                .for_each(|kind| fill_enum_values(kind, values));
+        }
+        toml_edit::Value::InlineTable(kind)
+            if kind.get("type").and_then(toml_edit::Value::as_str) == Some("enum") =>
+        {
+            let values: toml_edit::Array = values.iter().map(String::as_str).collect();
+            kind.insert("values", values.into());
+        }
+        _ => {}
+    }
 }
 
 /// A directive's entry in the README.
@@ -338,13 +354,38 @@ fn anchor(name: &str) -> String {
 }
 
 /// A TOML basic string.
-fn q(s: &str) -> String { toml_edit::Value::from(s).to_string().trim().to_owned() }
+fn toml_string(s: &str) -> String { toml_edit::Value::from(s).to_string().trim().to_owned() }
 
 /// A TOML multi-line literal string when possible, so prose keeps its backslashes and newlines.
 fn multiline(s: &str) -> String {
     if s.contains("'''") || s.ends_with('\'') {
-        q(s)
+        toml_string(s)
     } else {
         format!("'''\n{s}'''")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::toml_arg;
+
+    #[test]
+    fn handler_args() -> anyhow::Result<()> {
+        let values = ["a".to_owned(), "b".to_owned()];
+        assert_eq!(
+            toml_arg(Some("flag"), None)?.as_deref(),
+            Some("args = [{ type = \"flag\" }]")
+        );
+        assert_eq!(
+            toml_arg(Some("enum"), Some(&values))?.as_deref(),
+            Some("args = [{ type = \"enum\", values = [\"a\", \"b\"] }]")
+        );
+        assert_eq!(
+            toml_arg(Some("bitmask"), Some(&values))?.as_deref(),
+            Some("rest = { type = \"enum\", values = [\"a\", \"b\"] }")
+        );
+        assert_eq!(toml_arg(Some("string"), None)?, None);
+        assert_eq!(toml_arg(None, None)?, None);
+        Ok(())
     }
 }

@@ -1,0 +1,21 @@
+# The argument kinds of a directive whose C handler is one of nginx's slot functions, keyed by the
+# `arg` that `cargo xtask gen-db` records for the handler in `nginx.json`. An `enum` with no
+# `values` gets the handler's own values.
+#
+# The loader reads this table for `nginx.json`, and `cargo xtask draft-module` for a module draft,
+# so both derive the same kinds. Handlers not listed fit no kind and stay unknown: `string` takes
+# no variables, `access` is `user:rw`, `mime-types` a list of types.
+
+flag = { args = [{ type = "flag" }] }
+enum = { args = [{ type = "enum", values = [] }] }
+# `_bitmask_slot` ORs every argument into one value.
+bitmask = { rest = { type = "enum", values = [] } }
+size = { args = [{ type = "size" }] }
+complex-size = { args = [{ type = "size" }] }
+time = { args = [{ type = "time" }] }
+number = { args = [{ type = "number" }] }
+path = { args = [{ type = "path" }] }
+complex = { args = [{ type = "complex" }] }
+bufs = { args = [{ type = "number" }, { type = "size" }] }
+keyval = { args = [{ type = "complex" }, { type = "complex" }] }
+predicate = { rest = { type = "complex" } }

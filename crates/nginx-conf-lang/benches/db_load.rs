@@ -10,11 +10,11 @@ use nginx_conf_lang::db::{Database, embedded_sources};
 const RUNS: u32 = 50;
 
 fn main() {
-    let (json, overlays, modules) = embedded_sources();
+    let sources = embedded_sources();
     let mut times: Vec<Duration> = (0..RUNS)
         .map(|_| {
             let start = Instant::now();
-            let db = Database::from_sources(black_box(json), overlays, modules);
+            let db = Database::from_sources(black_box(&sources));
             let elapsed = start.elapsed();
             assert!(black_box(db).is_ok(), "the embedded database loads");
             elapsed
@@ -29,9 +29,9 @@ fn main() {
     };
     println!(
         "db load ({} KiB JSON, {} overlays, {} modules), {RUNS} runs: min {:?}, median {:?}, p90 {:?}",
-        json.len() / 1024,
-        overlays.len(),
-        modules.len(),
+        sources.json.len() / 1024,
+        sources.overlays.len(),
+        sources.modules.len(),
         pick(0),
         pick(50),
         pick(90),

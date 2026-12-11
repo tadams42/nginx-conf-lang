@@ -57,7 +57,16 @@ pub struct History {
 
 /// Whether two context sets can describe the same directive.
 pub fn contexts_overlap(a: &BTreeSet<&'static str>, b: &BTreeSet<&'static str>) -> bool {
-    a.contains("any") || b.contains("any") || !a.is_disjoint(b)
+    context_overlap(a, b) > 0
+}
+
+/// How many contexts `a` and `b` share. `any` (a directive the docs list in every context)
+/// shares one with everything.
+pub fn context_overlap(a: &BTreeSet<&'static str>, b: &BTreeSet<&'static str>) -> usize {
+    if a.contains("any") || b.contains("any") {
+        return 1;
+    }
+    a.intersection(b).count()
 }
 
 /// Release versions (`release-X.Y.Z` tags), oldest first.

@@ -11,7 +11,7 @@ mod version;
 
 use std::sync::LazyLock;
 
-pub use load::{DataFile, LoadError};
+pub use load::{DataFile, LoadError, Sources};
 pub use model::{
     ArgKind, Arity, Body, Context, ContextSet, Deprecation, Directive, Inherit, Module, OptionSpec,
     RefKind, Source, TableKind, Variable,
@@ -63,22 +63,22 @@ const MODULES: &[DataFile<'static>] = &[
 
 static DATABASE: LazyLock<Database> = LazyLock::new(|| {
     #[expect(clippy::expect_used, reason = "embedded data, loaded by the tests")]
-    Database::from_sources(JSON, OVERLAYS, MODULES).expect("the embedded database loads")
+    Database::from_sources(&embedded_sources()).expect("the embedded database loads")
 });
 
 /// The embedded database, loaded on first use.
 #[must_use]
 pub fn database() -> &'static Database { &DATABASE }
 
-/// The inputs of [`database`], for benchmarks and tests: `nginx.json`, the overlays and the
-/// module files.
+/// The inputs of [`database`]. Public for the load benchmark and the tests only.
+#[doc(hidden)]
 #[must_use]
-pub fn embedded_sources() -> (
-    &'static str,
-    &'static [DataFile<'static>],
-    &'static [DataFile<'static>],
-) {
-    (JSON, OVERLAYS, MODULES)
+pub const fn embedded_sources() -> Sources<'static> {
+    Sources {
+        json:     JSON,
+        overlays: OVERLAYS,
+        modules:  MODULES,
+    }
 }
 
 impl Database {

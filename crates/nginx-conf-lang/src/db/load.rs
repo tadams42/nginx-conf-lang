@@ -7,6 +7,7 @@
 //! - a **module file** adds the directives of one module that `nginx.json` doesn't have (a
 //!   third-party module, later the user's `extraDirectives`). Redefining an entry is an error.
 
+use std::collections::BTreeMap;
 use std::fmt;
 
 use serde::Deserialize;
@@ -22,17 +23,65 @@ use super::{Database, Version};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LoadError {
     /// The file, as given to the loader.
-    pub file:    String,
-    pub message: String,
+    pub file:      String,
+    /// The entry the problem is in, as `<module> <name>`, if it is in one.
+    pub directive: Option<String>,
+    pub message:   String,
+}
+
+impl LoadError {
+    fn new(file: &str, message: impl Into<String>) -> Self {
+        Self {
+            file:      file.to_owned(),
+            directive: None,
+            message:   message.into(),
+        }
+    }
+
+    fn in_entry(file: &str, entry: EntryError) -> Self {
+        Self {
+            file:      file.to_owned(),
+            directive: Some(entry.directive),
+            message:   entry.message,
+        }
+    }
 }
 
 impl fmt::Display for LoadError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}: {}", self.file, self.message)
+        match &self.directive {
+            Some(directive) => write!(f, "{}: {directive}: {}", self.file, self.message),
+            None => write!(f, "{}: {}", self.file, self.message),
+        }
     }
 }
 
 impl std::error::Error for LoadError {}
+
+/// A problem with one directive entry, before the file it is in is known.
+struct EntryError {
+    /// `<module> <name>`.
+    directive: String,
+    message:   String,
+}
+
+impl EntryError {
+    fn new(directive: &str, message: impl Into<String>) -> Self {
+        Self {
+            directive: directive.to_owned(),
+            message:   message.into(),
+        }
+    }
+}
+
+/// The inputs a [`Database`] is built from: `nginx.json`, then the overlays applied in order,
+/// then the module files added in order.
+#[derive(Debug, Clone, Copy)]
+pub struct Sources<'a> {
+    pub json:     &'a str,
+    pub overlays: &'a [DataFile<'a>],
+    pub modules:  &'a [DataFile<'a>],
+}
 
 /// A TOML file and the name it is reported under.
 #[derive(Debug, Clone, Copy)]
@@ -170,13 +219,11 @@ impl From<DeprecationData> for Deprecation {
     }
 }
 
-fn contexts(names: &[String]) -> Result<ContextSet, String> { ContextSet::from_names(names) }
-
 fn body(data: Option<BodyData>, block: bool) -> Result<Body, String> {
     Ok(match data {
         None if block => Body::Unknown,
         Some(BodyData::None) | None => Body::None,
-        Some(BodyData::Directives { contexts: c }) => Body::Directives(contexts(&c)?),
+        Some(BodyData::Directives { contexts: c }) => Body::Directives(ContextSet::from_names(&c)?),
         Some(BodyData::Table { table }) => Body::Table(table),
         Some(BodyData::Raw) => Body::Raw,
     })
@@ -287,51 +334,63 @@ impl From<ArgData> for ArgKind {
 
 // ---------------------------------------------------------------------------------------------
 
-/// The argument kinds `gen-db` read from a directive's C handler (`arg` and `values`).
+/// The argument kinds of nginx's slot handlers, by the `arg` that `gen-db` records for a
+/// directive's C handler. `cargo xtask draft-module` reads the same table.
+const HANDLER_ARGS: &str = include_str!("../../data/handler-args.toml");
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HandlerArgs {
+    #[serde(default)]
+    args: Vec<ArgData>,
+    rest: Option<ArgData>,
+}
+
+/// `(args, rest)` by handler `arg`. An empty [`ArgKind::Enum`] takes the handler's values.
+type HandlerKinds = BTreeMap<String, (Vec<ArgKind>, Option<ArgKind>)>;
+
+fn handler_kinds() -> Result<HandlerKinds, String> {
+    let table: BTreeMap<String, HandlerArgs> =
+        toml::from_str(HANDLER_ARGS).map_err(|e| e.to_string())?;
+    Ok(table
+        .into_iter()
+        .map(|(arg, h)| {
+            let args = h.args.into_iter().map(ArgKind::from).collect();
+            (arg, (args, h.rest.map(ArgKind::from)))
+        })
+        .collect())
+}
+
+/// The argument kinds of a directive whose C handler `gen-db` recorded as `arg`.
 fn args_of_handler(
-    arg: Option<&str>, values: Option<Vec<String>>,
+    kinds: &HandlerKinds, arg: Option<&str>, values: Option<Vec<String>>,
 ) -> (Vec<ArgKind>, Option<ArgKind>) {
+    let Some((args, rest)) = arg.and_then(|arg| kinds.get(arg)) else {
+        return (Vec::new(), None);
+    };
     let values = values.unwrap_or_default();
-    match arg {
-        Some("flag") => (vec![ArgKind::Flag], None),
-        Some("enum") => (vec![ArgKind::Enum(values)], None),
-        // `_bitmask_slot` ORs every argument into one value.
-        Some("bitmask") => (Vec::new(), Some(ArgKind::Enum(values))),
-        Some("size" | "complex-size") => (vec![ArgKind::Size], None),
-        Some("time") => (vec![ArgKind::Time], None),
-        Some("number") => (vec![ArgKind::Number], None),
-        Some("path") => (vec![ArgKind::Path], None),
-        Some("complex") => (vec![ArgKind::Complex], None),
-        Some("bufs") => (vec![ArgKind::Number, ArgKind::Size], None),
-        Some("keyval") => (vec![ArgKind::Complex, ArgKind::Complex], None),
-        Some("predicate") => (Vec::new(), Some(ArgKind::Complex)),
-        // `string` takes no variables, `access` is `user:rw`, `mime-types` a list of types: none
-        // of the kinds fits, so they stay unknown.
-        _ => (Vec::new(), None),
-    }
+    let fill = |kind: &ArgKind| {
+        match kind {
+            ArgKind::Enum(v) if v.is_empty() => ArgKind::Enum(values.clone()),
+            kind => kind.clone(),
+        }
+    };
+    (args.iter().map(fill).collect(), rest.as_ref().map(fill))
 }
 
 impl Database {
-    /// Builds the database from `nginx.json`, then applies `overlays` and adds `modules`, in
-    /// order.
+    /// Builds the database from `sources`.
     ///
     /// # Errors
     ///
     /// The first problem found, in `nginx.json` or a TOML file.
-    pub fn from_sources(
-        json: &str, overlays: &[DataFile<'_>], modules: &[DataFile<'_>],
-    ) -> Result<Self, LoadError> {
-        let mut db = Self::from_json(json).map_err(|message| {
-            LoadError {
-                file: "nginx.json".to_owned(),
-                message,
-            }
-        })?;
-        for file in overlays {
-            db.apply(file, Kind::Overlay)?;
+    pub fn from_sources(sources: &Sources<'_>) -> Result<Self, LoadError> {
+        let mut db = Self::from_json(sources.json)?;
+        for file in sources.overlays {
+            db.apply(file, FileKind::Overlay)?;
         }
-        for file in modules {
-            db.apply(file, Kind::Module)?;
+        for file in sources.modules {
+            db.apply(file, FileKind::Module)?;
         }
         Ok(db)
     }
@@ -342,11 +401,14 @@ impl Database {
     ///
     /// The file is not valid, or redefines a directive or module that exists.
     pub fn add_module_file(&mut self, file: &DataFile<'_>) -> Result<(), LoadError> {
-        self.apply(file, Kind::Module)
+        self.apply(file, FileKind::Module)
     }
 
-    fn from_json(json: &str) -> Result<Self, String> {
-        let raw: JsonDb = serde_json::from_str(json).map_err(|e| e.to_string())?;
+    fn from_json(json: &str) -> Result<Self, LoadError> {
+        const FILE: &str = "nginx.json";
+        let kinds = handler_kinds().map_err(|e| LoadError::new("handler-args.toml", e))?;
+        let raw: JsonDb =
+            serde_json::from_str(json).map_err(|e| LoadError::new(FILE, e.to_string()))?;
         let modules = raw
             .modules
             .into_iter()
@@ -364,10 +426,11 @@ impl Database {
             .into_iter()
             .map(|d| {
                 let id = format!("{} {}", d.module, d.name);
-                let (args, rest) = args_of_handler(d.arg.as_deref(), d.values);
+                let at = |message| LoadError::in_entry(FILE, EntryError::new(&id, message));
+                let (args, rest) = args_of_handler(&kinds, d.arg.as_deref(), d.values);
                 Ok(Directive {
-                    contexts: contexts(&d.contexts).map_err(|e| format!("{id}: {e}"))?,
-                    body: body(d.body, d.block).map_err(|e| format!("{id}: {e}"))?,
+                    contexts: ContextSet::from_names(&d.contexts).map_err(at)?,
+                    body: body(d.body, d.block).map_err(at)?,
                     name: d.name,
                     module: d.module,
                     c_module: d.c_module,
@@ -390,7 +453,7 @@ impl Database {
                     doc_url: d.doc_url,
                 })
             })
-            .collect::<Result<Vec<_>, String>>()?;
+            .collect::<Result<Vec<_>, LoadError>>()?;
         let variables = raw
             .variables
             .into_iter()
@@ -421,24 +484,20 @@ impl Database {
             .sort_by(|a, b| (&a.name, &a.module).cmp(&(&b.name, &b.module)));
     }
 
-    fn apply(&mut self, file: &DataFile<'_>, kind: Kind) -> Result<(), LoadError> {
-        let error = |message: String| {
-            LoadError {
-                file: file.path.to_owned(),
-                message,
-            }
-        };
+    fn apply(&mut self, file: &DataFile<'_>, kind: FileKind) -> Result<(), LoadError> {
+        let error = |message: String| LoadError::new(file.path, message);
+        let in_entry = |entry| LoadError::in_entry(file.path, entry);
         let toml: TomlFile = toml::from_str(file.text).map_err(|e| error(e.to_string()))?;
         match kind {
-            Kind::Overlay => {
+            FileKind::Overlay => {
                 if toml.module.is_some() {
                     return Err(error("an overlay has no [module] table".to_owned()));
                 }
                 for entry in toml.directive {
-                    self.patch(entry).map_err(error)?;
+                    self.patch(entry).map_err(in_entry)?;
                 }
             }
-            Kind::Module => {
+            FileKind::Module => {
                 let module = toml
                     .module
                     .ok_or_else(|| error("a module file needs a [module] table".to_owned()))?;
@@ -451,7 +510,7 @@ impl Database {
                 for entry in toml.directive {
                     let directive = self
                         .new_directive(entry, &module.name, &source, &added)
-                        .map_err(error)?;
+                        .map_err(in_entry)?;
                     added.push(directive);
                 }
                 self.directives.append(&mut added);
@@ -467,30 +526,31 @@ impl Database {
         Ok(())
     }
 
-    fn patch(&mut self, entry: TomlDirective) -> Result<(), String> {
+    fn patch(&mut self, entry: TomlDirective) -> Result<(), EntryError> {
         let module = entry
             .module
             .as_deref()
-            .ok_or_else(|| format!("{}: an overlay entry needs `module`", entry.name))?;
+            .ok_or_else(|| EntryError::new(&entry.name, "an overlay entry needs `module`"))?;
         let id = format!("{module} {}", entry.name);
         let target = self
             .directives
             .iter_mut()
             .find(|d| d.module == module && d.name == entry.name)
-            .ok_or_else(|| format!("{id}: no such directive to patch"))?;
-        update(target, entry).map_err(|e| format!("{id}: {e}"))
+            .ok_or_else(|| EntryError::new(&id, "no such directive to patch"))?;
+        update(target, entry).map_err(|message| EntryError::new(&id, message))
     }
 
     /// The directive a module file's `entry` defines. `added` holds the file's earlier entries.
     fn new_directive(
         &self, entry: TomlDirective, module: &str, source: &Source, added: &[Directive],
-    ) -> Result<Directive, String> {
+    ) -> Result<Directive, EntryError> {
         let id = format!("{module} {}", entry.name);
+        let error = |message: &str| EntryError::new(&id, message);
         if entry.module.as_deref().is_some_and(|m| m != module) {
-            return Err(format!("{id}: `module` differs from the file's [module]"));
+            return Err(error("`module` differs from the file's [module]"));
         }
         if entry.contexts.as_ref().is_none_or(Vec::is_empty) {
-            return Err(format!("{id}: a new directive needs `contexts`"));
+            return Err(error("a new directive needs `contexts`"));
         }
         if self
             .directives
@@ -498,7 +558,7 @@ impl Database {
             .chain(added)
             .any(|d| d.module == module && d.name == entry.name)
         {
-            return Err(format!("{id}: exists already"));
+            return Err(error("exists already"));
         }
         let mut directive = Directive {
             name:            entry.name.clone(),
@@ -524,7 +584,7 @@ impl Database {
             doc:             None,
             doc_url:         None,
         };
-        update(&mut directive, entry).map_err(|e| format!("{id}: {e}"))?;
+        update(&mut directive, entry).map_err(|message| EntryError::new(&id, message))?;
         let nginx_deprecation = directive
             .deprecated
             .as_ref()
@@ -533,14 +593,14 @@ impl Database {
             && (directive.since.is_some() || directive.removed.is_some() || nginx_deprecation)
         {
             // Third-party modules don't follow nginx versions (directive-db.md, "Versions").
-            return Err(format!("{id}: a third-party directive has no nginx versions"));
+            return Err(error("a third-party directive has no nginx versions"));
         }
         Ok(directive)
     }
 }
 
 #[derive(Clone, Copy)]
-enum Kind {
+enum FileKind {
     Overlay,
     Module,
 }
@@ -548,7 +608,7 @@ enum Kind {
 /// Sets every field `entry` has on `d`.
 fn update(d: &mut Directive, entry: TomlDirective) -> Result<(), String> {
     if let Some(c) = entry.contexts {
-        d.contexts = contexts(&c)?;
+        d.contexts = ContextSet::from_names(&c)?;
     }
     if let Some(b) = entry.body {
         d.body = body(Some(b), true)?;

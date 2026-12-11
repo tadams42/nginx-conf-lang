@@ -111,7 +111,9 @@ the like is recognised by the analysis layer.
 The loader derives kinds from the handler kind `gen-db` reads (`arg` in `nginx.json`): `flag`,
 `enum`, `size`, `time`, `number`, `path` and `complex` give one argument of that kind, `bitmask`
 and `predicate` a `rest`, `bufs` `[Number, Size]`, `keyval` two `Complex`. `string`, `access` and
-`mime-types` stay unknown. Overlays replace `args` and `rest` where that is wrong or missing.
+`mime-types` stay unknown. Overlays replace `args` and `rest` where that is wrong or missing. The
+table is `data/handler-args.toml` (hand-written), which `cargo xtask draft-module` reads as well,
+so a module draft gets the kinds the loader would derive.
 
 ## Where the data comes from (A14)
 

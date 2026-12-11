@@ -153,7 +153,7 @@ impl Drop for BlobReader {
 }
 
 /// Runs `git` in `dir` (a git directory or any directory) and returns its stdout.
-fn git(dir: &Path, args: &[&str]) -> Result<String> {
+pub fn git(dir: &Path, args: &[&str]) -> Result<String> {
     let out = Command::new("git")
         .arg("-C")
         .arg(dir)

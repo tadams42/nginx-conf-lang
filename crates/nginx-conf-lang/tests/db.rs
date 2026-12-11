@@ -8,8 +8,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use nginx_conf_lang::db::{
-    ArgKind, Body, Context, DataFile, Database, Inherit, RefKind, Source, TableKind, Version,
-    database, embedded_sources,
+    ArgKind, Body, Context, DataFile, Database, Inherit, RefKind, Source, Sources, TableKind,
+    Version, database, embedded_sources,
 };
 
 fn data_dir() -> PathBuf { Path::new(env!("CARGO_MANIFEST_DIR")).join("data") }
@@ -35,7 +35,9 @@ fn toml_files(dir: &str) -> BTreeSet<String> {
 
 #[test]
 fn embeds_every_data_file() {
-    let (_, overlays, modules) = embedded_sources();
+    let Sources {
+        overlays, modules, ..
+    } = embedded_sources();
     let paths = |files: &[DataFile<'_>]| {
         files
             .iter()
@@ -417,7 +419,12 @@ fn load(overlay: &str, module: &str) -> Result<Database, String> {
     let file = |path, text| DataFile { path, text };
     let overlays = [file("o.toml", overlay)];
     let modules = [file("m.toml", module)];
-    Database::from_sources(MINI_JSON, &overlays, &modules).map_err(|e| e.to_string())
+    Database::from_sources(&Sources {
+        json:     MINI_JSON,
+        overlays: &overlays,
+        modules:  &modules,
+    })
+    .map_err(|e| e.to_string())
 }
 
 const MODULE: &str = "[module]\nname = \"x\"\nproject = \"p\"\nurl = \"u\"\n";
