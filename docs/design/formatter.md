@@ -103,7 +103,9 @@ http {
 17. A single token longer than the remaining width is never split. The line is allowed to exceed
     100 columns. Long URLs and long quoted `log_format` pieces are the usual cases.
 18. A quoted string containing a literal newline is kept as is. Its lines are not re-indented,
-    because the newlines are part of the value.
+    because the newlines are part of the value. The same goes for a word with an escaped newline
+    (`a\` at the end of a line): nginx has no line continuation, so the newline is part of the
+    word ([syntax.md](syntax.md), rule 6).
 
 `log_format` and similar directives that are made of many quoted pieces come out as:
 

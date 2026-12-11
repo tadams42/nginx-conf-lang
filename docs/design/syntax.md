@@ -116,7 +116,8 @@ The end of the file inside the body is the error
 Not emulated: lua-nginx-module scans with less lookahead than a whole line in some buffer
 positions, so a string or comment longer than about 2 KiB can be cut at a buffer boundary and its
 rest scanned as code. That depends on the byte offset in the file, and only affects Lua lines over
-2 KiB long. A quoted directive name (`"content_by_lua_block" {`) also switches nginx to Lua mode,
+2 KiB long. For the same reason lua-nginx-module's `too long lua code block` error, after about
+4 KiB of Lua without a brace, string, comment or long bracket, is not reported. A quoted directive name (`"content_by_lua_block" {`) also switches nginx to Lua mode,
 since nginx doesn't record quoting, but the lexer only looks at unquoted names.
 
 If another module with raw blocks needs support later, it gets an entry in a small, hardcoded list
