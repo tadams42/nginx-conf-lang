@@ -111,7 +111,12 @@ earlier one in this list wins at the same position:
 - `{` and `}` change the nesting level. The block ends when it reaches zero.
 - `[[`, `[=[`, `[==[` ... open a long string, and `--[[` (with any level) a long comment. Each
   closes at the first `]]` with the same number of `=`. Nothing inside is scanned. A missing close
-  is the error `Lua code block missing the closing long bracket "]]"`.
+  is the error
+  `Lua code block missing the closing long bracket "]]", the inlined Lua code may be too long`,
+  with the close of the right level in the quotes. lua-nginx-module only looks for the close in its
+  4096-byte buffer, which starts at or before the long string's `[` or the long comment's first
+  `-`. So a close that ends more than 4096 bytes after that start gives the same error wherever
+  the bracket sits in the file. The lexer reports it there and goes on scanning after the close.
 - `--` otherwise starts a line comment, up to the LF. `---[[` and `--x[[` are line comments.
 - `"..."` and `'...'` are strings on one line, where `\` escapes any byte except LF. A quote
   without a match on its line is plain text, and scanning goes on after it. One consequence differs
@@ -126,8 +131,13 @@ Not emulated: lua-nginx-module scans with less lookahead than a whole line in so
 positions, so a string or comment longer than about 2 KiB can be cut at a buffer boundary and its
 rest scanned as code. That depends on the byte offset in the file, and only affects Lua lines over
 2 KiB long. For the same reason lua-nginx-module's `too long lua code block` error, after about
-4 KiB of Lua without a brace, string, comment or long bracket, is not reported. A quoted directive name (`"content_by_lua_block" {`) also switches nginx to Lua mode,
-since nginx doesn't record quoting, but the lexer only looks at unquoted names.
+4 KiB of Lua without a brace, string, comment or long bracket, is not reported. Neither is the
+missing-long-bracket error for a long string or comment of 4096 bytes or less that doesn't fit in
+the rest of the buffer: an oracle case has a 4096-byte one fail at the start of a file and pass
+2 KiB further in.
+
+A quoted directive name (`"content_by_lua_block" {`) also switches nginx to Lua mode, since nginx
+doesn't record quoting, but the lexer only looks at unquoted names.
 
 If another module with raw blocks needs support later, it gets an entry in a small, hardcoded list
 in the lexer next to the suffix rule.

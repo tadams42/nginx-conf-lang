@@ -292,7 +292,7 @@ impl Lexer<'_> {
                     }
                 }
                 b'-' if self.bytes.get(at + 1) == Some(&b'-') => {
-                    match self.lua_long_bracket(at + 2) {
+                    match self.lua_long_bracket(at, at + 2) {
                         Some(Ok(end)) => at = end,
                         Some(Err(())) => return,
                         // A line comment: up to, not including, the LF.
@@ -301,7 +301,7 @@ impl Lexer<'_> {
                     continue;
                 }
                 b'[' => {
-                    match self.lua_long_bracket(at) {
+                    match self.lua_long_bracket(at, at) {
                         Some(Ok(end)) => at = end,
                         Some(Err(())) => return,
                         None => at += 1,
@@ -325,10 +325,16 @@ impl Lexer<'_> {
         self.push_raw_body(self.bytes.len());
     }
 
-    /// A Lua long bracket (`[[`, `[==[`, ...) opening at `at`: `None` if there is none,
+    /// A Lua long bracket (`[[`, `[==[`, ...) opening at `at`, in a long comment that starts at
+    /// `token` (`--[[`) or a long string (`token == at`): `None` if there is none,
     /// `Some(Ok(end))` with the position after its matching close, or `Some(Err(()))` after
     /// reporting a missing close and ending the body at the end of the input.
-    fn lua_long_bracket(&mut self, at: usize) -> Option<Result<usize, ()>> {
+    ///
+    /// lua-nginx-module looks for the close only in its [`BUFFER`]-byte buffer, which starts at
+    /// or before `token`. A close that ends further away is an error wherever the bracket sits
+    /// in the file. Closer ones can still fail, depending on the buffer's position, which is not
+    /// emulated. The scan then goes on after the close.
+    fn lua_long_bracket(&mut self, token: usize, at: usize) -> Option<Result<usize, ()>> {
         if self.bytes.get(at) != Some(&b'[') {
             return None;
         }
@@ -341,13 +347,18 @@ impl Lexer<'_> {
             return None;
         }
         let close = format!("]{}]", "=".repeat(level));
-        if let Some(offset) = self.input[content..].find(&close) {
-            return Some(Ok(content + offset + close.len()));
-        }
-        self.error(
-            at..content,
-            format!("Lua code block missing the closing long bracket \"{close}\""),
+        let message = format!(
+            "Lua code block missing the closing long bracket \"{close}\", the inlined Lua code \
+             may be too long"
         );
+        if let Some(offset) = self.input[content..].find(&close) {
+            let end = content + offset + close.len();
+            if end > token + BUFFER {
+                self.error(at..content, message);
+            }
+            return Some(Ok(end));
+        }
+        self.error(at..content, message);
         self.push_raw_body(self.bytes.len());
         Some(Err(()))
     }
@@ -601,6 +612,33 @@ mod tests {
             };
             assert!(!too_long(&input), "{next:?}");
             assert!(too_long(&format!("{input}{next}")), "{next:?}");
+        }
+    }
+
+    /// The bracket's close must end within 4096 bytes of where the Lua token starts: the `[` of a
+    /// long string, the first `-` of a long comment. Past that, the scan goes on after the close.
+    #[test]
+    fn long_brackets_longer_than_the_buffer() {
+        use SyntaxKind::{LBrace, RBrace, RawBody, Semicolon, Whitespace, Word};
+        for (open, close) in [("[[", "]]"), ("--[==[", "]==]")] {
+            let fits = format!("{open}{}{close}", "a".repeat(4096 - open.len() - close.len()));
+            let input = format!("content_by_lua_block {{{fits}}} x;");
+            assert!(lex(&input).errors.is_empty(), "{open}");
+            let input = format!("content_by_lua_block {{{fits}a}} x;");
+            assert!(lex(&input).errors.is_empty(), "{open}: the `a` is after the close");
+            let over = format!("{open}a{}", &fits[open.len()..]);
+            let input = format!("content_by_lua_block {{{over}}} x;");
+            let lexed = lex(&input);
+            assert_eq!(lexed.errors.len(), 1, "{open}");
+            assert_eq!(
+                kinds(&input)
+                    .iter()
+                    .map(|(kind, _)| *kind)
+                    .collect::<Vec<_>>(),
+                [
+                    Word, Whitespace, LBrace, RawBody, RBrace, Whitespace, Word, Semicolon
+                ]
+            );
         }
     }
 
