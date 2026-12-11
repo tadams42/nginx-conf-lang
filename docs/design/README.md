@@ -24,8 +24,8 @@ that later changes can be argued against the original reasoning instead of guess
 ## Decision log
 
 "Asked" rows were settled in the design interview on 2026-12-10 (A21 to A30 in a second round on
-formatter details, A31 to A38 in a third round on the language server and the project, A39 and
-A40 later as noted in the rows). "Default" rows were picked by the author of these docs because
+formatter details, A31 to A38 in a third round on the language server and the project, A39 to
+A42 later as noted in the rows). "Default" rows were picked by the author of these docs because
 they have a conventional answer. They are listed so they can be overruled; the reasoning is in
 the linked document, and the ones most worth a second look are repeated in
 [open-questions.md](open-questions.md).
@@ -74,6 +74,8 @@ the linked document, and the ones most worth a second look are repeated in
 | A38 | project settings file            | Server and CLI read `nginx-conf.json` (JSONC) from the workspace folder top. Editor settings override it where set (L6)                       |
 | A39 | byte order mark                  | The `bom` diagnostic is an error, as nginx rejects the file. The formatter still keeps the BOM (rule 25) (L8, 2026-12-11)                     |
 | A40 | byte order mark lexing           | A `BOM` token, then normal lexing even where nginx reads a word (`\uFEFF# x`). Documented, as the `bom` error covers it (2026-12-11)          |
+| A41 | `since` with backports           | First release of the newest unbroken run of releases that had it. Older sightings are reported (directive-db.md, 2026-12-11)                  |
+| A42 | njs, nginx-acme, nginx-otel      | Their `<appeared-in>` is `package_since`, never `since`: no nginx version warnings for them (directive-db.md, 2026-12-11)                     |
 
 ### Default (overrule freely)
 
@@ -98,5 +100,3 @@ the linked document, and the ones most worth a second look are repeated in
 | D17 | quoted raw-block name        | `"content_by_lua_block" {` is lexed with nginx rules, though nginx would switch to Lua mode                | [syntax.md](syntax.md)                           |
 | D18 | byte order mark              | a `BOM` token, not a lexer error, then normal lexing (A40). The server reports it, the formatter keeps it  | [syntax.md](syntax.md)                           |
 | D19 | docs/C disagreements         | listed in a committed report next to `nginx.json`, settled by overlays; `gen-db` itself doesn't fail       | [directive-db.md](directive-db.md)               |
-| D20 | `since` with backports       | first release of the newest unbroken run of releases that had the directive; older sightings reported      | [directive-db.md](directive-db.md)               |
-| D21 | njs, nginx-acme, nginx-otel  | their `<appeared-in>` is kept as `package_since`, never as `since` (it isn't an nginx version)             | [directive-db.md](directive-db.md)               |
