@@ -86,3 +86,9 @@ The tests and CI only read the recordings. Two things give no signal:
   `cargo xtask oracle` and review the diff.
 - Recorded results are written by the oracle only. Never edit them by hand to make a test pass. A
   disagreement with `expect` means the case, or the design doc it came from, is wrong.
+
+## GitHub Actions
+
+The repository uses **SHA-256 object IDs**. `actions/checkout` (through v7) can't fetch from it and
+fails with "couldn't find remote ref <64-hex id>". Every workflow checks out by hand: copy the
+"Check out" step of `.github/workflows/ci.yml`. Lint workflows with `actionlint` before pushing.
