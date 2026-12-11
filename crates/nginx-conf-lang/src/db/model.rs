@@ -396,3 +396,19 @@ pub struct Variable {
     pub doc:     Option<String>,
     pub doc_url: Option<String>,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[expect(clippy::as_conversions, reason = "the discriminant is what `bit` uses")]
+    fn all_lists_every_context_at_its_index() {
+        for (index, context) in Context::ALL.into_iter().enumerate() {
+            assert_eq!(context as usize, index, "{context}");
+            assert_eq!(context.name().parse(), Ok(context));
+        }
+        assert_eq!(ContextSet::ANY.iter().count(), Context::ALL.len());
+        assert_eq!(ContextSet::from_names(&["any"]), Ok(ContextSet::ANY));
+    }
+}

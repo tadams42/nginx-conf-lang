@@ -104,6 +104,14 @@ The tests and CI only read the recordings. Two things give no signal:
 the scrapers get wrong go into overlays (`data/overlays/`), or into a scraper fix. The JSON is over
 a megabyte, so query it with `jq` instead of reading it.
 
+Two kinds of data next to it are hand-maintained and have no regeneration check:
+
+- `data/overlays/inherit.toml` was read from the merge functions of nginx 1.31.11. A `gen-db` run
+  for a newer nginx doesn't re-check it; look at the merge functions of the directives it lists
+  when nginx changes inheritance (as 1.29.3 did with `add_header_inherit`).
+- `data/modules/*.toml` started as `cargo xtask draft-module` output and carries hand corrections
+  (marked "hand"). Never overwrite a module file with a new draft: merge the draft in by hand.
+
 ## GitHub Actions
 
 The repository uses **SHA-256 object IDs**. `actions/checkout` (through v7) can't fetch from it and
