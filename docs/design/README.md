@@ -86,6 +86,10 @@ the linked document, and the ones most worth a second look are repeated in
 | A50 | settling overlays checked        | each `[settle]` overlay value is confirmed by an oracle case, except NGINX Plus, nginx-otel and deprecations (directive-db.md, 2026-12-11)                            |
 | A51 | args without space between       | stay without space (`if ($a = "0") {`), and wrap as one unit (formatter.md rule 6, 2026-12-11)                                                                        |
 | A52 | multi-line token in a directive  | the directive is never wrapped: one-line layout whatever its width (formatter.md rule 18, 2026-12-11)                                                                 |
+| A53 | comment inside a directive       | after the name: arguments on the next line; before `;` or `{`: that alone on a line (formatter.md rule 29, 2026-12-11)                                                |
+| A54 | whitespace after a Lua `{`       | dropped when nothing follows on that line; the safety net compares raw bodies without it (formatter.md rule 38, 2026-12-11)                                           |
+| A55 | empty file                       | formats to nothing, or the BOM alone if it has one (formatter.md rule 21, 2026-12-11)                                                                                 |
+| A56 | `fmt` reporting                  | output on stdout, messages on stderr; `-q` drops the `formatted` lines and the `--check` list, not the diff or stdin's output (formatter.md, 2026-12-11)              |
 
 ### Default (overrule freely)
 
@@ -119,8 +123,5 @@ the linked document, and the ones most worth a second look are repeated in
 | D27 | njs directives               | scraped from the njs repository's `ngx_command_t` arrays as a third source, next to nginx and nginx.org    | [directive-db.md](directive-db.md)               |
 | D28 | `listen` options             | `Options` specs for `listen` and `upstream`'s `server` deferred; their arguments stay unchecked            | [directive-db.md](directive-db.md)               |
 | D29 | adding module files          | `Database::add_module_file` exists ahead of S17, so `extraDirectives` reuses the loader                    | [directive-db.md](directive-db.md)               |
-| D30 | comment inside a directive   | after the name: arguments on the next line; before `;` or `{`: that on a line of its own                   | [formatter.md](formatter.md)                     |
-| D31 | whitespace after a Lua `{`   | dropped when nothing follows on that line; the safety net compares raw bodies without it                   | [formatter.md](formatter.md)                     |
-| D32 | empty file                   | formats to nothing (or the BOM); a U+FEFF word that would come first keeps a line break before it          | [formatter.md](formatter.md)                     |
-| D33 | `fmt` reporting              | output on stdout, `formatted PATH` and errors on stderr; `-q` drops the `formatted` and `--check` lines    | [formatter.md](formatter.md)                     |
+| D32 | U+FEFF word first in a file  | keeps a line break before it, since at the very start of the output it would read as a BOM                 | [formatter.md](formatter.md)                     |
 | D34 | `fmt` directory search       | `ignore` crate defaults (hidden skipped, `.gitignore` in git repos); links followed, each file once        | [formatter.md](formatter.md)                     |

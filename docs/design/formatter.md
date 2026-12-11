@@ -127,7 +127,7 @@ log_format main
 19. Runs of blank lines collapse to one.
 20. No blank lines directly after `{` or directly before `}`.
 21. No blank lines at the start of the file. Exactly one newline at the end. A file with no
-    statements and no comments formats to nothing (just the BOM, if it has one).
+    statements and no comments formats to nothing (just the BOM, if it has one) (A55).
 22. Otherwise the author's blank lines (zero or one) are kept. They are how authors group
     directives, and with rule 8 they also control alignment.
 
@@ -142,7 +142,7 @@ log_format main
     inside a token (rule 18) or a Lua body (rule 38) are part of it and kept.
 25. A UTF-8 BOM is left in place (the language server reports it). Non-UTF-8 input is refused.
     U+FEFF anywhere else is part of a word. When such a word would come first in the output, one
-    line break stays before it, since at the very start it would read as a BOM.
+    line break stays before it, since at the very start it would read as a BOM (D32).
 
 ### Comments (A3)
 
@@ -162,7 +162,7 @@ reflowed.
 29. A comment between the arguments of a multi-line directive forces the wrapped layout (rule 16),
     and the comment stays after the argument it followed. A comment that was on a line of its own
     stays on a line of its own, one level deeper than the directive. Where the comment ends a line
-    that something must follow (D30):
+    that something must follow (A53):
     - after the name: the arguments start on the next line, one level deeper
     - after the last argument of a `;` directive: the `;` goes on a line of its own, one level
       deeper
@@ -225,7 +225,7 @@ database knows.
 38. The body is emitted byte for byte. The formatter does not re-indent it, even when the enclosing
     block's indentation changes. Lua long strings (`[[...]]`) make any re-indentation risky. The
     one exception is spaces and tabs after the `{` when nothing else follows on that line: they
-    are trailing whitespace and dropped (D31). No Lua token can be open there.
+    are trailing whitespace and dropped (A54). No Lua token can be open there.
 39. The closing `}` is put at the directive's indentation if it is alone on its line. A one-line
     block (`content_by_lua_block { ngx.say("ok") }`) stays on one line, and rule 4 doesn't apply.
 
@@ -273,7 +273,7 @@ nginx-conf fmt [OPTIONS] [PATH]...
   --stdin-filepath <PATH>
                   name used in messages when reading stdin
   --color <auto|always|never>
-  -q, --quiet     only errors
+  -q, --quiet     only errors (and the output: the diff, stdin mode's text)
   -V, --version
 ```
 
@@ -281,7 +281,7 @@ Exit codes: `0` success (or nothing to change), `1` `--check`/`--diff` found cha
 could not be formatted (syntax error, I/O error, refusal). With several inputs, every input is
 attempted and the highest exit code wins.
 
-What goes where (D33):
+What goes where (A56):
 
 - stdout carries the output: the formatted text in stdin mode (even when unchanged, so an editor
   can always take it), the diff of `--diff`, the file names `--check` lists (`<stdin>`, or the
