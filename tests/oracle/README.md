@@ -10,6 +10,9 @@ against a real `nginx -t` instead of a reading of its C source. The design is in
 - `cargo nextests` (no Docker) reads the recordings in `crates/nginx-conf-lang/tests/oracle.rs`.
   It fails when a case has no recording, when the recording is stale (the case's snippet, context
   or nginx version changed since), or when the recording disagrees with `expect` or `message`.
+  The same test runs every snippet through the lexer. It fails if the lexer's tokens or errors
+  differ from the case's `lex` and `lex_errors`, or if the lexer reports an error for a snippet
+  nginx accepts.
 
 Re-running the oracle is a deliberate act: after adding or changing cases, or bumping the nginx
 version. Review the diff of the recorded results like code.
@@ -28,6 +31,9 @@ snippet = 'add_header X-A foo#bar;'
 expect = "ok"                # "ok" or "error": what nginx -t should say
 # message = 'unexpected "b"' # optional: a substring of one recorded message
 # openresty = "1.31.9.1"     # optional: overrides the file's default, e.g. for Lua cases
+# The lexer's tokens for the snippet. Required in `lexical*.toml`, optional elsewhere.
+lex = ['Word add_header', 'Word X-A', 'Word foo#bar', ';']
+# lex_errors = ['unexpected "b"'] # optional: the lexer's error messages, default none
 
 # Written by `cargo xtask oracle`, don't edit:
 [case.recorded]
@@ -36,6 +42,13 @@ version = "nginx/1.30.9"     # `nginx -v` of the image that produced the result
 status = "ok"
 messages = []                # nginx's messages, paths replaced with snippet line numbers
 ```
+
+`lex` lists the tokens without whitespace and newlines. `{`, `}` and `;` stand for themselves.
+Every other token is its kind and its text, such as `Comment # note`, `QuotedString "a"`,
+`RawBody ...` or `ErrorToken b`, and `Bom` for a byte order mark. A text longer than 60 bytes is
+shortened to its first 20 bytes and its length: `Word aaaaaaaaaaaaaaaaaaaa... (4096 bytes)`. These
+fields are claims about the lexer, not about nginx, so changing them doesn't make a recording
+stale.
 
 `context` puts the snippet where it needs to be. The snippet always sits on lines of its own, after
 a one-line prefix:

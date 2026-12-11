@@ -1,0 +1,271 @@
+# Raw blocks: the bodies of `*_by_lua_block` directives, scanned the way lua-nginx-module scans
+# them (docs/design/syntax.md, "Raw blocks"). Format: tests/oracle/README.md.
+
+openresty = "1.31.9.1"
+
+[[case]]
+name = "a closing brace in a Lua comment does not close the block"
+context = "location"
+snippet = '''
+content_by_lua_block {
+    -- }
+    ngx.say("ok")
+}
+'''
+expect = "ok"
+lex = ['Word content_by_lua_block', '{', "RawBody \n    -- }\n    ngx.say(\"ok\")\n", '}']
+
+[case.recorded]
+input = "03c48200c61236c2"
+version = "openresty/1.31.9.1"
+status = "ok"
+messages = []
+
+[[case]]
+name = "a closing brace in a Lua string does not close the block"
+context = "location"
+snippet = '''content_by_lua_block { ngx.say("}") }'''
+expect = "ok"
+lex = ['Word content_by_lua_block', '{', 'RawBody  ngx.say("}") ', '}']
+
+[case.recorded]
+input = "e4b3fa6651d020ea"
+version = "openresty/1.31.9.1"
+status = "ok"
+messages = []
+
+[[case]]
+name = "a closing brace in a single-quoted Lua string does not close the block"
+context = "location"
+snippet = '''content_by_lua_block { ngx.say('}') }'''
+expect = "ok"
+lex = ['Word content_by_lua_block', '{', "RawBody  ngx.say('}') ", '}']
+
+[case.recorded]
+input = "e7ec3131ad9a4ade"
+version = "openresty/1.31.9.1"
+status = "ok"
+messages = []
+
+[[case]]
+name = "nested Lua braces are counted"
+context = "location"
+snippet = 'content_by_lua_block { local t = {1} ngx.say(t[1]) }'
+expect = "ok"
+lex = ['Word content_by_lua_block', '{', 'RawBody  local t = {1} ngx.say(t[1]) ', '}']
+
+[case.recorded]
+input = "75158fa7c3a698d1"
+version = "openresty/1.31.9.1"
+status = "ok"
+messages = []
+
+[[case]]
+name = "a hash in Lua is not an nginx comment"
+context = "location"
+snippet = 'content_by_lua_block { local t = {} ngx.say(#t) }'
+expect = "ok"
+lex = ['Word content_by_lua_block', '{', 'RawBody  local t = {} ngx.say(#t) ', '}']
+
+[case.recorded]
+input = "5ffbda619565871c"
+version = "openresty/1.31.9.1"
+status = "ok"
+messages = []
+
+[[case]]
+name = "a closing brace in a long bracket string does not close the block"
+context = "location"
+snippet = 'content_by_lua_block { ngx.say([[}]]) }'
+expect = "ok"
+lex = ['Word content_by_lua_block', '{', 'RawBody  ngx.say([[}]]) ', '}']
+
+[case.recorded]
+input = "a8e32bd9ea946410"
+version = "openresty/1.31.9.1"
+status = "ok"
+messages = []
+
+[[case]]
+name = "a long bracket closes only at its own level"
+context = "location"
+snippet = 'content_by_lua_block { ngx.say([==[ ]] } ]=] ]==]) }'
+expect = "ok"
+lex = ['Word content_by_lua_block', '{', 'RawBody  ngx.say([==[ ]] } ]=] ]==]) ', '}']
+
+[case.recorded]
+input = "258d0fa4f4c6717b"
+version = "openresty/1.31.9.1"
+status = "ok"
+messages = []
+
+[[case]]
+name = "a closing brace in a long comment does not close the block"
+context = "location"
+snippet = 'content_by_lua_block { --[[ } ]] ngx.say(1) }'
+expect = "ok"
+lex = ['Word content_by_lua_block', '{', 'RawBody  --[[ } ]] ngx.say(1) ', '}']
+
+[case.recorded]
+input = "bd97535213d74831"
+version = "openresty/1.31.9.1"
+status = "ok"
+messages = []
+
+[[case]]
+name = "three dashes and a bracket start a line comment, not a long one"
+context = "location"
+snippet = '''
+content_by_lua_block {
+    ---[[ }
+    ngx.say(1)
+}
+'''
+expect = "ok"
+lex = ['Word content_by_lua_block', '{', "RawBody \n    ---[[ }\n    ngx.say(1)\n", '}']
+
+[case.recorded]
+input = "f136e1591e6e5f44"
+version = "openresty/1.31.9.1"
+status = "ok"
+messages = []
+
+[[case]]
+name = "a long bracket later on a comment line does not start a long comment"
+context = "location"
+snippet = '''
+content_by_lua_block {
+    --x[[ }
+    ngx.say(1)
+}
+'''
+expect = "ok"
+lex = ['Word content_by_lua_block', '{', "RawBody \n    --x[[ }\n    ngx.say(1)\n", '}']
+
+[case.recorded]
+input = "0d9562b8879f3987"
+version = "openresty/1.31.9.1"
+status = "ok"
+messages = []
+
+[[case]]
+name = "an incomplete long bracket after two dashes is a line comment"
+context = "location"
+snippet = '''
+content_by_lua_block {
+    --[== }
+    ngx.say(1)
+}
+'''
+expect = "ok"
+lex = ['Word content_by_lua_block', '{', "RawBody \n    --[== }\n    ngx.say(1)\n", '}']
+
+[case.recorded]
+input = "1da4a8ea5c3a65f2"
+version = "openresty/1.31.9.1"
+status = "ok"
+messages = []
+
+[[case]]
+name = "an unclosed long bracket is an error"
+context = "location"
+snippet = 'content_by_lua_block { ngx.say([[x) }'
+expect = "error"
+message = 'Lua code block missing the closing long bracket "]]"'
+lex = ['Word content_by_lua_block', '{', 'RawBody  ngx.say([[x) }']
+lex_errors = ['Lua code block missing the closing long bracket "]]"']
+
+[case.recorded]
+input = "e8e3a18d5d72b84b"
+version = "openresty/1.31.9.1"
+status = "error"
+messages = ['[emerg] Lua code block missing the closing long bracket "]]", the inlined Lua code may be too long at snippet line 1']
+
+[[case]]
+name = "a backslash-newline in a Lua string ends the string scan, so the block closes early"
+context = "location"
+snippet = '''
+content_by_lua_block {
+    local s = "a\
+}"
+}
+'''
+expect = "error"
+message = 'unexpected end of file'
+lex = ['Word content_by_lua_block', '{', "RawBody \n    local s = \"a\\\n", '}', "ErrorToken \"\n}\n"]
+lex_errors = ['missing terminating """ character']
+
+[case.recorded]
+input = "b93095f345f599dd"
+version = "openresty/1.31.9.1"
+status = "error"
+messages = ['[emerg] unexpected end of file, expecting ";" or "}" in the wrapper after the snippet']
+
+[[case]]
+name = "set_by_lua_block takes an argument before the block"
+context = "location"
+snippet = '''set_by_lua_block $res { return "}" }'''
+expect = "ok"
+lex = ['Word set_by_lua_block', 'Word $res', '{', 'RawBody  return "}" ', '}']
+
+[case.recorded]
+input = "0f131661d9f3a02c"
+version = "openresty/1.31.9.1"
+status = "ok"
+messages = []
+
+[[case]]
+name = "a comment may sit between the directive name and the block"
+context = "location"
+snippet = '''
+content_by_lua_block # comment
+{ ngx.say("}") }
+'''
+expect = "ok"
+lex = ['Word content_by_lua_block', 'Comment # comment', '{', 'RawBody  ngx.say("}") ', '}']
+
+[case.recorded]
+input = "b5a3d5d0a2580602"
+version = "openresty/1.31.9.1"
+status = "ok"
+messages = []
+
+[[case]]
+name = "the block may follow the directive name without a space"
+context = "location"
+snippet = '''content_by_lua_block{ ngx.say("}") }'''
+expect = "ok"
+lex = ['Word content_by_lua_block', '{', 'RawBody  ngx.say("}") ', '}']
+
+[case.recorded]
+input = "6da05ec74d9592ae"
+version = "openresty/1.31.9.1"
+status = "ok"
+messages = []
+
+[[case]]
+name = "a semicolon after the block is an error"
+context = "location"
+snippet = 'content_by_lua_block { ngx.say(1) };'
+expect = "error"
+message = 'unexpected ";"'
+lex = ['Word content_by_lua_block', '{', 'RawBody  ngx.say(1) ', '}', ';']
+
+[case.recorded]
+input = "cab1c2e3768fb4c5"
+version = "openresty/1.31.9.1"
+status = "error"
+messages = ['[emerg] unexpected ";" at snippet line 1']
+
+[[case]]
+name = "only the directive name switches to Lua"
+context = "location"
+snippet = '''if ($uri ~ x_by_lua_block) { return 200 '"'; }'''
+expect = "ok"
+lex = ['Word if', 'Word ($uri', 'Word ~', 'Word x_by_lua_block)', '{', 'Word return', 'Word 200', """QuotedString '"'""", ';', '}']
+
+[case.recorded]
+input = "9ad2457500b6bcee"
+version = "openresty/1.31.9.1"
+status = "ok"
+messages = []

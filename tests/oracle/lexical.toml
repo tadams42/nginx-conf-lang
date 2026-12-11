@@ -1,5 +1,10 @@
-# Seed cases for the lexical rules in docs/design/syntax.md ("nginx's lexical rules").
-# Rule numbers refer to that list. Format: tests/oracle/README.md.
+# Cases for the lexical rules in docs/design/syntax.md ("nginx's lexical rules"). Rule numbers
+# refer to that list. Format: tests/oracle/README.md. Every case here states the lexer's tokens
+# (`lex`) and errors (`lex_errors`), so each rule is checked against nginx and against the lexer.
+#
+# nginx -t only shows a token's value in a few messages. The cases that need to see one put the
+# token where the directive name goes, so nginx answers `unknown directive "<value>"`, or give a
+# directive a wrong number of arguments.
 
 nginx = "1.30"
 
@@ -12,6 +17,7 @@ add_header
     foo;
 '''
 expect = "ok"
+lex = ['Word add_header', 'Word X-A', 'Word foo', ';']
 
 [case.recorded]
 input = "0449f0b1b22d1e27"
@@ -20,13 +26,67 @@ status = "ok"
 messages = []
 
 [[case]]
+name = "rule 1: carriage return separates tokens"
+context = "main"
+snippet = "worker_processes\r1;"
+expect = "ok"
+lex = ['Word worker_processes', 'Word 1', ';']
+
+[case.recorded]
+input = "ea760cbeba6f7ed5"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "rule 1: form feed is not whitespace"
+context = "main"
+snippet = "worker_processes\f1;"
+expect = "error"
+message = 'unknown directive "worker_processes'
+lex = ["Word worker_processes\f1", ';']
+
+[case.recorded]
+input = "e166dbbeb5314ab6"
+version = "nginx/1.30.9"
+status = "error"
+messages = ["[emerg] unknown directive \"worker_processes\f1\" at snippet line 1"]
+
+[[case]]
 name = "rule 2: semicolon ends a directive"
 context = "http"
 snippet = 'add_header X-A foo; add_header X-B bar;'
 expect = "ok"
+lex = ['Word add_header', 'Word X-A', 'Word foo', ';', 'Word add_header', 'Word X-B', 'Word bar', ';']
 
 [case.recorded]
 input = "2e080bc9e962b92b"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "rule 2: an opening brace ends a word"
+context = "main"
+snippet = 'http{}'
+expect = "ok"
+lex = ['Word http', '{', '}']
+
+[case.recorded]
+input = "b1a440034231b2a6"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "rule 2: a closing brace needs nothing after it"
+context = "location"
+snippet = 'if ($uri) {}return 200 x;'
+expect = "ok"
+lex = ['Word if', 'Word ($uri)', '{', '}', 'Word return', 'Word 200', 'Word x', ';']
+
+[case.recorded]
+input = "2c59cbcfc3a8d899"
 version = "nginx/1.30.9"
 status = "ok"
 messages = []
@@ -36,6 +96,7 @@ name = "rule 3: hash inside a word is not a comment"
 context = "http"
 snippet = 'add_header X-A foo#bar;'
 expect = "ok"
+lex = ['Word add_header', 'Word X-A', 'Word foo#bar', ';']
 
 [case.recorded]
 input = "aea1e485d3570ecd"
@@ -49,6 +110,7 @@ context = "http"
 snippet = 'add_header X-A foo #bar;'
 expect = "error"
 message = 'unexpected "}"'
+lex = ['Word add_header', 'Word X-A', 'Word foo', 'Comment #bar;']
 
 [case.recorded]
 input = "70945710f403a8b9"
@@ -61,9 +123,39 @@ name = "rule 3: hash right after a semicolon starts a comment"
 context = "http"
 snippet = 'add_header X-A foo;#bar'
 expect = "ok"
+lex = ['Word add_header', 'Word X-A', 'Word foo', ';', 'Comment #bar']
 
 [case.recorded]
 input = "60788ffb56b06815"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "rule 3: a comment may sit between arguments"
+context = "http"
+snippet = '''
+add_header X-A # comment
+    foo;
+'''
+expect = "ok"
+lex = ['Word add_header', 'Word X-A', 'Comment # comment', 'Word foo', ';']
+
+[case.recorded]
+input = "99632b03d53c3fd1"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "rule 3: a carriage return does not end a comment"
+context = "main"
+snippet = "# comment\rworker_processes 1 2;"
+expect = "ok"
+lex = ["Comment # comment\rworker_processes 1 2;"]
+
+[case.recorded]
+input = "4178062b8841a1b5"
 version = "nginx/1.30.9"
 status = "ok"
 messages = []
@@ -73,6 +165,7 @@ name = "rule 4: double quote inside a word is ordinary"
 context = "http"
 snippet = 'add_header X-A foo"bar;'
 expect = "ok"
+lex = ['Word add_header', 'Word X-A', 'Word foo"bar', ';']
 
 [case.recorded]
 input = "055b91a698df3272"
@@ -85,6 +178,7 @@ name = "rule 4: single quote inside a word is ordinary"
 context = "http"
 snippet = "add_header X-A it's;"
 expect = "ok"
+lex = ['Word add_header', 'Word X-A', "Word it's", ';']
 
 [case.recorded]
 input = "774c1d5451026736"
@@ -93,11 +187,70 @@ status = "ok"
 messages = []
 
 [[case]]
+name = "rule 4: a quoted string may span lines"
+context = "http"
+snippet = '''
+add_header X-A "a
+b";
+'''
+expect = "ok"
+lex = ['Word add_header', 'Word X-A', "QuotedString \"a\nb\"", ';']
+
+[case.recorded]
+input = "1dca02e4b0de9a56"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "rule 4: a quoted string may be empty"
+context = "http"
+snippet = 'add_header X-A "";'
+expect = "ok"
+lex = ['Word add_header', 'Word X-A', 'QuotedString ""', ';']
+
+[case.recorded]
+input = "c6ef1f04c6f59f7f"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "rule 4: a directive name may be quoted"
+context = "main"
+snippet = '"worker_processes" 1;'
+expect = "ok"
+lex = ['QuotedString "worker_processes"', 'Word 1', ';']
+
+[case.recorded]
+input = "4768d74526476716"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "rule 4: an unterminated quoted string runs to the end of the file"
+context = "main"
+snippet = 'worker_processes "1;'
+expect = "error"
+message = 'unexpected end of file'
+lex = ['Word worker_processes', 'ErrorToken "1;']
+lex_errors = ['missing terminating """ character']
+
+[case.recorded]
+input = "3838403adf2f93dc"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] unexpected end of file, expecting ";" or "}" in the wrapper after the snippet']
+
+[[case]]
 name = "rule 5: a word character right after a closing quote is an error"
 context = "http"
 snippet = 'add_header X-A "foo"bar;'
 expect = "error"
 message = 'unexpected "b"'
+lex = ['Word add_header', 'Word X-A', 'QuotedString "foo"', 'ErrorToken bar', ';']
+lex_errors = ['unexpected "b"']
 
 [case.recorded]
 input = "25ce4e6bf65e285c"
@@ -106,10 +259,56 @@ status = "error"
 messages = ['[emerg] unexpected "b" at snippet line 1']
 
 [[case]]
+name = "rule 5: a quote right after a closing quote is an error"
+context = "http"
+snippet = 'add_header X-A "a""b";'
+expect = "error"
+message = 'unexpected """'
+lex = ['Word add_header', 'Word X-A', 'QuotedString "a"', 'ErrorToken "b"', ';']
+lex_errors = ['unexpected """']
+
+[case.recorded]
+input = "6ca4c4a046cff910"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] unexpected """ at snippet line 1']
+
+[[case]]
+name = "rule 5: a hash right after a closing quote is an error, not a comment"
+context = "http"
+snippet = 'add_header X-A "a"#b;'
+expect = "error"
+message = 'unexpected "#"'
+lex = ['Word add_header', 'Word X-A', 'QuotedString "a"', 'ErrorToken #b', ';']
+lex_errors = ['unexpected "#"']
+
+[case.recorded]
+input = "6f9c03c450f5700f"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] unexpected "#" at snippet line 1']
+
+[[case]]
+name = "rule 5: a closing brace right after a closing quote is an error"
+context = "http"
+snippet = 'add_header X-A "a"};'
+expect = "error"
+message = 'unexpected "}"'
+lex = ['Word add_header', 'Word X-A', 'QuotedString "a"', 'ErrorToken }', ';']
+lex_errors = ['unexpected "}"']
+
+[case.recorded]
+input = "30b293feaeff57bb"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] unexpected "}" at snippet line 1']
+
+[[case]]
 name = "rule 5: closing quote may be followed by a semicolon"
 context = "http"
 snippet = 'add_header X-A "foo";'
 expect = "ok"
+lex = ['Word add_header', 'Word X-A', 'QuotedString "foo"', ';']
 
 [case.recorded]
 input = "6952d969f94a7c57"
@@ -122,6 +321,7 @@ name = "rule 5: closing quote may be followed by an opening brace"
 context = "server"
 snippet = 'location ~ "^/a"{}'
 expect = "ok"
+lex = ['Word location', 'Word ~', 'QuotedString "^/a"', '{', '}']
 
 [case.recorded]
 input = "c19b2db6f5c1741f"
@@ -134,6 +334,7 @@ name = "rules 5 and 10: closing quote may be followed by a parenthesis"
 context = "location"
 snippet = 'if ($host = "a") { return 404; }'
 expect = "ok"
+lex = ['Word if', 'Word ($host', 'Word =', 'QuotedString "a"', 'Word )', '{', 'Word return', 'Word 404', ';', '}']
 
 [case.recorded]
 input = "9fac188917b02b31"
@@ -142,10 +343,25 @@ status = "ok"
 messages = []
 
 [[case]]
+name = "rule 5: a parenthesis after a closing quote starts the next token"
+context = "main"
+snippet = 'worker_processes "1")x;'
+expect = "error"
+message = 'invalid number of arguments'
+lex = ['Word worker_processes', 'QuotedString "1"', 'Word )x', ';']
+
+[case.recorded]
+input = "5de396c74ef70f47"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] invalid number of arguments in "worker_processes" directive at snippet line 1']
+
+[[case]]
 name = "rule 6: backslash escapes a semicolon in a word"
 context = "http"
 snippet = 'add_header X-A foo\;bar;'
 expect = "ok"
+lex = ['Word add_header', 'Word X-A', 'Word foo\;bar', ';']
 
 [case.recorded]
 input = "12a1c7b74b30ea5d"
@@ -158,6 +374,7 @@ name = "rule 6: backslash escapes a quote in a quoted string"
 context = "http"
 snippet = 'add_header X-A "a\"b";'
 expect = "ok"
+lex = ['Word add_header', 'Word X-A', 'QuotedString "a\"b"', ';']
 
 [case.recorded]
 input = "7fa62b37700acc0a"
@@ -166,10 +383,66 @@ status = "ok"
 messages = []
 
 [[case]]
+name = "rule 6: an escaped semicolon keeps its backslash"
+context = "main"
+snippet = 'a\;b;'
+expect = "error"
+message = 'unknown directive "a\;b"'
+lex = ['Word a\;b', ';']
+
+[case.recorded]
+input = "f45c622d29187637"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] unknown directive "a\;b" at snippet line 1']
+
+[[case]]
+name = "rule 6: an escaped quote loses its backslash, and a backslash starts a word"
+context = "main"
+snippet = '\"x\" 1;'
+expect = "error"
+message = 'unknown directive ""x""'
+lex = ['Word \"x\"', 'Word 1', ';']
+
+[case.recorded]
+input = "8353e4cacef9cd9e"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] unknown directive ""x"" at snippet line 1']
+
+[[case]]
+name = "rule 6: an escaped hash at the start of a token is a word"
+context = "main"
+snippet = '\#x;'
+expect = "error"
+message = 'unknown directive "\#x"'
+lex = ['Word \#x', ';']
+
+[case.recorded]
+input = "dddb0c29da96ed02"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] unknown directive "\#x" at snippet line 1']
+
+[[case]]
+name = "rule 6: a backslash before a newline does not continue the line"
+context = "main"
+snippet = "worker_processes \\\n1;"
+expect = "error"
+lex = ['Word worker_processes', "Word \\\n1", ';']
+
+[case.recorded]
+input = "044ce91a1bc2766c"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] "worker_processes" directive invalid value at snippet line 2']
+
+[[case]]
 name = "rule 7: dollar and brace in a word is a variable, not a block"
 context = "server"
 snippet = 'set $a ${host}x;'
 expect = "ok"
+lex = ['Word set', 'Word $a', 'Word ${host}x', ';']
 
 [case.recorded]
 input = "95c96d9b1446f2bc"
@@ -178,10 +451,53 @@ status = "ok"
 messages = []
 
 [[case]]
+name = "rule 7: every brace right after a dollar is part of the word"
+context = "main"
+snippet = 'a${{b;'
+expect = "error"
+message = 'unknown directive "a${{b"'
+lex = ['Word a${{b', ';']
+
+[case.recorded]
+input = "c1e098fcbe99f6fe"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] unknown directive "a${{b" at snippet line 1']
+
+[[case]]
+name = "rule 7: a brace after a variable name opens a block"
+context = "main"
+snippet = '$a{}'
+expect = "error"
+message = 'unknown directive "$a"'
+lex = ['Word $a', '{', '}']
+
+[case.recorded]
+input = "15464f8e22702055"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] unknown directive "$a" at snippet line 1']
+
+[[case]]
+name = "rule 7: a brace after an escaped dollar opens a block"
+context = "main"
+snippet = 'a\${}'
+expect = "error"
+message = 'unknown directive "a\$"'
+lex = ['Word a\$', '{', '}']
+
+[case.recorded]
+input = "e9aaf72d2276be3d"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] unknown directive "a\$" at snippet line 1']
+
+[[case]]
 name = "rule 8: closing brace inside a word is part of the word"
 context = "location"
 snippet = 'return 200 ok};'
 expect = "ok"
+lex = ['Word return', 'Word 200', 'Word ok}', ';']
 
 [case.recorded]
 input = "46efe17962ccdade"
@@ -194,6 +510,7 @@ name = "rule 9: unquoted regex with a brace opens a block"
 context = "server"
 snippet = 'location ~ ^/a{2,3}$ {}'
 expect = "error"
+lex = ['Word location', 'Word ~', 'Word ^/a', '{', 'Word 2,3}$', '{', '}']
 
 [case.recorded]
 input = "02f10c25f7407dd2"
@@ -206,6 +523,7 @@ name = "rule 9: quoted regex may contain a brace"
 context = "server"
 snippet = 'location ~ "^/a{2,3}$" {}'
 expect = "ok"
+lex = ['Word location', 'Word ~', 'QuotedString "^/a{2,3}$"', '{', '}']
 
 [case.recorded]
 input = "1b5efcec410b0040"
@@ -214,19 +532,17 @@ status = "ok"
 messages = []
 
 [[case]]
-name = "raw blocks: a closing brace in a Lua comment does not close the block"
-context = "location"
-openresty = "1.31.9.1"
-snippet = '''
-content_by_lua_block {
-    -- }
-    ngx.say("ok")
-}
-'''
-expect = "ok"
+name = "byte order mark: part of the first directive name"
+# The snippet starts with a U+FEFF, invisible in most editors. `cargo xtask oracle` writes it
+# literally even when it is given as "\uFEFF".
+context = "main"
+snippet = "﻿worker_processes 1;"
+expect = "error"
+message = 'unknown directive'
+lex = ['Bom', 'Word worker_processes', 'Word 1', ';']
 
 [case.recorded]
-input = "03c48200c61236c2"
-version = "openresty/1.31.9.1"
-status = "ok"
-messages = []
+input = "55ad7a46589d8ec7"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] unknown directive "﻿worker_processes" at snippet line 1']

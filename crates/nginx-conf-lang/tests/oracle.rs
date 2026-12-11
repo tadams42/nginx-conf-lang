@@ -1,13 +1,14 @@
 //! Offline side of the nginx oracle: reads the cases and the results `cargo xtask oracle` recorded
 //! in `tests/oracle/*.toml` (format: `tests/oracle/README.md`). Needs no Docker.
 //!
-//! Today this checks that every recording is current and agrees with the case's `expect`. The
-//! lexer and parser sessions add tests here that run each case's snippet through the library and
-//! compare with the recorded verdict.
+//! Checks that every recording is current and agrees with the case's `expect`, and runs each
+//! case's snippet through the library: the lexer must produce the tokens and errors in the case's
+//! `lex` and `lex_errors`, and must not report an error for a snippet nginx accepts.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use nginx_conf_lang::syntax::{SyntaxKind, lex};
 use serde::Deserialize;
 
 #[derive(Debug, Deserialize)]
@@ -22,15 +23,20 @@ struct CaseFile {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Case {
-    name:      String,
-    context:   String,
-    snippet:   String,
-    expect:    Expect,
+    name:       String,
+    context:    String,
+    snippet:    String,
+    expect:     Expect,
     /// Substring that one of the recorded messages must contain.
-    message:   Option<String>,
-    nginx:     Option<String>,
-    openresty: Option<String>,
-    recorded:  Option<Recorded>,
+    message:    Option<String>,
+    nginx:      Option<String>,
+    openresty:  Option<String>,
+    /// The lexer's tokens for the snippet, without whitespace and newlines (see [`render`]).
+    lex:        Option<Vec<String>>,
+    /// The lexer's error messages for the snippet. Leaving it out means none.
+    #[serde(default)]
+    lex_errors: Vec<String>,
+    recorded:   Option<Recorded>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -132,6 +138,73 @@ fn recordings_are_current_and_agree_with_expectations() {
                 problems.push(format!(
                     "{what}: no recorded message contains {message:?}: {:?}",
                     recorded.messages
+                ));
+            }
+        }
+    }
+    assert!(problems.is_empty(), "\n{}", problems.join("\n"));
+}
+
+/// The tokens of `snippet` the way `lex` in a case lists them: whitespace and newlines left out,
+/// `{`, `}` and `;` as themselves, everything else as `Kind text`. A text longer than 60 bytes is
+/// shortened to its first 20 and its length.
+fn render(snippet: &str) -> Vec<String> {
+    lex(snippet)
+        .tokens
+        .iter()
+        .filter(|token| !matches!(token.kind, SyntaxKind::Whitespace | SyntaxKind::Newline))
+        .map(|token| {
+            let text = token.text(snippet);
+            match token.kind {
+                SyntaxKind::LBrace | SyntaxKind::RBrace | SyntaxKind::Semicolon => text.to_owned(),
+                SyntaxKind::Bom => "Bom".to_owned(),
+                kind if text.len() > 60 => {
+                    let mut head = 20;
+                    while !text.is_char_boundary(head) {
+                        head -= 1;
+                    }
+                    format!("{kind:?} {}... ({} bytes)", &text[..head], text.len())
+                }
+                kind => format!("{kind:?} {text}"),
+            }
+        })
+        .collect()
+}
+
+#[test]
+fn lexer_agrees_with_cases() {
+    let mut problems = Vec::new();
+    for (path, file) in case_files() {
+        let lexical = path
+            .file_name()
+            .is_some_and(|name| name.to_string_lossy().starts_with("lexical"));
+        for case in &file.case {
+            let what = format!("{}: {:?}", path.display(), case.name);
+            let errors: Vec<String> = lex(&case.snippet)
+                .errors
+                .into_iter()
+                .map(|error| error.message)
+                .collect();
+            if let Some(recorded) = &case.recorded
+                && recorded.status == Expect::Ok
+                && !errors.is_empty()
+            {
+                problems.push(format!("{what}: nginx accepts it, the lexer says {errors:?}"));
+            }
+            let Some(expected) = &case.lex else {
+                if lexical {
+                    problems.push(format!("{what}: no `lex` (required in lexical*.toml)"));
+                }
+                continue;
+            };
+            let tokens = render(&case.snippet);
+            if &tokens != expected {
+                problems.push(format!("{what}:\n  lex = {expected:?}\n  got   {tokens:?}"));
+            }
+            if errors != case.lex_errors {
+                problems.push(format!(
+                    "{what}:\n  lex_errors = {:?}\n  got          {errors:?}",
+                    case.lex_errors
                 ));
             }
         }

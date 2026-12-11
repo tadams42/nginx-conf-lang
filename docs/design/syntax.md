@@ -13,42 +13,111 @@ The formatter and the language server share one parser. It has to be:
 ## nginx's lexical rules
 
 nginx tokenises configuration in `ngx_conf_read_token()` in `src/core/ngx_conf_file.c`. There is
-no grammar file. The rules below are from that function and must be checked against its current
-source before the lexer is written (**to verify**: each rule gets a test whose expected result was
-confirmed with a real `nginx -t`).
+no grammar file. The rules below come from that function in nginx 1.30 (the file is identical in
+1.30.0 and 1.30.9), with line numbers from that version. Every rule has a case in
+`tests/oracle/lexical.toml` that a real `nginx -t` confirmed, and the same case states the tokens
+the lexer must produce for it.
 
-1. Whitespace (space, tab, CR, LF) separates tokens. Newlines have no meaning. A directive can
-   span any number of lines.
-2. `;` ends a directive. `{` ends a directive's arguments and opens a block. `}` closes a block.
-3. `#` starts a comment **only at the start of a token**. In `foo#bar` the `#` is part of the word.
-   A comment runs to the end of the line.
-4. `"` and `'` start a quoted string only at the start of a token. Inside a word they are
-   ordinary characters.
-5. After a closing quote the next character must be whitespace, `;`, `{` or `)`. Anything else is
-   an error (`unexpected "x"`).
-6. `\` escapes the next character in both quoted and unquoted tokens. So `\;` in a word does not
-   end the directive.
-7. `${` inside a word does not open a block: `$` followed by `{` starts the bracketed variable form
-   `${name}`.
+1. Exactly four bytes separate tokens: space, tab, CR and LF (lines 633, 663, 753). Form feed,
+   vertical tab, NUL and non-ASCII bytes are word bytes. (Rust's `is_ascii_whitespace` includes
+   form feed, so it is the wrong test.) Newlines matter in one place only, see rule 3. A directive
+   can span any number of lines.
+2. `;` ends a directive and `{` ends a directive's arguments and opens a block, also in the middle
+   of an unquoted word: `server{` is `server` and `{`. `}` closes a block. A `;` or `{` with no
+   directive before it, and a `}` while a directive is still open, are errors
+   (`unexpected ";"`, `unexpected "{"`, `unexpected "}"`, lines 669 to 690). Nothing has to follow a
+   `}`: `}return 200 x;` is fine, and `};` is an error. Those errors are the parser's, not the
+   lexer's.
+3. `#` starts a comment **only at the start of a token** (line 692). In `foo#bar` the `#` is part
+   of the word. A comment can sit between the arguments of a directive. It runs to the next LF
+   (line 618). A CR does not end it, so in a file with CR-only line breaks a comment swallows
+   everything up to the next LF.
+4. `"` and `'` start a quoted string only at the start of a token (lines 701 to 711). Inside a word
+   they are ordinary characters. A quoted string can contain raw newlines and can be empty. nginx
+   doesn't record that an argument was quoted, so `"worker_processes" 1;` is a valid directive.
+   An unterminated quoted string runs to the end of the file.
+5. After a closing quote the next byte must be whitespace, `;`, `{` or `)` (lines 632 to 656).
+   Anything else is the error `unexpected "x"`: `"a"b`, `"a""b"`, `"a"#b` and `"a"}` are all
+   errors. Quoted strings never join a neighbour. The `)` is not swallowed: it starts the next
+   token, so `if ($a = "b")` ends with the arguments `b` and `)`, and `"1")x` is `1` and `)x`.
+6. `\` makes the next byte inert, in quoted and unquoted tokens alike, whatever that byte is (lines
+   627, 696, 729). `\;` does not end a directive, and a `\` at the start of a token starts a word,
+   so `\#x` and `\"x` are words. nginx then unescapes every token (lines 771 to 801), and only
+   these escapes change: `\"`, `\'` and `\\` lose the backslash, and `\t`, `\r`, `\n` become tab, CR
+   and LF. Every other escape keeps **both** bytes, so `a\;b` is the value `a\;b` and `\{` in a regex
+   is a literal brace, not part of a quantifier. A backslash before a newline is not a line
+   continuation: both bytes stay in the token.
+7. A `{` directly after an unescaped `$` does not end a word, which allows the bracketed variable
+   form `${name}` (lines 713, 723). Every `{` in a row after the `$` is skipped (`a${{b` is one
+   word), and nothing tracks the closing `}`. `$a{` ends the word at the `{`, and so does `a\${`.
 8. Inside an unquoted word, `}` does not end the token. It is recognised as a block close only at
-   the start of a token. (`return 200 ok}` is one argument `ok}`, not a closing brace.)
+   the start of a token. (`return 200 ok}` is one argument `ok}`, and the directive is still open.)
 9. A regex that contains `{` or `;` must be quoted, for example
-   `location ~ "^/a{2,3}$"`. Unquoted, the `{` opens a block.
+   `location ~ "^/a{2,3}$"`. Unquoted, the `{` opens a block, and escaping it does not help (rule 6).
 10. `if` conditions have no lexical support. `if ($host = "a")` is the tokens `if`, `($host`, `=`,
     `"a"` and `)`. The parentheses are just characters of the first and last word (or separate
-    tokens). The `if` module reassembles the condition from the tokens.
+    tokens, rule 5). The `if` module reassembles the condition from the tokens.
+
+### Token length
+
+nginx reads the file through a 4096-byte buffer (`NGX_CONF_BUFFER`) and rejects a token that does
+not fit: `too long parameter "<first 10 bytes>..." started`, or
+`too long parameter, probably missing terminating """ character` while inside quotes (lines 555
+to 577). The limit depends only on the text, not on where the token sits in the file, but it is
+not just the token's length. nginx counts from the token's start (after the opening quote for a
+quoted string, at the `#` for a comment) to the byte where it returns or starts the next token.
+That gives these limits, each confirmed from both sides in `tests/oracle/lexical-limits.toml`:
+
+| token                               | rejected from            |
+| ----------------------------------- | ------------------------ |
+| word followed by `;` or `{`         | 4096 bytes               |
+| word followed by whitespace         | 4095 bytes               |
+| quoted, followed by `;`, `{` or `)` | 4095 between the quotes  |
+| quoted, followed by whitespace      | 4094 between the quotes  |
+| comment                             | 4096 bytes, `#` included |
+
+Nothing is rejected if the file ends first. The lexer reports these as errors on an otherwise
+normal token.
 
 ### Raw blocks (embedded Lua)
 
-lua-nginx-module registers every `*_by_lua_block` directive with its own block parser, which scans
-the body as Lua (strings, long brackets `[[...]]`, `[=[...]=]`, comments `--`, `--[[...]]`) to find
-the matching `}`. Lexing that body with nginx rules gets braces inside Lua strings wrong.
+lua-nginx-module registers every `*_by_lua_block` directive with its own block parser
+(`ngx_http_lua_conf_lua_block_parse` in `src/ngx_http_lua_directive.c`), which reads the body as
+raw bytes to find the matching `}`. Lexing that body with nginx rules gets braces inside Lua
+strings and comments wrong, and treats `#` as a comment.
 
-The lexer therefore switches mode after `{` when the directive name ends in `_by_lua_block`. That
-covers `content_by_lua_block`, `access_by_lua_block`, `init_by_lua_block` and the
-`stream-lua-nginx-module` equivalents. The suffix rule is syntactic and does not need the directive
-database, which keeps the formatter independent of it. In raw mode the lexer emits one `RAW_BODY`
-token for everything between the braces, tracking only enough Lua syntax to find the closing brace.
+The lexer therefore switches mode after `{` when the directive name ends in `_by_lua_block`. The
+19 such directives of lua-nginx-module all have that suffix, and no other directive uses the block
+parser. `stream-lua-nginx-module` (`preread_by_lua_block` and others) has its own copy of the
+parser, which was not checked. The directive head before the `{` is ordinary nginx syntax: it may
+hold comments and line breaks, `set_by_lua_block $res {` takes an argument, and
+`content_by_lua_block{` needs no space. The suffix rule is syntactic and does not need the
+directive database, which keeps the formatter independent of it. In raw mode the lexer emits one
+`RAW_BODY` token for everything between the braces (none for `{}`). After the closing `}` the
+nginx rules apply again, so `};` is an error.
+
+The scanner is lua-nginx-module's, not Lua's. It looks for these patterns, leftmost first, and the
+earlier one in this list wins at the same position:
+
+- `{` and `}` change the nesting level. The block ends when it reaches zero.
+- `[[`, `[=[`, `[==[` ... open a long string, and `--[[` (with any level) a long comment. Each
+  closes at the first `]]` with the same number of `=`. Nothing inside is scanned. A missing close
+  is the error `Lua code block missing the closing long bracket "]]"`.
+- `--` otherwise starts a line comment, up to the LF. `---[[` and `--x[[` are line comments.
+- `"..."` and `'...'` are strings on one line, where `\` escapes any byte except LF. A quote
+  without a match on its line is plain text, and scanning goes on after it. One consequence differs
+  from Lua: `"a\` at the end of a line (a valid Lua string continuation) is not a string, so a `}`
+  on the next line closes the block.
+- Everything else, `#` and `;` included, is plain text. A stray `]]` is ignored.
+
+The end of the file inside the body is the error
+`unexpected end of file, expecting terminating characters for lua code block`.
+
+Not emulated: lua-nginx-module scans with less lookahead than a whole line in some buffer
+positions, so a string or comment longer than about 2 KiB can be cut at a buffer boundary and its
+rest scanned as code. That depends on the byte offset in the file, and only affects Lua lines over
+2 KiB long. A quoted directive name (`"content_by_lua_block" {`) also switches nginx to Lua mode,
+since nginx doesn't record quoting, but the lexer only looks at unquoted names.
 
 If another module with raw blocks needs support later, it gets an entry in a small, hardcoded list
 in the lexer next to the suffix rule.
@@ -68,7 +137,7 @@ SOURCE_FILE
   ERROR                  anything the parser could not place
 
 tokens: WORD, QUOTED_STRING, L_BRACE, R_BRACE, SEMICOLON, COMMENT, WHITESPACE, NEWLINE, RAW_BODY,
-        ERROR_TOKEN
+        BOM, ERROR_TOKEN
 ```
 
 Notes on the shape:
@@ -77,7 +146,10 @@ Notes on the shape:
   as rust-analyzer does. The formatter decides from the surrounding newlines whether a comment
   belongs to the line above (trailing) or stands on its own line. The tree does not guess.
 - **Newlines are separate from other whitespace.** Both the formatter and blank-line tracking ask
-  "how many newlines are between these two things" constantly.
+  "how many newlines are between these two things" constantly. A `NEWLINE` is an LF or a CRLF. A
+  lone CR is `WHITESPACE`. `NEWLINE` tokens are not the only line breaks, though: a `WORD` can
+  hold an escaped LF (`a\<LF>b`), a `QUOTED_STRING` and a `RAW_BODY` raw LFs, and a `COMMENT` a
+  lone CR. Line counting has to look inside tokens.
 - **One `WORD` per argument.** Variables inside a word (`$host`, `${scheme}`, `$1`) and inside
   double-quoted strings are not separate tokens. A small sub-lexer in `syntax::interp` splits a
   word into literal and variable parts on demand. That keeps the tree true to nginx's tokens and
@@ -95,14 +167,14 @@ Typed wrappers over the untyped tree live in `syntax::ast`: `ast::Directive::nam
 The parser does not try to be clever about what the user meant. It builds the tree nginx would see,
 and the analysis layer explains likely mistakes.
 
-| input problem                       | tree                                   | diagnostic and fix                                                                                                                  |
-| ----------------------------------- | -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| missing `;`                         | the next line's words become arguments | if an argument on a later line is a known directive name, report "missing `;`" at the end of the earlier line and offer a quick fix |
-| missing `}` at end of file          | open blocks closed at EOF              | error at EOF. A second hint points at the block whose contents' indentation suggests where the `}` was lost                         |
-| unexpected `}` at top level         | `ERROR` node with the brace            | "unexpected `}`"                                                                                                                    |
-| unterminated quoted string          | string runs to EOF, `ERROR_TOKEN`      | error at the opening quote                                                                                                          |
-| junk after a closing quote (`"a"b`) | `ERROR_TOKEN`                          | same message nginx gives                                                                                                            |
-| directive at EOF without `;`        | `DIRECTIVE` without terminator         | "expected `;` or `{`"                                                                                                               |
+| input problem                       | tree                                                                      | diagnostic and fix                                                                                                                  |
+| ----------------------------------- | ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| missing `;`                         | the next line's words become arguments                                    | if an argument on a later line is a known directive name, report "missing `;`" at the end of the earlier line and offer a quick fix |
+| missing `}` at end of file          | open blocks closed at EOF                                                 | error at EOF. A second hint points at the block whose contents' indentation suggests where the `}` was lost                         |
+| unexpected `}` at top level         | `ERROR` node with the brace                                               | "unexpected `}`"                                                                                                                    |
+| unterminated quoted string          | string runs to EOF, `ERROR_TOKEN`                                         | error at the opening quote                                                                                                          |
+| junk after a closing quote (`"a"b`) | `QUOTED_STRING`, then `ERROR_TOKEN` up to the next whitespace, `;` or `{` | same message nginx gives                                                                                                            |
+| directive at EOF without `;`        | `DIRECTIVE` without terminator                                            | "expected `;` or `{`"                                                                                                               |
 
 The missing-semicolon heuristic needs the directive database, so it lives in `analysis`, not in
 the parser.
@@ -112,9 +184,11 @@ the parser.
 nginx reads bytes. The parser works on `&str`. A file that is not valid UTF-8 is decoded lossily
 for the server with a warning diagnostic on line 1. The formatter refuses to touch it.
 
-A UTF-8 byte order mark is not skipped by nginx and makes the first directive name invalid
-(**to verify**). The parser keeps it as a token, the server reports it, and the formatter leaves it
-alone (removing it is a quick fix, not a formatting decision).
+A UTF-8 byte order mark is not skipped by nginx: it becomes part of the first directive name,
+which makes it unknown (confirmed by an oracle case). The lexer emits it as a `BOM` token without
+an error, the server reports it, and the formatter leaves it alone (removing it is a quick fix,
+not a formatting decision). Only a BOM at the very start is a `BOM` token. Anywhere else U+FEFF
+is a word character, as it is for nginx.
 
 ## Templates
 

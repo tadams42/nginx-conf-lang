@@ -90,3 +90,6 @@ repeated in [open-questions.md](open-questions.md).
 | D13 | Linux binaries               | static musl builds, so they run on old server distros over Remote-SSH                                      | [vscode-integration.md](vscode-integration.md)   |
 | D14 | nginx.org docs licence       | 2-clause BSD (checked 2026-12-10). The prose is embedded and the copyright notice ships with every release | [cli.md](cli.md)                                 |
 | D15 | oracle recordings            | written into the case files (`[case.recorded]`), stale-checked by a fingerprint, nginx 1.30 images         | [implementation-plan.md](implementation-plan.md) |
+| D16 | Lua raw-block scanning       | lua-nginx-module's scanner emulated, its buffer-offset effects on Lua lines over 2 KiB are not             | [syntax.md](syntax.md)                           |
+| D17 | quoted raw-block name        | `"content_by_lua_block" {` is lexed with nginx rules, though nginx would switch to Lua mode                | [syntax.md](syntax.md)                           |
+| D18 | byte order mark              | a `BOM` token at the start, not a lexer error, so the formatter can keep it (rule 25)                      | [syntax.md](syntax.md)                           |

@@ -21,6 +21,11 @@ and 1.27 servers can't set `version` per root yet. A possible shape is
 `"overrides": [{ "roots": ["legacy/nginx.conf"], "version": "1.24" }]`. Left out until someone
 needs it.
 
+**L8. Severity of the `bom` diagnostic.** [language-server.md](language-server.md) makes a byte
+order mark a warning, but nginx rejects such a file: the BOM becomes part of the first directive
+name, which is then unknown (an oracle case in `tests/oracle/lexical.toml` confirms it). An error
+matches what `nginx -t` would say. The lexer leaves the choice to the server (D18).
+
 ## Data and project
 
 P1 to P3 were settled on 2026-12-10: the nginx.org docs are 2-clause BSD (D14), settings use the
