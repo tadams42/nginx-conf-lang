@@ -114,7 +114,7 @@ Update the status column at the end of each session.
 | S3  | parser, tree, recovery, corpus, fuzzing                            | M0      | S2         | done   |
 | S4  | directive db: scrapers, `nginx.json`                               | M2      | S1         | done   |
 | S5  | directive db: model, loader, overlays, third-party, notices        | M2      | S4         | done   |
-| S6  | formatter: layout, alignment, wrapping, safety net, `fmt` CLI      | M1      | S3         | todo   |
+| S6  | formatter: layout, alignment, wrapping, safety net, `fmt` CLI      | M1      | S3         | done   |
 | S7  | formatter: comments and reflow, pre-commit hook                    | M1      | S6         | todo   |
 | S8  | server skeleton                                                    | M3      | S3, S5, S7 | todo   |
 | S9  | release workflow                                                   | M3      | S8         | todo   |
