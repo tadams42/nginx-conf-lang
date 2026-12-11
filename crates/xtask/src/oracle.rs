@@ -212,7 +212,7 @@ fn wrapper(context: &str) -> Result<(&'static str, &'static str)> {
         "server" => ("events {} http { server {", "} }"),
         "location" => ("events {} http { server { location / {", "} } }"),
         "if" => ("events {} http { server { location / { if ($uri) {", "} } } }"),
-        "upstream" => ("events {} http { upstream oracle {", "} }"),
+        "upstream" => ("events {} http { upstream oracle { server 127.0.0.1:9;", "} }"),
         "stream" => ("events {} stream {", "}"),
         "stream-server" => ("events {} stream { server { listen 127.0.0.1:9;", "} }"),
         other => bail!("unknown context {other:?}"),

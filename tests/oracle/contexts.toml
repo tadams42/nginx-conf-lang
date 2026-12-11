@@ -1,0 +1,125 @@
+# One trivially valid snippet per context, so a broken wrapper in `cargo xtask oracle` shows up here
+# and not as a lexer or analysis "disagreeing" with nginx. Format: tests/oracle/README.md.
+
+nginx = "1.30"
+
+[[case]]
+name = "context main"
+context = "main"
+snippet = 'worker_processes 1;'
+expect = "ok"
+
+[case.recorded]
+input = "1a15a7bf6689e502"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "context events"
+context = "events"
+snippet = 'worker_connections 512;'
+expect = "ok"
+
+[case.recorded]
+input = "bf76da67e47185c7"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "context http"
+context = "http"
+snippet = 'sendfile on;'
+expect = "ok"
+
+[case.recorded]
+input = "3378bd7c5eefebb7"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "context server"
+context = "server"
+snippet = 'server_name example.com;'
+expect = "ok"
+
+[case.recorded]
+input = "a9656902200b8fcf"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "context location"
+context = "location"
+snippet = 'root /srv;'
+expect = "ok"
+
+[case.recorded]
+input = "95d3fb14903b0157"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "context if"
+context = "if"
+snippet = 'return 404;'
+expect = "ok"
+
+[case.recorded]
+input = "c6e2e1e871b041b3"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "context upstream"
+context = "upstream"
+snippet = 'keepalive 16;'
+expect = "ok"
+
+[case.recorded]
+input = "756ab7266eedfdc8"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "context stream"
+context = "stream"
+snippet = 'proxy_timeout 5s;'
+expect = "ok"
+
+[case.recorded]
+input = "23773e33d5285abe"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "context stream-server"
+context = "stream-server"
+snippet = 'proxy_timeout 5s;'
+expect = "ok"
+
+[case.recorded]
+input = "f712e4791dd915b0"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "warnings are recorded for a passing config"
+context = "server"
+snippet = 'listen 8080 http2;'
+expect = "ok"
+message = '[warn]'
+
+[case.recorded]
+input = "297850b0c6c89f90"
+version = "nginx/1.30.9"
+status = "ok"
+messages = ['[warn] the "listen ... http2" directive is deprecated, use the "http2" directive instead at snippet line 1']
