@@ -303,7 +303,7 @@ Embedded variables come from the same XML: every `<tag-name>` holding a `<var>`,
   layer from the regexes in scope, not by the database
 
 User-defined variables (`set`, `map`, `geo`, `split_clients`, `perl_set`, `js_set`,
-`auth_request_set`, ...) are found by the analysis layer through `ArgSpec::VariableDef`.
+`auth_request_set`, ...) are found by the analysis layer through `ArgKind::VariableDef`.
 
 ## Versions (A18)
 

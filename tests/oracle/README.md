@@ -15,9 +15,9 @@ against a real `nginx -t` instead of a reading of its C source. The design is in
   nginx accepts.
 - It also runs every snippet through the parser. It fails if the parser reports an error for a
   snippet nginx accepts, or none for one nginx rejects with a syntax error (`unexpected ...`,
-  `too long ...`, a Lua block error). The few cases the lexer deliberately doesn't emulate are
-  listed in `NOT_EMULATED` there. In `parser.toml`, one of the parser's messages must equal the
-  case's `message`.
+  `too long ...`, a Lua block error). It skips the few errors the lexer deliberately doesn't
+  emulate, listed in `NOT_EMULATED` in `crates/nginx-conf-lang/tests/oracle.rs`. In
+  `parser.toml`, one of the parser's messages must equal the case's `message`.
 
 Re-running the oracle is a deliberate act: after adding or changing cases, or bumping the nginx
 version. Review the diff of the recorded results like code.

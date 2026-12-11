@@ -79,6 +79,7 @@ the linked document, and the ones most worth a second look are repeated in
 | A43 | blocks without C sources         | `acme_issuer`, `oidc_provider`, `mgmt` open contexts of the set; `match`, `num_map`, `otel_exporter` are tables (directive-db.md, 2026-12-11) |
 | A44 | facts no source states           | `arity`, `repeatable`, `inherit` stay unknown; nothing is built on a guess (directive-db.md, 2026-12-11)                                      |
 | A45 | third-party module data          | contexts, arity, kinds from the module's C sources (`draft-module`), prose from its README; C wins (directive-db.md, 2026-12-11)              |
+| A46 | unclosed-block hint              | Of the candidate blocks, the one whose dedented line comes first, even when nested in another candidate (syntax.md, 2026-12-11)               |
 
 ### Default (overrule freely)
 

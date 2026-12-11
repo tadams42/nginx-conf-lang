@@ -227,9 +227,11 @@ instead (see "Token length").
 
 (2) The block still open at EOF is often not the one that lost its `}`: the braces after the lost
 one match differently from what the author meant. The indentation tells. Inside the outermost
-unclosed block, the parser looks for the first block that holds a directive indented no deeper than
-the block's own line, or a `}` indented less. The hint points at that block's `{` and names the
-line its `}` probably belongs before. Without such a block it points at the innermost unclosed one.
+unclosed block, a block is a candidate when it holds a directive indented no deeper than the
+block's own line, or a `}` indented less. Of the candidates, the hint takes the one whose such line
+comes first in the file, which may be nested inside another candidate (A46). It points at that
+block's `{` and names the line its `}` probably belongs before. Without a candidate it points at
+the innermost unclosed block.
 
 (3) rowan hashes and drops trees recursively. A tree nested thousands of levels deep is slow to
 build and overflows the stack when it is dropped, which `catch_unwind` in the server can't catch.

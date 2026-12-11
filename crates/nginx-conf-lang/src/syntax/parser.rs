@@ -297,10 +297,10 @@ impl Parser<'_> {
 /// likely lost its `}`.
 ///
 /// The braces match differently from what the author meant, so the block still open is often not
-/// the one that lost its `}`. The indentation tells: inside the outermost unclosed block, the first
-/// block with a directive inside indented no deeper than the block's own line, or with a `}`
-/// indented less, is the likely culprit. Without one, the hint points at the innermost unclosed
-/// block.
+/// the one that lost its `}`. The indentation tells: inside the outermost unclosed block, a block
+/// with a directive inside indented no deeper than the block's own line, or with a `}` indented
+/// less, is a candidate, and the candidate whose such line comes first is the likely culprit
+/// (`syntax.md`, footnote 2). Without one, the hint points at the innermost unclosed block.
 fn unclosed_block_error(input: &str, root: &SyntaxNode) -> Option<SyntaxError> {
     let is_block = |node: &SyntaxNode| node.kind() == SyntaxKind::Block;
     let unclosed: Vec<SyntaxNode> = root
@@ -775,6 +775,70 @@ mod tests {
                       Newline@64..65 "\n"
                 error 65..65: unexpected end of file, expecting "}"
                   hint 16..17: this block is probably the one not closed: going by the indentation, its "}" belongs before line 4
+            "#]],
+        );
+    }
+
+    /// With two candidates, the hint takes the block whose dedented line comes first, here the
+    /// `location` (line 4), not the `server` that holds it (line 6).
+    #[test]
+    fn unclosed_block_hint_takes_the_earliest_dedent() {
+        check(
+            "http {\n  server {\n    location / {\n    return 200;\n    }\n  listen 80;\n  }\n",
+            &expect![[r#"
+                SourceFile@0..74
+                  Directive@0..74
+                    Name@0..4
+                      Word@0..4 "http"
+                    Whitespace@4..5 " "
+                    Block@5..74
+                      LBrace@5..6 "{"
+                      Newline@6..7 "\n"
+                      Whitespace@7..9 "  "
+                      Directive@9..73
+                        Name@9..15
+                          Word@9..15 "server"
+                        Whitespace@15..16 " "
+                        Block@16..73
+                          LBrace@16..17 "{"
+                          Newline@17..18 "\n"
+                          Whitespace@18..22 "    "
+                          Directive@22..56
+                            Name@22..30
+                              Word@22..30 "location"
+                            Whitespace@30..31 " "
+                            Arg@31..32
+                              Word@31..32 "/"
+                            Whitespace@32..33 " "
+                            Block@33..56
+                              LBrace@33..34 "{"
+                              Newline@34..35 "\n"
+                              Whitespace@35..39 "    "
+                              Directive@39..50
+                                Name@39..45
+                                  Word@39..45 "return"
+                                Whitespace@45..46 " "
+                                Arg@46..49
+                                  Word@46..49 "200"
+                                Semicolon@49..50 ";"
+                              Newline@50..51 "\n"
+                              Whitespace@51..55 "    "
+                              RBrace@55..56 "}"
+                          Newline@56..57 "\n"
+                          Whitespace@57..59 "  "
+                          Directive@59..69
+                            Name@59..65
+                              Word@59..65 "listen"
+                            Whitespace@65..66 " "
+                            Arg@66..68
+                              Word@66..68 "80"
+                            Semicolon@68..69 ";"
+                          Newline@69..70 "\n"
+                          Whitespace@70..72 "  "
+                          RBrace@72..73 "}"
+                      Newline@73..74 "\n"
+                error 74..74: unexpected end of file, expecting "}"
+                  hint 33..34: this block is probably the one not closed: going by the indentation, its "}" belongs before line 4
             "#]],
         );
     }
