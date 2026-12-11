@@ -25,7 +25,7 @@ that later changes can be argued against the original reasoning instead of guess
 
 "Asked" rows were settled in the design interview on 2026-12-10 (A21 to A30 in a second round on
 formatter details, A31 to A38 in a third round on the language server and the project, A39 to
-A42 later as noted in the rows). "Default" rows were picked by the author of these docs because
+A45 later as noted in the rows). "Default" rows were picked by the author of these docs because
 they have a conventional answer. They are listed so they can be overruled; the reasoning is in
 the linked document, and the ones most worth a second look are repeated in
 [open-questions.md](open-questions.md).
@@ -76,6 +76,9 @@ the linked document, and the ones most worth a second look are repeated in
 | A40 | byte order mark lexing           | A `BOM` token, then normal lexing even where nginx reads a word (`\uFEFF# x`). Documented, as the `bom` error covers it (2026-12-11)          |
 | A41 | `since` with backports           | First release of the newest unbroken run of releases that had it. Older sightings are reported (directive-db.md, 2026-12-11)                  |
 | A42 | njs, nginx-acme, nginx-otel      | Their `<appeared-in>` is `package_since`, never `since`: no nginx version warnings for them (directive-db.md, 2026-12-11)                     |
+| A43 | blocks without C sources         | `acme_issuer`, `oidc_provider`, `mgmt` open contexts of the set; `match`, `num_map`, `otel_exporter` are tables (directive-db.md, 2026-12-11) |
+| A44 | facts no source states           | `arity`, `repeatable`, `inherit` stay unknown; nothing is built on a guess (directive-db.md, 2026-12-11)                                      |
+| A45 | third-party module data          | contexts, arity, kinds from the module's C sources (`draft-module`), prose from its README; C wins (directive-db.md, 2026-12-11)              |
 
 ### Default (overrule freely)
 
@@ -101,6 +104,3 @@ the linked document, and the ones most worth a second look are repeated in
 | D18 | byte order mark              | a `BOM` token, not a lexer error, then normal lexing (A40). The server reports it, the formatter keeps it  | [syntax.md](syntax.md)                           |
 | D19 | docs/C disagreements         | listed in a committed report next to `nginx.json`, settled by overlays; `gen-db` itself doesn't fail       | [directive-db.md](directive-db.md)               |
 | D20 | block nesting limit          | 100 levels, the rest of the file is one error node, since rowan recurses when hashing and dropping trees   | [syntax.md](syntax.md)                           |
-| D21 | blocks without C sources     | `acme_issuer`, `oidc_provider`, `mgmt` open contexts of the set; `match`, `num_map` are tables             | [directive-db.md](directive-db.md)               |
-| D22 | facts no source states       | `arity`, `repeatable`, `inherit` stay `None` (unknown); nothing is built on a guess                        | [directive-db.md](directive-db.md)               |
-| D23 | third-party module data      | contexts, arity, kinds from the module's C sources (`draft-module`), prose from its README                 | [directive-db.md](directive-db.md)               |
