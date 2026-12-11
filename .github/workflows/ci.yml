@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      # Formatting needs nightly: `.rustfmt.toml` uses nightly-only options.
+      - uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: rustfmt
+
+      - uses: taiki-e/install-action@nextest
+
+      - uses: Swatinem/rust-cache@v2
+
+      # Every alias from `.cargo/config.toml`. `rust-toolchain@nightly` ran last and made nightly
+      # the default, so stable is named explicitly.
+      - run: cargo +nightly fmt --check
+      - run: cargo +stable chk
+      # Workspace lints are `warn`, so CI turns warnings into errors.
+      - run: cargo +stable clp -- -D warnings
+      - run: cargo +stable nextests
+      # nextest runs no doctests.
+      - run: cargo +stable tests --doc
+      - run: cargo +stable docs

@@ -55,22 +55,33 @@ checked against a real nginx instead of a reading of its C code.
 
 - `cargo xtask oracle` takes oracle cases, wraps each snippet in a minimal config for its context
   (`main`, `http`, `server`, `location`, `stream`, ...), runs `nginx -t` in a Docker container
-  (`nginx:<version>`, `openresty/openresty` for Lua cases), and records exit status and the error
-  message.
-- Cases and their recorded results live in `tests/oracle/*.toml`, committed:
+  (`nginx:<version>-alpine`, `openresty/openresty:<version>-alpine` for Lua cases, one container
+  per image for all cases), and records exit status and the error messages.
+- Cases and their recorded results live in `tests/oracle/*.toml`, committed. The oracle writes
+  each result into the case's `[case.recorded]` table, next to the author's `expect`, so a design
+  claim nginx disagrees with fails a test instead of being overwritten. The full format, the
+  contexts and the wrapper are in `tests/oracle/README.md`:
 
   ```toml
+  nginx = "1.30"  # default for the file, image nginx:1.30-alpine
+
   [[case]]
   name = "hash inside word is not a comment"
   context = "http"
-  nginx = "1.27"
   snippet = 'add_header X-A foo#bar;'
   expect = "ok"
+
+  [case.recorded]  # written by `cargo xtask oracle`
+  input = "aea1e485d3570ecd"
+  version = "nginx/1.30.9"
+  status = "ok"
+  messages = []
   ```
 
-- Normal test runs (`cargo nextests`, CI) read the recorded results and need no Docker. Re-running
-  the oracle is a deliberate act after adding cases or bumping the nginx version, and the diff of
-  the recorded results is reviewed like code.
+- Normal test runs (`cargo nextests`, CI) read the recorded results and need no Docker. They
+  fail when a recording is missing, stale (the case's image, context or snippet changed) or
+  disagrees with `expect`. Re-running the oracle is a deliberate act after adding cases or bumping
+  the nginx version, and the diff of the recorded results is reviewed like code.
 - For the request simulator (S15) the oracle starts nginx for real, with each `location` answering
   `return 200 "<id>"`, and sends requests with `curl` inside the container.
 
@@ -98,7 +109,7 @@ Update the status column at the end of each session.
 
 | id  | scope                                                              | roadmap | depends on | status |
 | --- | ------------------------------------------------------------------ | ------- | ---------- | ------ |
-| S1  | foundation: crate merge, CLI skeleton, CI, `xtask`, nginx oracle   | M0      | -          | todo   |
+| S1  | foundation: crate merge, CLI skeleton, CI, `xtask`, nginx oracle   | M0      | -          | done   |
 | S2  | lexer                                                              | M0      | S1         | todo   |
 | S3  | parser, tree, recovery, corpus, fuzzing                            | M0      | S2         | todo   |
 | S4  | directive db: scrapers, `nginx.json`                               | M2      | S1         | todo   |
