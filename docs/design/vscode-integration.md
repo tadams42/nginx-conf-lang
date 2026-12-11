@@ -13,7 +13,7 @@ its debugger integration, its `cargo` integration) has no counterpart here.
 `cargo fmt` is a weaker model. rustfmt runs as a separate process through rust-analyzer, which
 here is the language server calling the formatter library directly (A9). So the extension starts
 one binary, `nginx-conf lsp`. The same binary's `fmt` subcommand covers terminals, CI and
-pre-commit ([cli.md](cli.md)).
+pre-commit ([cli.md](cli.md), and [formatter.md](formatter.md) for the pre-commit hook).
 
 Existing nginx extensions (shanoor's `vscode-nginx`, `vscode-nginx-conf-hint`, the
 `nginx-language-server` Python project) are worth reading for their file associations and

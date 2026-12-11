@@ -164,8 +164,12 @@ location /old {
   found.
 
 All in-file control comments share the `# nginx-conf:` prefix (`allow(...)`, `context=...`,
-`fmt off`, `fmt on`). The formatter treats every such line as a control line and never reflows or
-joins it ([formatter.md](formatter.md)).
+`fmt off`, `fmt on`). A control line is `#`, any spaces or tabs, then `nginx-conf:` (D35), so
+`#nginx-conf: allow(x)` counts too. The formatter treats every such line as a control line and
+never reflows, joins or normalises it ([formatter.md](formatter.md)). The server recognises
+exactly the same lines, by reusing the formatter's predicate (`fmt::comment::control` in the
+library, crate-private until the server needs it), so a line the formatter keeps as a pragma is
+never ignored as one.
 
 ### Pitfall lints (A8, later milestone)
 
