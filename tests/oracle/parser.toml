@@ -1,0 +1,70 @@
+# The parser's errors (docs/design/syntax.md, "Error recovery"), with nginx's messages. Format:
+# tests/oracle/README.md. `crates/nginx-conf-lang/tests/oracle.rs` checks that the parser reports
+# an error for each.
+
+nginx = "1.30"
+
+[[case]]
+name = "block still open at the end of the file"
+context = "http"
+snippet = 'server {'
+expect = "error"
+message = 'unexpected end of file, expecting "}"'
+
+[case.recorded]
+input = "f631978ecee677af"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] unexpected end of file, expecting "}" in the wrapper after the snippet']
+
+[[case]]
+name = "semicolon after a closing brace"
+context = "http"
+snippet = 'server {};'
+expect = "error"
+message = 'unexpected ";"'
+
+[case.recorded]
+input = "d1a648226ecc8db7"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] unexpected ";" at snippet line 1']
+
+[[case]]
+name = "block without a directive"
+context = "http"
+snippet = '{ }'
+expect = "error"
+message = 'unexpected "{"'
+
+[case.recorded]
+input = "619e766eb5dc1141"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] unexpected "{" at snippet line 1']
+
+[[case]]
+name = "closing brace while a directive is open"
+context = "location"
+snippet = 'return 200 x }'
+expect = "error"
+message = 'unexpected "}"'
+
+[case.recorded]
+input = "661c6cbe1aa0114b"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] unexpected "}" at snippet line 1']
+
+[[case]]
+name = "end of the file while a directive is open"
+context = "main"
+snippet = 'worker_processes 1'
+expect = "error"
+message = 'unexpected end of file, expecting ";" or "}"'
+
+[case.recorded]
+input = "e7a83f60f47731cd"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] unexpected end of file, expecting ";" or "}" in the wrapper after the snippet']

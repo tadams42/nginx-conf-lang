@@ -216,7 +216,8 @@ fn lexer_agrees_with_cases() {
 /// Every snippet sits on lines of its own inside the wrapper, so one nginx accepts is a complete
 /// sequence of directives and must parse without errors. One nginx rejects with a syntax error
 /// (`unexpected ...`, `too long ...`, a Lua block error) must not: the wrapper's next token, which
-/// nginx's message may be about, is the end of the snippet's own input.
+/// nginx's message may be about, is the end of the snippet's own input. In `parser.toml`, one of
+/// the parser's messages must be the case's `message`.
 #[test]
 fn parser_agrees_with_cases() {
     const SYNTAX_ERRORS: [&str; 3] = ["] unexpected ", "] too long ", "Lua code block"];
@@ -225,6 +226,7 @@ fn parser_agrees_with_cases() {
     const NOT_EMULATED: [&str; 1] = ["a 4096-byte long comment can fail, depending on the buffer"];
     let mut problems = Vec::new();
     for (path, file) in case_files() {
+        let parser_cases = path.file_name().is_some_and(|name| name == "parser.toml");
         for case in &file.case {
             let Some(recorded) = &case.recorded else {
                 continue;
@@ -237,6 +239,12 @@ fn parser_agrees_with_cases() {
                 .any(|m| SYNTAX_ERRORS.iter().any(|e| m.contains(e)));
             if recorded.status == Expect::Ok && !errors.is_empty() {
                 problems.push(format!("{what}: nginx accepts it, the parser says {errors:?}"));
+            }
+            if parser_cases
+                && let Some(message) = &case.message
+                && !errors.iter().any(|error| &error.message == message)
+            {
+                problems.push(format!("{what}: the parser doesn't say {message:?}: {errors:?}"));
             }
             if syntax_error && errors.is_empty() && !NOT_EMULATED.contains(&case.name.as_str()) {
                 problems.push(format!(
