@@ -1,0 +1,209 @@
+# Implementation plan
+
+How the [roadmap](roadmap.md) gets built: in which sessions, in what order, how each one is
+checked, and the opening prompt for each. The roadmap says _what_. This document says _how_.
+
+## Ground rules
+
+- **One fresh session per row in the session table.** A session starts from the design docs, not
+  from an earlier session's memory. It ends with a commit and an updated status table. Long
+  sessions get summarised and lose detail. Short ones start small and stay focused.
+- **The human coordinates.** Milestone boundaries are where priorities get checked, the result gets
+  tried on real configs, and the next session gets started. No long-running orchestrator.
+- **Few subagents.** Tightly coupled code (lexer + parser, formatter rules) is written in the main
+  session. Subagents are for independent research that returns a conclusion (reading nginx C
+  sources, mapping the nginx.org XML), and for reviews that shouldn't be anchored on the
+  implementer's reasoning.
+- **Parallel sessions only along the dependency graph** below, each in its own git worktree.
+- **Commit on `main`** (personal Rust repository, see the global git policy), in small commits. Run
+  `cargo +nightly fmt`, `cargo clp` and `cargo nextests` plus `cargo tests --doc` before each one.
+- **The docs follow the code.** When implementation shows a design doc is wrong or incomplete, the
+  same commit fixes the doc and, for a real decision, adds a row to the decision log in
+  [README.md](README.md). A decision that changes formatter output or user-facing behaviour goes to
+  the user first.
+- **Never read generated data into context.** `nginx.json` will be megabytes. Query it with `jq` or
+  tests.
+
+## Dependency graph
+
+```text
+S1 foundation ──▶ S2 lexer ──▶ S3 parser ──▶ S6 fmt layout ──▶ S7 fmt comments ──┐
+       │                           │                                              │
+       │                           └──────────────────────────────┐               │
+       └──▶ S4 db scrape ──▶ S5 db overlays ──────────────────────┴──▶ S8 server skeleton
+                                                                                  │
+                                    X1 extension (own repo) ◀──── S9 release ◀────┘
+                                                                                  │
+                                                                     dogfooding checkpoint
+                                                                                  │
+                         S10 ─▶ S11 ─▶ S12 ─▶ S13 ─▶ S14 ─▶ S15 ─▶ S16 ─▶ S17
+                         (X2.. extension sessions run alongside, as server features land)
+```
+
+S4 and S5 (directive database) don't need the parser and can run alongside S2 to S7. The
+extension repository can start once S9 has published a release.
+
+## Verification
+
+Checking is mostly automated, and the checks are built **before** the code they check.
+
+### The nginx oracle (built in S1)
+
+The design rules out running `nginx -t` from the editor (A11), but it is the best test oracle there
+is. Every lexer rule, every "directive allowed here" fact and every request-simulator decision is
+checked against a real nginx instead of a reading of its C code.
+
+- `cargo xtask oracle` takes oracle cases, wraps each snippet in a minimal config for its context
+  (`main`, `http`, `server`, `location`, `stream`, ...), runs `nginx -t` in a Docker container
+  (`nginx:<version>`, `openresty/openresty` for Lua cases), and records exit status and the error
+  message.
+- Cases and their recorded results live in `tests/oracle/*.toml`, committed:
+
+  ```toml
+  [[case]]
+  name = "hash inside word is not a comment"
+  context = "http"
+  nginx = "1.27"
+  snippet = 'add_header X-A foo#bar;'
+  expect = "ok"
+  ```
+
+- Normal test runs (`cargo nextests`, CI) read the recorded results and need no Docker. Re-running
+  the oracle is a deliberate act after adding cases or bumping the nginx version, and the diff of
+  the recorded results is reviewed like code.
+- For the request simulator (S15) the oracle starts nginx for real, with each `location` answering
+  `return 200 "<id>"`, and sends requests with `curl` inside the container.
+
+### Invariants (built in S3 and S6)
+
+Byte-for-byte round trip of the parser, formatter idempotence, token and comment-word equivalence,
+and the 100-column limit. They run over fixtures, the vendored corpus and fuzzed input
+(`proptest` in CI, `cargo-fuzz` on demand), so whole classes of bugs are caught without anyone
+reading output.
+
+### CI (from S1)
+
+A GitHub Actions workflow on every push: `cargo chk`, `cargo clp`, `cargo nextests`,
+`cargo tests --doc`, `cargo +nightly fmt --check`, `cargo docs`. "Done" means green CI.
+
+### Review at milestone end
+
+After each milestone (not each session), run a review in a **fresh** session that gets the diff and
+the relevant design doc, not the implementing session's summary. `/code-review` does this. Then the
+human tries the result on real configurations.
+
+## Session table
+
+Update the status column at the end of each session.
+
+| id  | scope                                                              | roadmap | depends on | status |
+| --- | ------------------------------------------------------------------ | ------- | ---------- | ------ |
+| S1  | foundation: crate merge, CLI skeleton, CI, `xtask`, nginx oracle   | M0      | -          | todo   |
+| S2  | lexer                                                              | M0      | S1         | todo   |
+| S3  | parser, tree, recovery, corpus, fuzzing                            | M0      | S2         | todo   |
+| S4  | directive db: scrapers, `nginx.json`                               | M2      | S1         | todo   |
+| S5  | directive db: model, loader, overlays, third-party, notices        | M2      | S4         | todo   |
+| S6  | formatter: layout, alignment, wrapping, safety net, `fmt` CLI      | M1      | S3         | todo   |
+| S7  | formatter: comments and reflow, pre-commit hook                    | M1      | S6         | todo   |
+| S8  | server skeleton                                                    | M3      | S3, S5, S7 | todo   |
+| S9  | release workflow                                                   | M3      | S8         | todo   |
+| X1  | extension repo: skeleton (own repository)                          | -       | S9         | todo   |
+| S10 | workspace model: roots, include graph, contexts, `nginx-conf.json` | M4      | S8         | todo   |
+| S11 | `ConfigTree` and correctness diagnostics                           | M4      | S10        | todo   |
+| S12 | symbol tables, goto, references, rename                            | M5      | S11        | todo   |
+| S13 | argument completion, links, signature help, code actions, `check`  | M5      | S12        | todo   |
+| S14 | versions, effective values, custom views, regex validation         | M6      | S13        | todo   |
+| S15 | request simulator                                                  | M7      | S11        | todo   |
+| S16 | pitfall lints                                                      | M8      | S14        | todo   |
+| S17 | more modules, `extraDirectives`, scheduled `gen-db`                | M9      | S5         | todo   |
+
+After S9 and X1 comes the **dogfooding checkpoint**: install the extension, use it on real
+configurations for a while, and let what hurts most reorder S10 to S17.
+
+## Session prompts
+
+Every prompt starts with the same preamble:
+
+> Read `CLAUDE.md`, `docs/design/README.md` and `docs/design/implementation-plan.md`. This session
+> is **<id>**. Read only the design docs listed for it. Follow the ground rules in the
+> implementation plan. When done, run the full check, update the status table and any design doc
+> the work proved wrong, and commit.
+
+Then the session-specific part:
+
+**S1. Foundation.** Docs: `architecture.md`, `cli.md`, `roadmap.md`.
+Merge the placeholder crates into `crates/nginx-conf` (bin) with `lsp`, `fmt`, `check`, `simulate`
+subcommands that report "not implemented yet". A bare run prints help. Update `CLAUDE.md`,
+`DEV_NOTES.md`, `README.md` and the `self-clean` alias. Add the `xtask` crate and the `cargo xtask`
+alias. Add the CI workflow. Build `cargo xtask oracle` and the offline oracle test runner as
+described under "Verification", with a handful of seed cases from the lexical rules in `syntax.md`.
+
+**S2. Lexer.** Docs: `syntax.md`.
+Before writing the lexer, have one subagent read `src/core/ngx_conf_file.c` (`ngx_conf_read_token`)
+from the nginx source and report each tokenisation rule with line references. Correct `syntax.md`
+where it differs. Turn every rule into oracle cases, run the oracle, then implement the lexer
+including raw Lua block mode. Every rule has a test backed by an oracle case.
+
+**S3. Parser.** Docs: `syntax.md`, `architecture.md` (testing).
+rowan tree, `SyntaxKind`, typed AST wrappers, the error-recovery table. Round-trip property test
+and a `cargo-fuzz` target. Vendor the corpus with licence files (check each licence first). Every
+corpus file must parse without errors.
+
+**S4. Directive database scrapers.** Docs: `directive-db.md`. Can run alongside S2/S3 in a
+worktree.
+Have one subagent map the structure of the nginx.org XML (directive elements, contexts, appeared-in,
+variable sections, commercial markers) from a few module files and report it, before the scraper is
+written. `cargo xtask gen-db` with the XML scraper, the `ngx_command_t` scraper and version history
+over release tags. Cross-check failures are listed, not silenced. Check the nginx.org `LICENSE`
+again. Don't read `nginx.json` into context, query it.
+
+**S5. Directive database in the library.** Docs: `directive-db.md`.
+The Rust data model, the loader (`LazyLock`, embedded JSON plus TOML overlays), overlays for the
+cross-check failures from S4, `inherit` and `Ref` data for the important directives,
+lua-nginx-module and headers-more definitions, `THIRD_PARTY_NOTICES.md`, a load-time benchmark.
+
+**S6. Formatter, layout.** Docs: `formatter.md` (rules 1 to 25 and 37 to 39, refusals, safety net,
+command line).
+Write the fixture tests for each rule first, then the formatter. Safety net and idempotence checks
+over fixtures and corpus. `nginx-conf fmt` with every option and exit code. Comments in this
+session are only placed and indented (rules 26, 27, 29), not reflowed.
+
+**S7. Formatter, comments.** Docs: `formatter.md` (rules 26 to 36).
+Comment classification, marker normalisation, reflow, the `# nginx-conf: fmt off/on` escape hatch,
+control lines. Fixture tests for every class in the classification table, including adversarial
+ones (commented-out config, tables, URLs, licence headers). `.pre-commit-hooks.yaml`. Then run the
+formatter over the whole corpus and look at the diff for anything a human would object to.
+
+**S8. Server skeleton.** Docs: `language-server.md` (capabilities, settings, semantic tokens),
+`architecture.md` (threading, error handling).
+`nginx-conf lsp`: main loop on `lsp-server`, incremental sync, position encoding, settings from
+`initializationOptions` and `workspace/configuration`, panic isolation. Formatting, syntax
+diagnostics, document symbols, folding, syntactic semantic tokens, directive-name completion and
+directive hover with context from the current file only. A few end-to-end stdio tests.
+
+**S9. Release.** Docs: `vscode-integration.md` (shipping).
+Release workflow on `v*` tags: every target in the table, static musl on Linux, checksums,
+`THIRD_PARTY_NOTICES.md` in each archive, `nginx-conf.schema.json` attached. Do a test release.
+
+**X1. Extension skeleton** (run in the extension's own repository). Docs: this repository's
+`vscode-integration.md`.
+Language contribution, TextMate grammar with embedded Lua, `language-configuration.json`, editor
+defaults, language client starting `nginx-conf lsp`, `server.path`, per-target VSIX packaging from a
+pinned server release.
+
+**S10 to S17.** Same pattern: the preamble, the roadmap section, and the design doc sections they
+implement (`workspace-model.md` for S10 and S11, `language-server.md` sections for the rest). Write
+their specific prompts at the dogfooding checkpoint, when the experience of S1 to S9 can shape
+them. Two notes from now:
+
+- S15 builds the request-simulator oracle (real nginx answering `return 200 "<id>"`) before the
+  matching logic.
+- S17 is the one place where a multi-agent workflow pays off: many independent modules with the same
+  shape of work.
+
+## Review prompt (fresh session, at milestone end)
+
+> Review the changes since `<commit>` against `docs/design/<doc>.md`. Report deviations from the
+> design, missing tests for rules the doc states, and bugs. Don't fix anything yet.
+
+Or run `/code-review` with the same scope.

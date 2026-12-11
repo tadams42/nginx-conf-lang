@@ -6,18 +6,19 @@ the shared library `nginx-conf-lang`. Nothing here is implemented yet. These doc
 starting point for implementation, and they record why each choice was made so that later changes
 can be argued against the original reasoning instead of guessed at.
 
-| document                                       | covers                                                       |
-| ---------------------------------------------- | ------------------------------------------------------------ |
-| [architecture.md](architecture.md)             | crate and module layout, data flow, threading, testing       |
-| [syntax.md](syntax.md)                         | nginx lexical rules, lossless CST, error recovery            |
-| [directive-db.md](directive-db.md)             | directive/variable knowledge base, where its data comes from |
-| [workspace-model.md](workspace-model.md)       | roots, include graph, how a file learns its context          |
-| [language-server.md](language-server.md)       | every LSP feature, diagnostics, custom requests              |
-| [formatter.md](formatter.md)                   | exact formatting rules, comment reflow, CLI                  |
-| [cli.md](cli.md)                               | the `nginx-conf` executable and its subcommands              |
-| [vscode-integration.md](vscode-integration.md) | what the separate VS Code extension needs from this repo     |
-| [roadmap.md](roadmap.md)                       | milestones in implementation order                           |
-| [open-questions.md](open-questions.md)         | defaults picked without asking, still open to change         |
+| document                                         | covers                                                         |
+| ------------------------------------------------ | -------------------------------------------------------------- |
+| [architecture.md](architecture.md)               | crate and module layout, data flow, threading, testing         |
+| [syntax.md](syntax.md)                           | nginx lexical rules, lossless CST, error recovery              |
+| [directive-db.md](directive-db.md)               | directive/variable knowledge base, where its data comes from   |
+| [workspace-model.md](workspace-model.md)         | roots, include graph, how a file learns its context            |
+| [language-server.md](language-server.md)         | every LSP feature, diagnostics, custom requests                |
+| [formatter.md](formatter.md)                     | exact formatting rules, comment reflow, CLI                    |
+| [cli.md](cli.md)                                 | the `nginx-conf` executable and its subcommands                |
+| [vscode-integration.md](vscode-integration.md)   | what the separate VS Code extension needs from this repo       |
+| [roadmap.md](roadmap.md)                         | milestones in implementation order                             |
+| [implementation-plan.md](implementation-plan.md) | sessions, order, verification, opening prompt for each session |
+| [open-questions.md](open-questions.md)           | defaults picked without asking, still open to change           |
 
 ## Decision log
 
