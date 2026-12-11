@@ -1,0 +1,213 @@
+# Where the nginx.org documentation and the C sources disagree, or a fact needs a
+# decision. Written by `cargo xtask gen-db`, don't edit. Each entry is settled by an
+# overlay (data/overlays/) or by a fix to the scraper.
+#
+# Sources: nginx 1.31.11 (release-1.31.11), nginx.org 6fbb60f39a88, njs 1.0.3
+# 171 entries
+
+## arity: C allows counts the docs don't show (8)
+
+ngx_http_geoip_module geoip_city: docs 1..1, C 1..2: geoip_city file;
+ngx_http_geoip_module geoip_country: docs 1..1, C 1..2: geoip_country file;
+ngx_http_geoip_module geoip_org: docs 1..1, C 1..2: geoip_org file;
+ngx_http_stub_status_module stub_status: docs 0..0, C 0..1: stub_status;
+ngx_http_tunnel_module tunnel_bind: docs 1..1, C 1..2: tunnel_bind address | off;
+ngx_stream_geoip_module geoip_city: docs 1..1, C 1..2: geoip_city file;
+ngx_stream_geoip_module geoip_country: docs 1..1, C 1..2: geoip_country file;
+ngx_stream_geoip_module geoip_org: docs 1..1, C 1..2: geoip_org file;
+
+## arity: docs allow counts C rejects (29)
+
+ngx_http_core_module keepalive_disable: docs 1..*, C 1..2: keepalive_disable none | browser ...;
+ngx_http_dav_module dav_access: docs 1..*, C 1..3: dav_access users:permissions ...;
+ngx_http_fastcgi_module fastcgi_store_access: docs 1..*, C 1..3: fastcgi_store_access users:permissions ...;
+ngx_http_grpc_module grpc_ssl_protocols: docs 0..6, C 1..*: grpc_ssl_protocols [SSLv2] [SSLv3] [TLSv1] [TLSv1.1] [TLSv1.2] [TLSv1.3];
+ngx_http_js_module js_fetch_protocols: docs 0..4, C 1..*: js_fetch_protocols [TLSv1] [TLSv1.1] [TLSv1.2] [TLSv1.3];
+ngx_http_js_module js_import: docs 1..3, C [1, 3]: js_import module.js | export_name from module.js;
+ngx_http_js_module js_load_http_native_module: docs 1..3, C [1, 3]: js_load_http_native_module path [as name];
+ngx_http_js_module js_preload_object: docs 1..3, C [1, 3]: js_preload_object name.json | name from file.json;
+ngx_http_limit_req_module limit_req_zone: docs 3..4, C 3..3: limit_req_zone key zone=name:size rate=rate [sync];
+ngx_http_proxy_module proxy_cookie_flags: docs 1..*, C 1..4: proxy_cookie_flags off | cookie [flag ...];
+ngx_http_proxy_module proxy_ssl_protocols: docs 0..6, C 1..*: proxy_ssl_protocols [SSLv2] [SSLv3] [TLSv1] [TLSv1.1] [TLSv1.2] [TLSv1.3];
+ngx_http_proxy_module proxy_store_access: docs 1..*, C 1..3: proxy_store_access users:permissions ...;
+ngx_http_scgi_module scgi_store_access: docs 1..*, C 1..3: scgi_store_access users:permissions ...;
+ngx_http_ssl_module ssl_ocsp_cache: docs 0..1, C 1..1: ssl_ocsp_cache off | [shared:name:size];
+ngx_http_ssl_module ssl_protocols: docs 0..6, C 1..*: ssl_protocols [SSLv2] [SSLv3] [TLSv1] [TLSv1.1] [TLSv1.2] [TLSv1.3];
+ngx_http_ssl_module ssl_session_cache: docs 0..2, C 1..2: ssl_session_cache off | none | [builtin[:size]] [shared:name:size];
+ngx_http_userid_module userid_flags: docs 1..*, C 1..3: userid_flags off | flag ...;
+ngx_http_uwsgi_module uwsgi_ssl_protocols: docs 0..6, C 1..*: uwsgi_ssl_protocols [SSLv2] [SSLv3] [TLSv1] [TLSv1.1] [TLSv1.2] [TLSv1.3];
+ngx_http_uwsgi_module uwsgi_store_access: docs 1..*, C 1..3: uwsgi_store_access users:permissions ...;
+ngx_mail_ssl_module ssl_protocols: docs 0..6, C 1..*: ssl_protocols [SSLv2] [SSLv3] [TLSv1] [TLSv1.1] [TLSv1.2] [TLSv1.3];
+ngx_mail_ssl_module ssl_session_cache: docs 0..2, C 1..2: ssl_session_cache off | none | [builtin[:size]] [shared:name:size];
+ngx_stream_js_module js_fetch_protocols: docs 0..4, C 1..*: js_fetch_protocols [TLSv1] [TLSv1.1] [TLSv1.2] [TLSv1.3];
+ngx_stream_js_module js_import: docs 1..3, C [1, 3]: js_import module.js | export_name from module.js;
+ngx_stream_js_module js_load_stream_native_module: docs 1..3, C [1, 3]: js_load_stream_native_module path [as name];
+ngx_stream_js_module js_preload_object: docs 1..3, C [1, 3]: js_preload_object name.json | name from file.json;
+ngx_stream_proxy_module proxy_ssl_protocols: docs 0..6, C 1..*: proxy_ssl_protocols [SSLv2] [SSLv3] [TLSv1] [TLSv1.1] [TLSv1.2] [TLSv1.3];
+ngx_stream_ssl_module ssl_ocsp_cache: docs 0..1, C 1..1: ssl_ocsp_cache off | [shared:name:size];
+ngx_stream_ssl_module ssl_protocols: docs 0..6, C 1..*: ssl_protocols [SSLv2] [SSLv3] [TLSv1] [TLSv1.1] [TLSv1.2] [TLSv1.3];
+ngx_stream_ssl_module ssl_session_cache: docs 0..2, C 1..2: ssl_session_cache off | none | [builtin[:size]] [shared:name:size];
+
+## block body unknown (no C handler to read it from) (8)
+
+ngx_http_acme_module acme_issuer
+ngx_http_num_map_module num_map
+ngx_http_oidc_module oidc_provider
+ngx_http_upstream_hc_module match
+ngx_mgmt_module mgmt
+ngx_otel_module otel_exporter
+ngx_stream_num_map_module num_map
+ngx_stream_upstream_hc_module match
+
+## context not in the design's context set (43)
+
+ngx_http_acme_module accept_terms_of_service: http-acme-issuer
+ngx_http_acme_module account_key: http-acme-issuer
+ngx_http_acme_module challenge: http-acme-issuer
+ngx_http_acme_module common_name_in_csr: http-acme-issuer
+ngx_http_acme_module contact: http-acme-issuer
+ngx_http_acme_module external_account_key: http-acme-issuer
+ngx_http_acme_module preferred_chain: http-acme-issuer
+ngx_http_acme_module profile: http-acme-issuer
+ngx_http_acme_module ssl_trusted_certificate: http-acme-issuer
+ngx_http_acme_module ssl_verify: http-acme-issuer
+ngx_http_acme_module state_path: http-acme-issuer
+ngx_http_acme_module uri: http-acme-issuer
+ngx_http_oidc_module client_id: http-oidc-provider
+ngx_http_oidc_module client_secret: http-oidc-provider
+ngx_http_oidc_module config_url: http-oidc-provider
+ngx_http_oidc_module cookie_name: http-oidc-provider
+ngx_http_oidc_module extra_auth_args: http-oidc-provider
+ngx_http_oidc_module frontchannel_logout_uri: http-oidc-provider
+ngx_http_oidc_module issuer: http-oidc-provider
+ngx_http_oidc_module logout_token_hint: http-oidc-provider
+ngx_http_oidc_module logout_uri: http-oidc-provider
+ngx_http_oidc_module pkce: http-oidc-provider
+ngx_http_oidc_module post_logout_uri: http-oidc-provider
+ngx_http_oidc_module redirect_uri: http-oidc-provider
+ngx_http_oidc_module scope: http-oidc-provider
+ngx_http_oidc_module session_store: http-oidc-provider
+ngx_http_oidc_module session_sync_leeway: http-oidc-provider
+ngx_http_oidc_module session_timeout: http-oidc-provider
+ngx_http_oidc_module ssl_crl: http-oidc-provider
+ngx_http_oidc_module ssl_trusted_certificate: http-oidc-provider
+ngx_http_oidc_module userinfo: http-oidc-provider
+ngx_mgmt_module enforce_initial_report: core-mgmt
+ngx_mgmt_module license_pending_token: core-mgmt
+ngx_mgmt_module license_token: core-mgmt
+ngx_mgmt_module proxy: core-mgmt
+ngx_mgmt_module proxy_password: core-mgmt
+ngx_mgmt_module proxy_username: core-mgmt
+ngx_mgmt_module resolver: core-mgmt
+ngx_mgmt_module ssl_crl: core-mgmt
+ngx_mgmt_module ssl_trusted_certificate: core-mgmt
+ngx_mgmt_module ssl_verify: core-mgmt
+ngx_mgmt_module state_path: core-mgmt
+ngx_mgmt_module usage_report: core-mgmt
+
+## contexts differ (2)
+
+ngx_http_fastcgi_module fastcgi_split_path_info: docs only [], C only [http http-server]
+ngx_http_secure_link_module secure_link_secret: docs only [], C only [http http-server]
+
+## documented, not in the C sources (2)
+
+ngx_http_js_module js_include (not in any njs release)
+ngx_stream_js_module js_include (not in any njs release)
+
+## documented, removed from nginx (3)
+
+ngx_http_limit_conn_module limit_zone: 0.5.6 to 1.7.6
+ngx_http_ssl_module ssl: 0.1.0 to 1.25.1
+ngx_mail_ssl_module ssl: 0.1.44 to 1.25.1
+
+## history: also in older releases, before a gap (since is after the gap) (38)
+
+ngx_core_module worker_aio_requests: since 1.1.4, also in 1.0.7, missing from 1.1.0-1.1.3
+ngx_http_addition_module addition_types: since 0.8.16, also in 0.7.65, missing from 0.8.0-0.8.15
+ngx_http_core_module chunked_transfer_encoding: since 0.8.35, also in 0.7.66, missing from 0.8.0-0.8.34
+ngx_http_core_module if_modified_since: since 0.7.24, also in 0.6.36, missing from 0.7.0-0.7.23
+ngx_http_core_module keepalive_requests: since 0.7.60, also in 0.6.38, missing from 0.7.0-0.7.59
+ngx_http_core_module max_ranges: since 1.1.2, also in 1.0.7, missing from 1.1.0-1.1.1
+ngx_http_core_module merge_slashes: since 0.6.15, also in 0.5.34, missing from 0.6.0-0.6.14
+ngx_http_core_module server_tokens: since 0.6.15, also in 0.5.34, missing from 0.6.0-0.6.14
+ngx_http_core_module try_files: since 0.7.27, also in 0.6.36, missing from 0.7.0-0.7.26
+ngx_http_fastcgi_module fastcgi_no_cache: since 0.8.38, also in 0.7.66, missing from 0.8.0-0.8.37
+ngx_http_fastcgi_module fastcgi_store: since 0.6.3, also in 0.5.31, missing from 0.6.0-0.6.2
+ngx_http_fastcgi_module fastcgi_store_access: since 0.6.4, also in 0.5.31, missing from 0.6.0-0.6.3
+ngx_http_geoip_module geoip_city: since 0.8.6, also in 0.7.63, missing from 0.8.0-0.8.5
+ngx_http_geoip_module geoip_country: since 0.8.6, also in 0.7.63, missing from 0.8.0-0.8.5
+ngx_http_gzip_module gzip_vary: since 0.6.15, also in 0.5.34, missing from 0.6.0-0.6.14
+ngx_http_image_filter_module image_filter_sharpen: since 1.1.8, also in 1.0.11, missing from 1.1.0-1.1.7
+ngx_http_image_filter_module image_filter_transparency: since 0.8.16, also in 0.7.63, missing from 0.8.0-0.8.15
+ngx_http_limit_conn_module limit_conn_log_level: since 0.8.18, also in 0.7.63, missing from 0.8.0-0.8.17
+ngx_http_limit_req_module limit_req_log_level: since 0.8.18, also in 0.7.63, missing from 0.8.0-0.8.17
+ngx_http_mp4_module mp4: since 1.1.3, also in 1.0.7, missing from 1.1.0-1.1.2
+ngx_http_mp4_module mp4_buffer_size: since 1.1.3, also in 1.0.7, missing from 1.1.0-1.1.2
+ngx_http_mp4_module mp4_max_buffer_size: since 1.1.3, also in 1.0.7, missing from 1.1.0-1.1.2
+ngx_http_proxy_module proxy_cache: since 0.7.44, also in 0.1.0, missing from 0.3.36-0.3.61 0.4.0-0.4.14 0.5.0-0.5.38 0.6.0-0.6.39 0.7.0-0.7.43
+ngx_http_proxy_module proxy_cache_path: since 0.7.44, also in 0.1.0, missing from 0.1.13-0.1.45 0.2.0-0.2.6 0.3.0-0.3.61 0.4.0-0.4.14 0.5.0-0.5.38 0.6.0-0.6.39 0.7.0-0.7.43
+ngx_http_proxy_module proxy_no_cache: since 0.8.38, also in 0.7.66, missing from 0.8.0-0.8.37
+ngx_http_proxy_module proxy_store: since 0.6.3, also in 0.5.31, missing from 0.6.0-0.6.2
+ngx_http_proxy_module proxy_store_access: since 0.6.4, also in 0.5.31, missing from 0.6.0-0.6.3
+ngx_http_scgi_module scgi_buffering: since 1.1.5, also in 1.0.9, missing from 1.1.0-1.1.4
+ngx_http_ssl_module ssl_crl: since 0.8.7, also in 0.7.63, missing from 0.8.0-0.8.6
+ngx_http_ssl_module ssl_session_cache: since 0.8.7, also in 0.7.63, missing from 0.8.0-0.8.6
+ngx_http_ssl_module ssl_session_timeout: since 0.8.7, also in 0.7.63, missing from 0.8.0-0.8.6
+ngx_http_upstream_module least_conn: since 1.3.1, also in 1.2.2, missing from 1.3.0
+ngx_http_uwsgi_module uwsgi_buffering: since 1.1.5, also in 1.0.9, missing from 1.1.0-1.1.4
+ngx_mail_imap_module imap_auth: since 0.6.5, also in 0.5.32, missing from 0.6.0-0.6.4
+ngx_mail_smtp_module smtp_client_buffer: since 0.6.12, also in 0.5.33, missing from 0.6.0-0.6.11
+ngx_mail_smtp_module smtp_greeting_delay: since 0.6.12, also in 0.5.33, missing from 0.6.0-0.6.11
+ngx_mail_ssl_module ssl_session_cache: since 0.8.7, also in 0.7.63, missing from 0.8.0-0.8.6
+ngx_mail_ssl_module ssl_session_timeout: since 0.8.7, also in 0.7.63, missing from 0.8.0-0.8.6
+
+## history: first release differs from <appeared-in> (10)
+
+ngx_http_addition_module addition_types: history 0.8.16, docs 0.7.9
+ngx_http_core_module keepalive_requests: history 0.7.60, docs 0.8.0
+ngx_http_core_module limit_rate_after: history 0.7.63, docs 0.8.0
+ngx_http_geoip_module geoip_proxy: history 1.2.2, docs 1.3.0 1.2.1
+ngx_http_geoip_module geoip_proxy_recursive: history 1.2.2, docs 1.3.0 1.2.1
+ngx_http_realip_module real_ip_recursive: history 1.2.2, docs 1.3.0 1.2.1
+ngx_http_upstream_module least_time: history 1.31.0, docs 1.7.10
+ngx_http_upstream_module sticky: history 1.29.6, docs 1.5.7
+ngx_http_v2_module http2_body_preread_size: history 1.10.2, docs 1.11.0
+ngx_stream_upstream_module least_time: history 1.31.0, docs 1.7.11
+
+## in the C sources, not documented (23)
+
+ngx_devpoll_module devpoll_changes (src/event/modules/ngx_devpoll_module.c)
+ngx_devpoll_module devpoll_events (src/event/modules/ngx_devpoll_module.c)
+ngx_epoll_module epoll_events (src/event/modules/ngx_epoll_module.c)
+ngx_eventport_module eventport_events (src/event/modules/ngx_eventport_module.c)
+ngx_http_core_module open_file_cache_events (src/http/ngx_http_core_module.c)
+ngx_http_core_module post_action (src/http/ngx_http_core_module.c)
+ngx_http_degradation_module degradation (src/http/modules/ngx_http_degradation_module.c)
+ngx_http_degradation_module degrade (src/http/modules/ngx_http_degradation_module.c)
+ngx_http_gzip_filter_module gzip_hash (src/http/modules/ngx_http_gzip_filter_module.c)
+ngx_http_gzip_filter_module gzip_no_buffer (src/http/modules/ngx_http_gzip_filter_module.c)
+ngx_http_gzip_filter_module gzip_window (src/http/modules/ngx_http_gzip_filter_module.c)
+ngx_http_gzip_filter_module postpone_gzipping (src/http/modules/ngx_http_gzip_filter_module.c)
+ngx_http_js_module js_context_reuse_max_size (nginx/ngx_http_js_module.c)
+ngx_http_ssi_filter_module ssi_ignore_recycled_buffers (src/http/modules/ngx_http_ssi_filter_module.c)
+ngx_http_uwsgi_module uwsgi_string (src/http/modules/ngx_http_uwsgi_module.c)
+ngx_http_v2_module http2_pool_size (src/http/v2/ngx_http_v2_module.c)
+ngx_http_v2_module http2_streams_index_size (src/http/v2/ngx_http_v2_module.c)
+ngx_kqueue_module kqueue_changes (src/event/modules/ngx_kqueue_module.c)
+ngx_kqueue_module kqueue_events (src/event/modules/ngx_kqueue_module.c)
+ngx_mail_proxy_module proxy (src/mail/ngx_mail_proxy_module.c)
+ngx_stream_js_module js_context_reuse_max_size (nginx/ngx_stream_js_module.c)
+ngx_stream_proxy_module proxy_downstream_buffer (src/stream/ngx_stream_proxy_module.c)
+ngx_stream_proxy_module proxy_upstream_buffer (src/stream/ngx_stream_proxy_module.c)
+
+## no C sources scanned: separately distributed module (2)
+
+ngx_http_acme_module (15 directives)
+ngx_otel_module (7 directives)
+
+## obsolete in the prose only (3)
+
+ngx_http_js_module js_include
+ngx_stream_js_module js_include
+ngx_stream_mqtt_filter_module mqtt_rewrite_buffer_size

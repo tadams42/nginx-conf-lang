@@ -1,0 +1,371 @@
+# Facts `cargo xtask gen-db` derives from the nginx C sources, checked against nginx itself. Format:
+# tests/oracle/README.md. `crates/nginx-conf-lang/tests/nginx_json.rs` reads the case names, so keep
+# them in one of two shapes:
+#
+# - "repeat <directive>": the snippet repeats the directive. A recorded "ok" means `nginx.json`
+#   must say `repeatable: true`, "error" means `repeatable: false`.
+# - "context <directive> in <context>": the snippet uses the directive in the wrapper context. The
+#   recorded status says whether `nginx.json` must list that context for the directive.
+
+nginx = "1.30"
+
+# --- repeatability, one case per kind of slot handler ---------------------------------------------
+
+[[case]]
+name = "repeat gzip"  # ngx_conf_set_flag_slot
+context = "http"
+snippet = '''
+gzip on;
+gzip off;
+'''
+expect = "error"
+message = "is duplicate"
+
+[case.recorded]
+input = "247b0521a50032ff"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] "gzip" directive is duplicate at snippet line 2']
+
+[[case]]
+name = "repeat gzip_http_version"  # ngx_conf_set_enum_slot
+context = "http"
+snippet = '''
+gzip_http_version 1.0;
+gzip_http_version 1.1;
+'''
+expect = "error"
+message = "is duplicate"
+
+[case.recorded]
+input = "3c2c9c9c393b5f52"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] "gzip_http_version" directive is duplicate at snippet line 2']
+
+[[case]]
+name = "repeat client_max_body_size"  # ngx_conf_set_off_slot
+context = "http"
+snippet = '''
+client_max_body_size 1m;
+client_max_body_size 2m;
+'''
+expect = "error"
+message = "is duplicate"
+
+[case.recorded]
+input = "f0545ebcfc9f87d6"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] "client_max_body_size" directive is duplicate at snippet line 2']
+
+[[case]]
+name = "repeat send_timeout"  # ngx_conf_set_msec_slot
+context = "http"
+snippet = '''
+send_timeout 10s;
+send_timeout 20s;
+'''
+expect = "error"
+message = "is duplicate"
+
+[case.recorded]
+input = "b39eb2e2f2ddf0e0"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] "send_timeout" directive is duplicate at snippet line 2']
+
+[[case]]
+name = "repeat gzip_buffers"  # ngx_conf_set_bufs_slot
+context = "http"
+snippet = '''
+gzip_buffers 4 8k;
+gzip_buffers 8 8k;
+'''
+expect = "error"
+message = "is duplicate"
+
+[case.recorded]
+input = "406fefbe9c068125"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] "gzip_buffers" directive is duplicate at snippet line 2']
+
+[[case]]
+name = "repeat proxy_hide_header"  # ngx_conf_set_str_array_slot
+context = "http"
+snippet = '''
+proxy_hide_header X-A;
+proxy_hide_header X-B;
+'''
+expect = "ok"
+
+[case.recorded]
+input = "44ceda9f0c6c8acc"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "repeat proxy_set_header"  # ngx_conf_set_keyval_slot
+context = "http"
+snippet = '''
+proxy_set_header X-A 1;
+proxy_set_header X-B 2;
+'''
+expect = "ok"
+
+[case.recorded]
+input = "6135254405c83ed9"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "repeat gzip_proxied"  # ngx_conf_set_bitmask_slot: ORs the values together
+context = "http"
+snippet = '''
+gzip_proxied expired;
+gzip_proxied no-cache;
+'''
+expect = "ok"
+
+[case.recorded]
+input = "7a5e6ee1411ce0e6"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "repeat proxy_no_cache"  # ngx_http_set_predicate_slot
+context = "http"
+snippet = '''
+proxy_no_cache $arg_a;
+proxy_no_cache $arg_b;
+'''
+expect = "ok"
+
+[case.recorded]
+input = "2c748ab741befc04"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "repeat gzip_types"  # ngx_http_types_slot
+context = "http"
+snippet = '''
+gzip_types text/a;
+gzip_types text/b;
+'''
+expect = "ok"
+
+[case.recorded]
+input = "372546ce50349c3c"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "repeat proxy_pass"  # custom handler that returns "is duplicate"
+context = "location"
+snippet = '''
+proxy_pass http://127.0.0.1:9;
+proxy_pass http://127.0.0.1:9;
+'''
+expect = "error"
+message = "is duplicate"
+
+[case.recorded]
+input = "a0d99bebbba4121a"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] "proxy_pass" directive is duplicate at snippet line 2']
+
+# --- contexts --------------------------------------------------------------------------------------
+
+[[case]]
+name = "context proxy_pass in location"
+context = "location"
+snippet = 'proxy_pass http://127.0.0.1:9;'
+expect = "ok"
+
+[case.recorded]
+input = "c78e870ebdab36cd"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "context proxy_pass in if"
+context = "if"
+snippet = 'proxy_pass http://127.0.0.1:9;'
+expect = "ok"
+
+[case.recorded]
+input = "b1d9c1885f3c6aed"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "context proxy_pass in server"
+context = "server"
+snippet = 'proxy_pass http://127.0.0.1:9;'
+expect = "error"
+message = "is not allowed here"
+
+[case.recorded]
+input = "d05ea2c5678ded81"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] "proxy_pass" directive is not allowed here at snippet line 1']
+
+[[case]]
+name = "context worker_connections in events"
+context = "events"
+snippet = 'worker_connections 64;'
+expect = "ok"
+
+[case.recorded]
+input = "9823440b5db166fd"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "context worker_connections in http"
+context = "http"
+snippet = 'worker_connections 64;'
+expect = "error"
+message = "is not allowed here"
+
+[case.recorded]
+input = "a9826945b89069ee"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] "worker_connections" directive is not allowed here at snippet line 1']
+
+[[case]]
+name = "context sendfile in if"
+context = "if"
+snippet = 'sendfile on;'
+expect = "ok"
+
+[case.recorded]
+input = "e542d31cd3268ac2"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "context root in if"
+context = "if"
+snippet = 'root /tmp;'
+expect = "ok"
+
+[case.recorded]
+input = "99bb0dffb8b10813"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "context alias in if"
+context = "if"
+snippet = 'alias /tmp/;'
+expect = "error"
+message = "is not allowed here"
+
+[case.recorded]
+input = "17995b51a7723180"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] "alias" directive is not allowed here at snippet line 1']
+
+[[case]]
+name = "context keepalive in upstream"
+context = "upstream"
+snippet = 'keepalive 8;'
+expect = "ok"
+
+[case.recorded]
+input = "80e3f12d672492c5"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "context keepalive in server"
+context = "server"
+snippet = 'keepalive 8;'
+expect = "error"
+message = "is not allowed here"
+
+[case.recorded]
+input = "3e2971315236a68b"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] "keepalive" directive is not allowed here at snippet line 1']
+
+[[case]]
+name = "context proxy_timeout in stream-server"
+context = "stream-server"
+snippet = 'proxy_timeout 5s;'
+expect = "ok"
+
+[case.recorded]
+input = "f712e4791dd915b0"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "context proxy_timeout in location"
+context = "location"
+snippet = 'proxy_timeout 5s;'
+expect = "error"
+message = "is not allowed here"  # not "unknown": nginx knows every module's directive names
+
+[case.recorded]
+input = "8b037fc3cad305c1"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] "proxy_timeout" directive is not allowed here at snippet line 1']
+
+[[case]]
+name = "context include in upstream"
+context = "upstream"
+snippet = 'include /dev/null;'
+expect = "ok"
+
+[case.recorded]
+input = "6c238dd8d03951e7"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "context set in server"
+context = "server"
+snippet = 'set $a 1;'
+expect = "ok"
+
+[case.recorded]
+input = "c4f61c593ead085d"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "context set in http"
+context = "http"
+snippet = 'set $a 1;'
+expect = "error"
+message = "is not allowed here"
+
+[case.recorded]
+input = "933504eab3716382"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] "set" directive is not allowed here at snippet line 1']
