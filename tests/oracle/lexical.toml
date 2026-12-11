@@ -546,3 +546,19 @@ input = "55ad7a46589d8ec7"
 version = "nginx/1.30.9"
 status = "error"
 messages = ['[emerg] unknown directive "﻿worker_processes" at snippet line 1']
+
+[[case]]
+name = "byte order mark: a hash after it is part of the first word, not a comment"
+# nginx reads the directive `\uFEFF#` with the arguments `c`, `worker_processes` and `1`. The
+# lexer reads a comment (D18): the file is wrong either way, and the server reports the BOM.
+context = "main"
+snippet = "\uFEFF# c\nworker_processes 1;"
+expect = "error"
+message = "unknown directive \"\uFEFF#\""
+lex = ['Bom', 'Comment # c', 'Word worker_processes', 'Word 1', ';']
+
+[case.recorded]
+input = "5c18ad2015841599"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] unknown directive "﻿#" at snippet line 2']

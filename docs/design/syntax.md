@@ -208,9 +208,16 @@ the parser.
 nginx reads bytes. The parser works on `&str`. A file that is not valid UTF-8 is decoded lossily
 for the server with a warning diagnostic on line 1. The formatter refuses to touch it.
 
-A UTF-8 byte order mark is not skipped by nginx: it becomes part of the first directive name,
-which makes it unknown (confirmed by an oracle case). The lexer emits it as a `BOM` token without
-an error, the server reports it as an error (A39), and the formatter leaves it alone (removing it is a quick fix,
+A UTF-8 byte order mark is not skipped by nginx: it is the start of the first token, which nginx
+then reads as a word whatever follows. `\uFEFFworker_processes 1;` has an unknown directive name,
+and `\uFEFF# note` is the directive `\uFEFF#` with the comment's words as arguments (both
+confirmed by oracle cases).
+
+The lexer emits the BOM as a `BOM` token without an error and lexes the rest as if it were not
+there (D18), so `# note` after it is a comment. When anything but a word byte follows the BOM (a
+`#`, a quote, `;`, `{`, `}` or whitespace), its tokens differ from nginx's. The file is rejected
+either way: the server reports the BOM as an error (A39), and removing it, which is the quick fix,
+makes the lexer's tokens nginx's. The formatter leaves the BOM alone (removing it is a quick fix,
 not a formatting decision). Only a BOM at the very start is a `BOM` token. Anywhere else U+FEFF
 is a word character, as it is for nginx.
 
