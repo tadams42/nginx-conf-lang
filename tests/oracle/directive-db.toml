@@ -184,6 +184,38 @@ version = "nginx/1.30.9"
 status = "error"
 messages = ['[emerg] "proxy_pass" directive is duplicate at snippet line 2']
 
+[[case]]
+name = "repeat client_body_buffer_size"  # ngx_conf_set_size_slot
+context = "http"
+snippet = '''
+client_body_buffer_size 8k;
+client_body_buffer_size 16k;
+'''
+expect = "error"
+message = "is duplicate"
+
+[case.recorded]
+input = "0c211962d8cc2722"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] "client_body_buffer_size" directive is duplicate at snippet line 2']
+
+[[case]]
+name = "repeat ssl_session_timeout"  # ngx_conf_set_sec_slot
+context = "http"
+snippet = '''
+ssl_session_timeout 5m;
+ssl_session_timeout 10m;
+'''
+expect = "error"
+message = "is duplicate"
+
+[case.recorded]
+input = "e0bb0b98a2f33977"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] "ssl_session_timeout" directive is duplicate at snippet line 2']
+
 # --- contexts --------------------------------------------------------------------------------------
 
 [[case]]
@@ -371,6 +403,118 @@ input = "933504eab3716382"
 version = "nginx/1.30.9"
 status = "error"
 messages = ['[emerg] "set" directive is not allowed here at snippet line 1']
+
+[[case]]
+name = "context return in if-in-server"
+context = "if-in-server"
+snippet = 'return 200;'
+expect = "ok"
+
+[case.recorded]
+input = "70dec4af5a1d2921"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "context proxy_pass in if-in-server"
+context = "if-in-server"
+snippet = 'proxy_pass http://127.0.0.1:9;'
+expect = "error"
+message = "is not allowed here"
+
+[case.recorded]
+input = "ac617764498e1b89"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] "proxy_pass" directive is not allowed here at snippet line 1']
+
+[[case]]
+name = "context allow in limit-except"
+context = "limit-except"
+snippet = 'allow 127.0.0.1;'
+expect = "ok"
+
+[case.recorded]
+input = "1f2698748f2a6745"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "context proxy_pass in limit-except"
+context = "limit-except"
+snippet = 'proxy_pass http://127.0.0.1:9;'
+expect = "ok"
+
+[case.recorded]
+input = "4f819dbcb81cc879"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "context root in limit-except"
+context = "limit-except"
+snippet = 'root /tmp;'
+expect = "error"
+message = "is not allowed here"
+
+[case.recorded]
+input = "8ad5b64201f882bf"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] "root" directive is not allowed here at snippet line 1']
+
+[[case]]
+name = "context auth_http in mail"
+context = "mail"
+snippet = 'auth_http 127.0.0.1:9;'
+expect = "ok"
+
+[case.recorded]
+input = "58ad680bf1133ae4"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "context listen in mail"
+context = "mail"
+snippet = 'listen 127.0.0.1:10;'
+expect = "error"
+message = "is not allowed here"
+
+[case.recorded]
+input = "1079f94299cc594a"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] "listen" directive is not allowed here at snippet line 1']
+
+[[case]]
+name = "context timeout in mail-server"
+context = "mail-server"
+snippet = 'timeout 5s;'
+expect = "ok"
+
+[case.recorded]
+input = "267e347c94957806"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "context gzip in mail-server"
+context = "mail-server"
+snippet = 'gzip on;'
+expect = "error"
+message = "is not allowed here"
+
+[case.recorded]
+input = "6925efdc5416e78e"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] "gzip" directive is not allowed here at snippet line 1']
 
 # --- overlays: arity and contexts where the docs and C disagree (overlays/cross-check.toml) ---
 

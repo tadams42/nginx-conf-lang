@@ -68,3 +68,29 @@ input = "e7a83f60f47731cd"
 version = "nginx/1.30.9"
 status = "error"
 messages = ['[emerg] unexpected end of file, expecting ";" or "}" in the wrapper after the snippet']
+
+[[case]]
+name = "closing brace with no block to close"
+context = "main"
+snippet = '}'
+expect = "error"
+message = 'unexpected "}"'
+
+[case.recorded]
+input = "fb2d5508eabe3091"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] unexpected "}" at snippet line 1']
+
+[[case]]
+name = "semicolon with no directive"
+context = "main"
+snippet = ';'
+expect = "error"
+message = 'unexpected ";"'
+
+[case.recorded]
+input = "fb2d9708eabea0b7"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] unexpected ";" at snippet line 1']

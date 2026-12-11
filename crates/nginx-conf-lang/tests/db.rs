@@ -147,9 +147,13 @@ fn db_context(oracle_context: &str) -> Option<Context> {
         "server" => Context::HttpServer,
         "location" => Context::HttpLocation,
         "if" => Context::HttpIfInLocation,
+        "if-in-server" => Context::HttpIfInServer,
+        "limit-except" => Context::HttpLimitExcept,
         "upstream" => Context::HttpUpstream,
         "stream" => Context::Stream,
         "stream-server" => Context::StreamServer,
+        "mail" => Context::Mail,
+        "mail-server" => Context::MailServer,
         _ => return None,
     })
 }
