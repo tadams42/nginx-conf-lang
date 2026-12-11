@@ -1,0 +1,321 @@
+# How settings reach nested blocks (`Directive::inherit`), for the directives where it matters
+# most. Read from the merge functions of nginx 1.31.11; `note` gives the place (src/...). Directives
+# not listed here have no recorded inheritance.
+
+[[directive]]
+module = "ngx_http_headers_module"
+name = "add_header"
+inherit = "array-replace"
+note = "Unless add_header_inherit says otherwise (1.29.3): `merge` appends the outer entries, `off` drops them. http/modules/ngx_http_headers_filter_module.c:721"
+
+[[directive]]
+module = "ngx_http_headers_module"
+name = "add_trailer"
+inherit = "array-replace"
+note = "Unless add_trailer_inherit says otherwise (1.29.3). http/modules/ngx_http_headers_filter_module.c:738"
+
+[[directive]]
+module = "ngx_http_headers_module"
+name = "add_header_inherit"
+inherit = "merge"
+note = "http/modules/ngx_http_headers_filter_module.c:716"
+
+[[directive]]
+module = "ngx_http_headers_module"
+name = "add_trailer_inherit"
+inherit = "merge"
+note = "http/modules/ngx_http_headers_filter_module.c:716"
+
+[[directive]]
+module = "ngx_http_proxy_module"
+name = "proxy_set_header"
+inherit = "array-replace"
+note = "Host and Connection are always added on top. http/modules/ngx_http_proxy_module.c:4141"
+
+[[directive]]
+module = "ngx_http_proxy_module"
+name = "proxy_hide_header"
+inherit = "array-replace"
+note = "Independent of proxy_pass_header. http/ngx_http_upstream.c:7159"
+
+[[directive]]
+module = "ngx_http_proxy_module"
+name = "proxy_pass_header"
+inherit = "array-replace"
+note = "http/ngx_http_upstream.c:7176"
+
+[[directive]]
+module = "ngx_http_proxy_module"
+name = "proxy_set_body"
+inherit = "merge"
+note = "http/modules/ngx_http_proxy_module.c:4117"
+
+[[directive]]
+module = "ngx_http_fastcgi_module"
+name = "fastcgi_param"
+inherit = "array-replace"
+note = "http/modules/ngx_http_fastcgi_module.c:3333"
+
+[[directive]]
+module = "ngx_http_uwsgi_module"
+name = "uwsgi_param"
+inherit = "array-replace"
+note = "http/modules/ngx_http_uwsgi_module.c:2049"
+
+[[directive]]
+module = "ngx_http_scgi_module"
+name = "scgi_param"
+inherit = "array-replace"
+note = "http/modules/ngx_http_scgi_module.c:1724"
+
+[[directive]]
+module = "ngx_http_grpc_module"
+name = "grpc_set_header"
+inherit = "array-replace"
+note = "http/modules/ngx_http_grpc_module.c:4741"
+
+[[directive]]
+module = "ngx_http_fastcgi_module"
+name = "fastcgi_hide_header"
+inherit = "array-replace"
+note = "http/ngx_http_upstream.c:7159"
+
+[[directive]]
+module = "ngx_http_fastcgi_module"
+name = "fastcgi_pass_header"
+inherit = "array-replace"
+note = "http/ngx_http_upstream.c:7176"
+
+[[directive]]
+module = "ngx_http_core_module"
+name = "error_page"
+inherit = "array-replace"
+note = "http/ngx_http_core_module.c:3926"
+
+[[directive]]
+module = "ngx_http_log_module"
+name = "access_log"
+inherit = "array-replace"
+note = "`off` counts as a setting. http/modules/ngx_http_log_module.c:1313, stream/ngx_stream_log_module.c:1027"
+
+[[directive]]
+module = "ngx_stream_log_module"
+name = "access_log"
+inherit = "array-replace"
+note = "`off` counts as a setting. http/modules/ngx_http_log_module.c:1313, stream/ngx_stream_log_module.c:1027"
+
+[[directive]]
+module = "ngx_http_access_module"
+name = "allow"
+inherit = "array-replace"
+note = "allow and deny are one list: any of either replaces all outer rules. http/modules/ngx_http_access_module.c:426"
+
+[[directive]]
+module = "ngx_http_access_module"
+name = "deny"
+inherit = "array-replace"
+note = "allow and deny are one list: any of either replaces all outer rules. http/modules/ngx_http_access_module.c:426"
+
+[[directive]]
+module = "ngx_http_limit_req_module"
+name = "limit_req"
+inherit = "array-replace"
+note = "http/modules/ngx_http_limit_req_module.c:813"
+
+[[directive]]
+module = "ngx_http_limit_conn_module"
+name = "limit_conn"
+inherit = "array-replace"
+note = "http/modules/ngx_http_limit_conn_module.c:563"
+
+[[directive]]
+module = "ngx_http_ssl_module"
+name = "ssl_certificate"
+inherit = "array-replace"
+note = "http/modules/ngx_http_ssl_module.c:708, stream/ngx_stream_ssl_module.c:969"
+
+[[directive]]
+module = "ngx_stream_ssl_module"
+name = "ssl_certificate"
+inherit = "array-replace"
+note = "http/modules/ngx_http_ssl_module.c:708, stream/ngx_stream_ssl_module.c:969"
+
+[[directive]]
+module = "ngx_http_ssl_module"
+name = "ssl_certificate_key"
+inherit = "array-replace"
+note = "Merged separately from ssl_certificate. http/modules/ngx_http_ssl_module.c:709"
+
+[[directive]]
+module = "ngx_http_ssl_module"
+name = "ssl_conf_command"
+inherit = "array-replace"
+note = "http/modules/ngx_http_ssl_module.c:732"
+
+[[directive]]
+module = "ngx_http_realip_module"
+name = "set_real_ip_from"
+inherit = "array-replace"
+note = "http/modules/ngx_http_realip_module.c:483"
+
+[[directive]]
+module = "ngx_http_sub_module"
+name = "sub_filter"
+inherit = "array-replace"
+note = "http/modules/ngx_http_sub_filter_module.c:909"
+
+[[directive]]
+module = "ngx_http_proxy_module"
+name = "proxy_redirect"
+inherit = "array-replace"
+note = "An outer `off` is inherited too. http/modules/ngx_http_proxy_module.c:4014"
+
+[[directive]]
+module = "ngx_http_proxy_module"
+name = "proxy_cookie_domain"
+inherit = "array-replace"
+note = "http/modules/ngx_http_proxy_module.c:4065"
+
+[[directive]]
+module = "ngx_http_proxy_module"
+name = "proxy_cookie_path"
+inherit = "array-replace"
+note = "http/modules/ngx_http_proxy_module.c:4067"
+
+[[directive]]
+module = "ngx_http_index_module"
+name = "index"
+inherit = "array-replace"
+note = "http/modules/ngx_http_index_module.c:423"
+
+[[directive]]
+module = "ngx_http_proxy_module"
+name = "proxy_cache_valid"
+inherit = "array-replace"
+note = "http/modules/ngx_http_proxy_module.c:3924"
+
+[[directive]]
+module = "ngx_http_gzip_module"
+name = "gzip_types"
+inherit = "array-replace"
+note = "http/ngx_http.c:2154 (ngx_http_merge_types)"
+
+[[directive]]
+module = "ngx_http_ssi_module"
+name = "ssi_types"
+inherit = "array-replace"
+note = "http/modules/ngx_http_ssi_filter_module.c:2942"
+
+[[directive]]
+module = "ngx_http_sub_module"
+name = "sub_filter_types"
+inherit = "array-replace"
+note = "http/modules/ngx_http_sub_filter_module.c:901"
+
+[[directive]]
+module = "ngx_http_core_module"
+name = "try_files"
+inherit = "not-inherited"
+note = "The module has no merge function. http/modules/ngx_http_try_files_module.c:55"
+
+[[directive]]
+module = "ngx_http_rewrite_module"
+name = "return"
+inherit = "not-inherited"
+note = "Rewrite code is per level. http/modules/ngx_http_rewrite_module.c:252"
+
+[[directive]]
+module = "ngx_http_rewrite_module"
+name = "rewrite"
+inherit = "not-inherited"
+note = "http/modules/ngx_http_rewrite_module.c:252"
+
+[[directive]]
+module = "ngx_http_rewrite_module"
+name = "set"
+inherit = "not-inherited"
+note = "http/modules/ngx_http_rewrite_module.c:252"
+
+[[directive]]
+module = "ngx_http_rewrite_module"
+name = "break"
+inherit = "not-inherited"
+note = "http/modules/ngx_http_rewrite_module.c:252"
+
+[[directive]]
+module = "ngx_http_rewrite_module"
+name = "if"
+inherit = "not-inherited"
+note = "Compiled into the enclosing level's rewrite code. http/modules/ngx_http_rewrite_module.c:594"
+
+[[directive]]
+module = "ngx_http_core_module"
+name = "root"
+inherit = "merge"
+note = "root and alias share one slot. http/ngx_http_core_module.c:3825"
+
+[[directive]]
+module = "ngx_http_core_module"
+name = "alias"
+inherit = "merge"
+note = "Location only, but nested locations and `if` inherit it (the root slot). http/ngx_http_core_module.c:3825"
+
+[[directive]]
+module = "ngx_http_core_module"
+name = "internal"
+inherit = "merge"
+note = "Location only, but nested locations inherit it. http/ngx_http_core_module.c:3957"
+
+[[directive]]
+module = "ngx_http_headers_module"
+name = "expires"
+inherit = "merge"
+note = "http/modules/ngx_http_headers_filter_module.c:706"
+
+[[directive]]
+module = "ngx_http_core_module"
+name = "resolver"
+inherit = "merge"
+note = "http/ngx_http_core_module.c:4007"
+
+[[directive]]
+module = "ngx_http_proxy_module"
+name = "proxy_cache"
+inherit = "merge"
+note = "`off` blocks inheritance. http/modules/ngx_http_proxy_module.c:3871"
+
+[[directive]]
+module = "ngx_http_proxy_module"
+name = "proxy_cache_key"
+inherit = "merge"
+note = "http/modules/ngx_http_proxy_module.c:3927"
+
+[[directive]]
+module = "ngx_http_auth_basic_module"
+name = "auth_basic"
+inherit = "merge"
+note = "http/modules/ngx_http_auth_basic_module.c:383"
+
+[[directive]]
+module = "ngx_http_auth_request_module"
+name = "auth_request"
+inherit = "merge"
+note = "http/modules/ngx_http_auth_request_module.c:336"
+
+[[directive]]
+module = "ngx_http_core_module"
+name = "limit_rate"
+inherit = "merge"
+note = "http/ngx_http_core_module.c:3984"
+
+[[directive]]
+module = "ngx_http_core_module"
+name = "client_max_body_size"
+inherit = "merge"
+note = "http/ngx_http_core_module.c:3933"
+
+[[directive]]
+module = "ngx_http_core_module"
+name = "keepalive_timeout"
+inherit = "merge"
+note = "http/ngx_http_core_module.c:3990"

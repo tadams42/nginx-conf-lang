@@ -1,11 +1,13 @@
-# Facts `cargo xtask gen-db` derives from the nginx C sources, checked against nginx itself. Format:
-# tests/oracle/README.md. `crates/nginx-conf-lang/tests/nginx_json.rs` reads the case names, so keep
-# them in one of two shapes:
+# Facts of the directive database (`nginx.json` with the overlays merged), checked against nginx
+# itself. Format: tests/oracle/README.md. `crates/nginx-conf-lang/tests/db.rs` reads the case names,
+# so keep them in one of three shapes:
 #
 # - "repeat <directive>": the snippet repeats the directive. A recorded "ok" means `nginx.json`
 #   must say `repeatable: true`, "error" means `repeatable: false`.
 # - "context <directive> in <context>": the snippet uses the directive in the wrapper context. The
-#   recorded status says whether `nginx.json` must list that context for the directive.
+#   recorded status says whether the database must list that context for the directive.
+# - "arity <directive> <count>": the snippet gives the directive <count> arguments. The recorded
+#   status says whether the database's arity must allow that count.
 
 nginx = "1.30"
 
@@ -369,3 +371,144 @@ input = "933504eab3716382"
 version = "nginx/1.30.9"
 status = "error"
 messages = ['[emerg] "set" directive is not allowed here at snippet line 1']
+
+# --- overlays: arity and contexts where the docs and C disagree (overlays/cross-check.toml) ---
+
+[[case]]
+name = "arity ssl_protocols 0"  # docs bracket every argument, C takes 1 or more
+context = "http"
+snippet = 'ssl_protocols;'
+expect = "error"
+message = "invalid number of arguments"
+
+[case.recorded]
+input = "8a64cd5619b0df9c"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] invalid number of arguments in "ssl_protocols" directive at snippet line 1']
+
+[[case]]
+name = "arity ssl_protocols 1"
+context = "http"
+snippet = 'ssl_protocols TLSv1.3;'
+expect = "ok"
+
+[case.recorded]
+input = "d40c789aaf7edcf9"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "arity ssl_session_cache 0"
+context = "http"
+snippet = 'ssl_session_cache;'
+expect = "error"
+message = "invalid number of arguments"
+
+[case.recorded]
+input = "6fff78d1b26514a0"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] invalid number of arguments in "ssl_session_cache" directive at snippet line 1']
+
+[[case]]
+name = "arity ssl_ocsp_cache 0"
+context = "http"
+snippet = 'ssl_ocsp_cache;'
+expect = "error"
+message = "invalid number of arguments"
+
+[case.recorded]
+input = "27014c5e1d58e097"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] invalid number of arguments in "ssl_ocsp_cache" directive at snippet line 1']
+
+[[case]]
+name = "arity keepalive_disable 3"  # docs say `browser ...`, C takes at most 2
+context = "http"
+snippet = 'keepalive_disable msie6 safari none;'
+expect = "error"
+message = "invalid number of arguments"
+
+[case.recorded]
+input = "9f4c82fa9c994115"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] invalid number of arguments in "keepalive_disable" directive at snippet line 1']
+
+[[case]]
+name = "arity limit_req_zone 4"  # `sync` is NGINX Plus
+context = "http"
+snippet = 'limit_req_zone $binary_remote_addr zone=one:10m rate=1r/s sync;'
+expect = "error"
+message = "invalid number of arguments"
+
+[case.recorded]
+input = "abe416471a352931"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] invalid number of arguments in "limit_req_zone" directive at snippet line 1']
+
+[[case]]
+name = "arity proxy_cookie_flags 5"
+context = "location"
+snippet = 'proxy_cookie_flags one secure httponly samesite=strict nosecure;'
+expect = "error"
+message = "invalid number of arguments"
+
+[case.recorded]
+input = "af477c82c13d7e60"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] invalid number of arguments in "proxy_cookie_flags" directive at snippet line 1']
+
+[[case]]
+name = "arity userid_flags 4"
+context = "http"
+snippet = 'userid_flags secure httponly samesite=lax samesite=strict;'
+expect = "error"
+message = "invalid number of arguments"
+
+[case.recorded]
+input = "3de5298d9a1d1c9b"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] invalid number of arguments in "userid_flags" directive at snippet line 1']
+
+[[case]]
+name = "context fastcgi_split_path_info in http"  # docs say location only
+context = "http"
+snippet = 'fastcgi_split_path_info ^(.+\.php)(.*)$;'
+expect = "ok"
+
+[case.recorded]
+input = "08bfc8603e3ddbd2"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "context fastcgi_split_path_info in server"
+context = "server"
+snippet = 'fastcgi_split_path_info ^(.+\.php)(.*)$;'
+expect = "ok"
+
+[case.recorded]
+input = "27869c04b79d858b"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "context secure_link_secret in server"  # docs say location only
+context = "server"
+snippet = 'secure_link_secret word;'
+expect = "ok"
+
+[case.recorded]
+input = "aae4a360065ef96a"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []

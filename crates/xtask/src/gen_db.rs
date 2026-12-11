@@ -388,7 +388,7 @@ fn family(module: &str) -> &'static str {
 }
 
 /// The context name for a `<context>` text, or `Err` with a made-up name for contexts the design
-/// doesn't know (blocks of NGINX Plus and of separately distributed modules).
+/// doesn't know.
 ///
 /// A bare `if` (only the rewrite module's directives use it) is either kind of `if` block.
 fn doc_context(family: &str, text: &str) -> Result<&'static [&'static str], String> {
@@ -419,6 +419,11 @@ fn doc_context(family: &str, text: &str) -> Result<&'static [&'static str], Stri
                 &["http-upstream"]
             }
         }
+        // Blocks without C sources to read: nginx-acme is written in Rust, the other two are
+        // NGINX Plus. Their contexts are part of the design's set all the same.
+        "acme_issuer" if family == "http" => &["http-acme-issuer"],
+        "oidc_provider" if family == "http" => &["http-oidc-provider"],
+        "mgmt" if family == "core" => &["mgmt"],
         other => return Err(format!("{family}-{}", other.replace('_', "-"))),
     })
 }

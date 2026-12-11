@@ -1,0 +1,255 @@
+# Argument kinds that no source states: what names and refers to what (zones, log formats,
+# upstreams), and the `key=value` parameters around them. A `define` names something that `ref`s
+# of the same kind refer to; for a zone the value is `name:size` and `name` is the definition.
+
+[[directive]]
+module = "ngx_http_proxy_module"
+name = "proxy_cache"
+args = [{ type = "ref", kind = "proxy-cache-zone" }]
+note = "The zone, or `off`."
+
+[[directive]]
+module = "ngx_http_proxy_module"
+name = "proxy_cache_path"
+args = [{ type = "path" }]
+rest = { type = "options", options = [
+  { name = "levels", value = { type = "complex" } },
+  { name = "use_temp_path", value = { type = "flag" } },
+  { name = "keys_zone", value = { type = "define", kind = "proxy-cache-zone" } },
+  { name = "inactive", value = { type = "time" } },
+  { name = "max_size", value = { type = "size" } },
+  { name = "min_free", value = { type = "size" } },
+  { name = "manager_files", value = { type = "number" } },
+  { name = "manager_sleep", value = { type = "time" } },
+  { name = "manager_threshold", value = { type = "time" } },
+  { name = "loader_files", value = { type = "number" } },
+  { name = "loader_sleep", value = { type = "time" } },
+  { name = "loader_threshold", value = { type = "time" } },
+  { name = "purger", value = { type = "flag" } },
+  { name = "purger_files", value = { type = "number" } },
+  { name = "purger_sleep", value = { type = "time" } },
+  { name = "purger_threshold", value = { type = "time" } },
+] }
+
+[[directive]]
+module = "ngx_http_fastcgi_module"
+name = "fastcgi_cache"
+args = [{ type = "ref", kind = "fastcgi-cache-zone" }]
+note = "The zone, or `off`."
+
+[[directive]]
+module = "ngx_http_fastcgi_module"
+name = "fastcgi_cache_path"
+args = [{ type = "path" }]
+rest = { type = "options", options = [
+  { name = "levels", value = { type = "complex" } },
+  { name = "use_temp_path", value = { type = "flag" } },
+  { name = "keys_zone", value = { type = "define", kind = "fastcgi-cache-zone" } },
+  { name = "inactive", value = { type = "time" } },
+  { name = "max_size", value = { type = "size" } },
+  { name = "min_free", value = { type = "size" } },
+  { name = "manager_files", value = { type = "number" } },
+  { name = "manager_sleep", value = { type = "time" } },
+  { name = "manager_threshold", value = { type = "time" } },
+  { name = "loader_files", value = { type = "number" } },
+  { name = "loader_sleep", value = { type = "time" } },
+  { name = "loader_threshold", value = { type = "time" } },
+  { name = "purger", value = { type = "flag" } },
+  { name = "purger_files", value = { type = "number" } },
+  { name = "purger_sleep", value = { type = "time" } },
+  { name = "purger_threshold", value = { type = "time" } },
+] }
+
+[[directive]]
+module = "ngx_http_uwsgi_module"
+name = "uwsgi_cache"
+args = [{ type = "ref", kind = "uwsgi-cache-zone" }]
+note = "The zone, or `off`."
+
+[[directive]]
+module = "ngx_http_uwsgi_module"
+name = "uwsgi_cache_path"
+args = [{ type = "path" }]
+rest = { type = "options", options = [
+  { name = "levels", value = { type = "complex" } },
+  { name = "use_temp_path", value = { type = "flag" } },
+  { name = "keys_zone", value = { type = "define", kind = "uwsgi-cache-zone" } },
+  { name = "inactive", value = { type = "time" } },
+  { name = "max_size", value = { type = "size" } },
+  { name = "min_free", value = { type = "size" } },
+  { name = "manager_files", value = { type = "number" } },
+  { name = "manager_sleep", value = { type = "time" } },
+  { name = "manager_threshold", value = { type = "time" } },
+  { name = "loader_files", value = { type = "number" } },
+  { name = "loader_sleep", value = { type = "time" } },
+  { name = "loader_threshold", value = { type = "time" } },
+  { name = "purger", value = { type = "flag" } },
+  { name = "purger_files", value = { type = "number" } },
+  { name = "purger_sleep", value = { type = "time" } },
+  { name = "purger_threshold", value = { type = "time" } },
+] }
+
+[[directive]]
+module = "ngx_http_scgi_module"
+name = "scgi_cache"
+args = [{ type = "ref", kind = "scgi-cache-zone" }]
+note = "The zone, or `off`."
+
+[[directive]]
+module = "ngx_http_scgi_module"
+name = "scgi_cache_path"
+args = [{ type = "path" }]
+rest = { type = "options", options = [
+  { name = "levels", value = { type = "complex" } },
+  { name = "use_temp_path", value = { type = "flag" } },
+  { name = "keys_zone", value = { type = "define", kind = "scgi-cache-zone" } },
+  { name = "inactive", value = { type = "time" } },
+  { name = "max_size", value = { type = "size" } },
+  { name = "min_free", value = { type = "size" } },
+  { name = "manager_files", value = { type = "number" } },
+  { name = "manager_sleep", value = { type = "time" } },
+  { name = "manager_threshold", value = { type = "time" } },
+  { name = "loader_files", value = { type = "number" } },
+  { name = "loader_sleep", value = { type = "time" } },
+  { name = "loader_threshold", value = { type = "time" } },
+  { name = "purger", value = { type = "flag" } },
+  { name = "purger_files", value = { type = "number" } },
+  { name = "purger_sleep", value = { type = "time" } },
+  { name = "purger_threshold", value = { type = "time" } },
+] }
+
+[[directive]]
+module = "ngx_http_limit_req_module"
+name = "limit_req_zone"
+args = [{ type = "complex" }]
+rest = { type = "options", options = [
+  { name = "zone", value = { type = "define", kind = "limit-req-zone" } },
+  { name = "rate", value = { type = "complex" } },
+] }
+
+[[directive]]
+module = "ngx_http_limit_req_module"
+name = "limit_req"
+rest = { type = "options", options = [
+  { name = "zone", value = { type = "ref", kind = "limit-req-zone" } },
+  { name = "burst", value = { type = "number" } },
+  { name = "nodelay" },
+  { name = "delay", value = { type = "number" } },
+] }
+
+[[directive]]
+module = "ngx_http_limit_conn_module"
+name = "limit_conn_zone"
+args = [{ type = "complex" }]
+rest = { type = "options", options = [{ name = "zone", value = { type = "define", kind = "limit-conn-zone" } }] }
+
+[[directive]]
+module = "ngx_http_limit_conn_module"
+name = "limit_conn"
+args = [{ type = "ref", kind = "limit-conn-zone" }, { type = "number" }]
+
+[[directive]]
+module = "ngx_http_log_module"
+name = "log_format"
+args = [{ type = "define", kind = "log-format" }]
+rest = { type = "complex" }
+note = "After the name: an optional escape=default|json|none, then the format strings."
+
+[[directive]]
+module = "ngx_http_log_module"
+name = "access_log"
+args = [{ type = "path" }, { type = "ref", kind = "log-format" }]
+rest = { type = "options", options = [
+  { name = "buffer", value = { type = "size" } },
+  { name = "gzip", value = { type = "number" } },
+  { name = "flush", value = { type = "time" } },
+  { name = "if", value = { type = "complex" } },
+] }
+note = "`gzip` may also stand alone, without a level."
+
+[[directive]]
+module = "ngx_http_upstream_module"
+name = "upstream"
+args = [{ type = "define", kind = "upstream" }]
+note = "http and stream upstreams are separate namespaces."
+
+[[directive]]
+module = "ngx_http_proxy_module"
+name = "proxy_pass"
+args = [{ type = "url" }]
+
+[[directive]]
+module = "ngx_stream_limit_conn_module"
+name = "limit_conn_zone"
+args = [{ type = "complex" }]
+rest = { type = "options", options = [{ name = "zone", value = { type = "define", kind = "limit-conn-zone" } }] }
+
+[[directive]]
+module = "ngx_stream_limit_conn_module"
+name = "limit_conn"
+args = [{ type = "ref", kind = "limit-conn-zone" }, { type = "number" }]
+
+[[directive]]
+module = "ngx_stream_log_module"
+name = "log_format"
+args = [{ type = "define", kind = "log-format" }]
+rest = { type = "complex" }
+note = "After the name: an optional escape=default|json|none, then the format strings."
+
+[[directive]]
+module = "ngx_stream_log_module"
+name = "access_log"
+args = [{ type = "path" }, { type = "ref", kind = "log-format" }]
+rest = { type = "options", options = [
+  { name = "buffer", value = { type = "size" } },
+  { name = "gzip", value = { type = "number" } },
+  { name = "flush", value = { type = "time" } },
+  { name = "if", value = { type = "complex" } },
+] }
+note = "`gzip` may also stand alone, without a level."
+
+[[directive]]
+module = "ngx_stream_upstream_module"
+name = "upstream"
+args = [{ type = "define", kind = "upstream" }]
+note = "http and stream upstreams are separate namespaces."
+
+[[directive]]
+module = "ngx_stream_proxy_module"
+name = "proxy_pass"
+args = [{ type = "url" }]
+
+[[directive]]
+module = "ngx_http_fastcgi_module"
+name = "fastcgi_pass"
+args = [{ type = "url" }]
+
+[[directive]]
+module = "ngx_http_uwsgi_module"
+name = "uwsgi_pass"
+args = [{ type = "url" }]
+
+[[directive]]
+module = "ngx_http_scgi_module"
+name = "scgi_pass"
+args = [{ type = "url" }]
+
+[[directive]]
+module = "ngx_http_grpc_module"
+name = "grpc_pass"
+args = [{ type = "url" }]
+
+[[directive]]
+module = "ngx_http_memcached_module"
+name = "memcached_pass"
+args = [{ type = "url" }]
+
+[[directive]]
+module = "ngx_http_rewrite_module"
+name = "set"
+args = [{ type = "variable-def" }, { type = "complex" }]
+
+[[directive]]
+module = "ngx_stream_set_module"
+name = "set"
+args = [{ type = "variable-def" }, { type = "complex" }]

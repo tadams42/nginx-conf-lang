@@ -3892,7 +3892,7 @@
       "source": "nginx-plus",
       "documented": true,
       "contexts": [
-        "core-mgmt"
+        "mgmt"
       ],
       "block": false,
       "syntax": [
@@ -10686,7 +10686,7 @@
       "source": "nginx-plus",
       "documented": true,
       "contexts": [
-        "core-mgmt"
+        "mgmt"
       ],
       "block": false,
       "syntax": [
@@ -10701,7 +10701,7 @@
       "source": "nginx-plus",
       "documented": true,
       "contexts": [
-        "core-mgmt"
+        "mgmt"
       ],
       "block": false,
       "syntax": [
@@ -13715,7 +13715,7 @@
       "source": "nginx-plus",
       "documented": true,
       "contexts": [
-        "core-mgmt"
+        "mgmt"
       ],
       "block": false,
       "syntax": [
@@ -15458,7 +15458,7 @@
       "source": "nginx-plus",
       "documented": true,
       "contexts": [
-        "core-mgmt"
+        "mgmt"
       ],
       "block": false,
       "syntax": [
@@ -17176,7 +17176,7 @@
       "source": "nginx-plus",
       "documented": true,
       "contexts": [
-        "core-mgmt"
+        "mgmt"
       ],
       "block": false,
       "syntax": [
@@ -17732,7 +17732,7 @@
       "source": "nginx-plus",
       "documented": true,
       "contexts": [
-        "core-mgmt"
+        "mgmt"
       ],
       "block": false,
       "syntax": [
@@ -21488,7 +21488,7 @@
       "source": "nginx-plus",
       "documented": true,
       "contexts": [
-        "core-mgmt"
+        "mgmt"
       ],
       "block": false,
       "syntax": [
@@ -22957,7 +22957,7 @@
       "source": "nginx-plus",
       "documented": true,
       "contexts": [
-        "core-mgmt"
+        "mgmt"
       ],
       "block": false,
       "syntax": [
@@ -23015,7 +23015,7 @@
       "source": "nginx-plus",
       "documented": true,
       "contexts": [
-        "core-mgmt"
+        "mgmt"
       ],
       "block": false,
       "syntax": [
@@ -23298,7 +23298,7 @@
       "source": "nginx-plus",
       "documented": true,
       "contexts": [
-        "core-mgmt"
+        "mgmt"
       ],
       "block": false,
       "syntax": [
@@ -24389,7 +24389,7 @@
       "source": "nginx-plus",
       "documented": true,
       "contexts": [
-        "core-mgmt"
+        "mgmt"
       ],
       "block": false,
       "syntax": [

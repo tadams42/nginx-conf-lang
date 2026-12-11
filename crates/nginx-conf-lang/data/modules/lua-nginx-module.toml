@@ -1,0 +1,4 @@
+[module]
+name = "ngx_http_lua_module"
+project = "lua-nginx-module"
+url = "https://github.com/openresty/lua-nginx-module#readme"

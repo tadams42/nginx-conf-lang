@@ -1,0 +1,4 @@
+[module]
+name = "ngx_http_headers_more_filter_module"
+project = "headers-more-nginx-module"
+url = "https://github.com/openresty/headers-more-nginx-module#readme"

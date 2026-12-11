@@ -4,7 +4,7 @@
 # [info] categories list what the generator decided by itself, for review.
 #
 # Sources: nginx 1.31.11 (release-1.31.11), nginx.org 6fbb60f39a88, njs 1.0.3
-# 198 entries
+# 155 entries
 
 ## [info] arity: C allows counts the docs don't show (35)
 
@@ -177,52 +177,6 @@ ngx_mgmt_module mgmt
 ngx_otel_module otel_exporter
 ngx_stream_num_map_module num_map
 ngx_stream_upstream_hc_module match
-
-## [settle] context not in the design's context set (43)
-
-ngx_http_acme_module accept_terms_of_service: http-acme-issuer
-ngx_http_acme_module account_key: http-acme-issuer
-ngx_http_acme_module challenge: http-acme-issuer
-ngx_http_acme_module common_name_in_csr: http-acme-issuer
-ngx_http_acme_module contact: http-acme-issuer
-ngx_http_acme_module external_account_key: http-acme-issuer
-ngx_http_acme_module preferred_chain: http-acme-issuer
-ngx_http_acme_module profile: http-acme-issuer
-ngx_http_acme_module ssl_trusted_certificate: http-acme-issuer
-ngx_http_acme_module ssl_verify: http-acme-issuer
-ngx_http_acme_module state_path: http-acme-issuer
-ngx_http_acme_module uri: http-acme-issuer
-ngx_http_oidc_module client_id: http-oidc-provider
-ngx_http_oidc_module client_secret: http-oidc-provider
-ngx_http_oidc_module config_url: http-oidc-provider
-ngx_http_oidc_module cookie_name: http-oidc-provider
-ngx_http_oidc_module extra_auth_args: http-oidc-provider
-ngx_http_oidc_module frontchannel_logout_uri: http-oidc-provider
-ngx_http_oidc_module issuer: http-oidc-provider
-ngx_http_oidc_module logout_token_hint: http-oidc-provider
-ngx_http_oidc_module logout_uri: http-oidc-provider
-ngx_http_oidc_module pkce: http-oidc-provider
-ngx_http_oidc_module post_logout_uri: http-oidc-provider
-ngx_http_oidc_module redirect_uri: http-oidc-provider
-ngx_http_oidc_module scope: http-oidc-provider
-ngx_http_oidc_module session_store: http-oidc-provider
-ngx_http_oidc_module session_sync_leeway: http-oidc-provider
-ngx_http_oidc_module session_timeout: http-oidc-provider
-ngx_http_oidc_module ssl_crl: http-oidc-provider
-ngx_http_oidc_module ssl_trusted_certificate: http-oidc-provider
-ngx_http_oidc_module userinfo: http-oidc-provider
-ngx_mgmt_module enforce_initial_report: core-mgmt
-ngx_mgmt_module license_pending_token: core-mgmt
-ngx_mgmt_module license_token: core-mgmt
-ngx_mgmt_module proxy: core-mgmt
-ngx_mgmt_module proxy_password: core-mgmt
-ngx_mgmt_module proxy_username: core-mgmt
-ngx_mgmt_module resolver: core-mgmt
-ngx_mgmt_module ssl_crl: core-mgmt
-ngx_mgmt_module ssl_trusted_certificate: core-mgmt
-ngx_mgmt_module ssl_verify: core-mgmt
-ngx_mgmt_module state_path: core-mgmt
-ngx_mgmt_module usage_report: core-mgmt
 
 ## [settle] contexts differ (2)
 
