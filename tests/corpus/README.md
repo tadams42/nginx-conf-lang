@@ -4,20 +4,21 @@ Real nginx configurations, vendored as test data. Every file must parse without 
 (`crates/nginx-conf-lang/tests/corpus.rs`), and from S6 on format idempotently and pass the
 formatter's equivalence check. Nothing here is shipped in a release.
 
-| directory               | source                                                                                                       | commit (2026-12-11) | licence      | what                                                    |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------ | ------------------- | ------------ | ------------------------------------------------------- |
-| `nginx/`                | [nginx/nginx](https://github.com/nginx/nginx) `conf/`                                                        | `8da8aff9182886`    | BSD-2-Clause | the default configs every nginx package ships           |
-| `server-configs-nginx/` | [h5bp/server-configs-nginx](https://github.com/h5bp/server-configs-nginx)                                    | `73a91b4b2b7427`    | MIT          | every `.conf` and `mime.types`, in the project's layout |
-| `nginx-tests/`          | [nginx/nginx-tests](https://github.com/nginx/nginx-tests)                                                    | `032f56673765ec`    | BSD-2-Clause | the `nginx.conf` of each test script                    |
-| `lua-nginx-module/`     | [openresty/lua-nginx-module](https://github.com/openresty/lua-nginx-module) `t/`                             | `814a5ecce91881`    | BSD-2-Clause | the config sections of each test script, raw Lua blocks |
-| `debian/`               | [nginx-team/nginx](https://salsa.debian.org/nginx-team/nginx) `debian/conf/`                                 | `3db5dd6a3aece6`    | BSD-2-Clause | Debian's `/etc/nginx/`: `sites-available/`, `snippets/` |
-| `ubuntu/`               | [ubuntu/+source/nginx](https://git.launchpad.net/ubuntu/+source/nginx) `debian/conf/`, branch `ubuntu/devel` | `b9a8378210498a`    | BSD-2-Clause | Ubuntu's `/etc/nginx/`, Debian's with small changes     |
-| `fedora/`               | [rpms/nginx](https://src.fedoraproject.org/rpms/nginx)                                                       | `7667585da4c089`    | MIT          | Fedora's `nginx.conf`                                   |
+| directory               | source                                                                                                       | commit (2026-12-11) | licence           | what                                                    |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------ | ------------------- | ----------------- | ------------------------------------------------------- |
+| `nginx/`                | [nginx/nginx](https://github.com/nginx/nginx) `conf/`                                                        | `8da8aff9182886`    | BSD-2-Clause      | the default configs every nginx package ships           |
+| `server-configs-nginx/` | [h5bp/server-configs-nginx](https://github.com/h5bp/server-configs-nginx)                                    | `73a91b4b2b7427`    | MIT               | every `.conf` and `mime.types`, in the project's layout |
+| `nginx-tests/`          | [nginx/nginx-tests](https://github.com/nginx/nginx-tests)                                                    | `032f56673765ec`    | BSD-2-Clause      | the `nginx.conf` of each test script                    |
+| `lua-nginx-module/`     | [openresty/lua-nginx-module](https://github.com/openresty/lua-nginx-module) `t/`                             | `814a5ecce91881`    | BSD-2-Clause      | the config sections of each test script, raw Lua blocks |
+| `debian/`               | [nginx-team/nginx](https://salsa.debian.org/nginx-team/nginx) `debian/conf/`                                 | `3db5dd6a3aece6`    | BSD-2-Clause      | Debian's `/etc/nginx/`: `sites-available/`, `snippets/` |
+| `ubuntu/`               | [ubuntu/+source/nginx](https://git.launchpad.net/ubuntu/+source/nginx) `debian/conf/`, branch `ubuntu/devel` | `b9a8378210498a`    | BSD-2-Clause      | Ubuntu's `/etc/nginx/`, Debian's with small changes     |
+| `fedora/`               | [rpms/nginx](https://src.fedoraproject.org/rpms/nginx)                                                       | `7667585da4c089`    | MIT (unconfirmed) | Fedora's `nginx.conf`                                   |
 
 Each directory holds its source's licence. lua-nginx-module has no licence file, so its `LICENSE`
 is the licence section of its `README.markdown`. The `LICENSE` of `debian/` and `ubuntu/` is the
 package's `debian/copyright`, which puts `debian/*` under BSD-2-Clause. Fedora's dist-git has no
-licence file, and its `LICENSE` cites Fedora's policy that such content is MIT.
+licence file. Fedora's legal docs make a spec file without a notice MIT, but whether that
+covers its `nginx.conf` is not confirmed (A47), and its `LICENSE` says so.
 
 Alpine's packaging (`aports`) is not vendored: aports states no licence for its files.
 

@@ -83,3 +83,21 @@ fn versions_are_nginx_versions() {
     let proxy_pass = usable(&db, "proxy_pass", "http-location");
     assert_eq!(proxy_pass.first().map(|d| &d["since"]), Some(&Value::from("0.1.0")));
 }
+
+/// Every handler kind `gen-db` records is in `data/handler-args.toml`, or is one of the few that
+/// fit no argument kind. A new slot kind from a newer nginx fails here instead of silently getting
+/// no argument kinds.
+#[test]
+fn every_handler_kind_has_argument_kinds() {
+    const NO_KIND: [&str; 3] = ["string", "access", "mime-types"];
+    let text = fs::read_to_string(crate_dir().join("data/handler-args.toml"))
+        .expect("data/handler-args.toml exists");
+    let table: toml::Table = toml::from_str(&text).expect("data/handler-args.toml is TOML");
+    let db = database();
+    let unknown: BTreeSet<&str> = directives(&db)
+        .iter()
+        .filter_map(|d| d["arg"].as_str())
+        .filter(|arg| !table.contains_key(*arg) && !NO_KIND.contains(arg))
+        .collect();
+    assert!(unknown.is_empty(), "add to data/handler-args.toml: {unknown:?}");
+}

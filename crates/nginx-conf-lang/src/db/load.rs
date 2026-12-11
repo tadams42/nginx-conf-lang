@@ -24,7 +24,8 @@ use super::{Database, Version};
 pub struct LoadError {
     /// The file, as given to the loader.
     pub file:      String,
-    /// The entry the problem is in, as `<module> <name>`, if it is in one.
+    /// The entry the problem is in, as `<module> <name>` (just `<name>` for an overlay entry
+    /// without `module`), if it is in one.
     pub directive: Option<String>,
     pub message:   String,
 }
