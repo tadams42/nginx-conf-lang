@@ -106,3 +106,12 @@ the linked document, and the ones most worth a second look are repeated in
 | D18 | byte order mark              | a `BOM` token, not a lexer error, then normal lexing (A40). The server reports it, the formatter keeps it  | [syntax.md](syntax.md)                           |
 | D19 | docs/C disagreements         | listed in a committed report next to `nginx.json`, settled by overlays; `gen-db` itself doesn't fail       | [directive-db.md](directive-db.md)               |
 | D20 | block nesting limit          | 100 levels, the rest of the file is one error node, since rowan recurses when hashing and dropping trees   | [syntax.md](syntax.md)                           |
+| D21 | parser snapshot tests        | `expect-test` inline snapshots, not `insta`: the snapshot sits next to its input                           | [architecture.md](architecture.md)               |
+| D22 | quoted directive names       | a quoted name is a name (`"worker_processes" 1;` is valid), since nginx doesn't record quoting             | [syntax.md](syntax.md)                           |
+| D23 | raw Lua block detection      | by the directive name's `_by_lua_block` suffix after `{`, no directive database needed                     | [syntax.md](syntax.md)                           |
+| D24 | syntax error wording         | nginx's own messages (`unexpected ";"`, `unexpected end of file, expecting "}"`)                           | [syntax.md](syntax.md)                           |
+| D25 | stray `;` and `{`            | an `ERROR` node with the `;`; an `ERROR` node around a normal `BLOCK` for `{`, so its `}` still matches    | [syntax.md](syntax.md)                           |
+| D26 | Lua corpus                   | the config sections of lua-nginx-module's tests are a fourth corpus source, for raw blocks                 | [architecture.md](architecture.md)               |
+| D27 | njs directives               | scraped from the njs repository's `ngx_command_t` arrays as a third source, next to nginx and nginx.org    | [directive-db.md](directive-db.md)               |
+| D28 | `listen` options             | `Options` specs for `listen` and `upstream`'s `server` deferred; their arguments stay unchecked            | [directive-db.md](directive-db.md)               |
+| D29 | adding module files          | `Database::add_module_file` exists ahead of S17, so `extraDirectives` reuses the loader                    | [directive-db.md](directive-db.md)               |

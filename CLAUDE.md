@@ -112,6 +112,14 @@ Two kinds of data next to it are hand-maintained and have no regeneration check:
 - `data/modules/*.toml` started as `cargo xtask draft-module` output and carries hand corrections
   (marked "hand"). Never overwrite a module file with a new draft: merge the draft in by hand.
 
+## Design docs and the decision log
+
+Nothing checks that `docs/design/` matches the code. Follow the "docs follow the code" ground rule
+in `docs/design/implementation-plan.md`: the commit that changes behaviour also changes the doc
+that describes it, not a later "docs:" commit. Every decision the code makes that the docs didn't
+already settle gets a row in the decision log in `docs/design/README.md`: under Asked when the
+user decided it, under Default otherwise. Keep commits small enough that this stays easy.
+
 ## GitHub Actions
 
 The repository uses **SHA-256 object IDs**. `actions/checkout` (through v7) can't fetch from it and
