@@ -122,14 +122,17 @@ configurations for a while, and let what hurts most reorder S10 to S17.
 
 ## Session prompts
 
-Every prompt starts with the same preamble:
+To start a session, paste this, with `S1` replaced by the session's id from the session table:
 
 > Read `CLAUDE.md`, `docs/design/README.md` and `docs/design/implementation-plan.md`. This session
-> is **<id>**. Read only the design docs listed for it. Follow the ground rules in the
-> implementation plan. When done, run the full check, update the status table and any design doc
-> the work proved wrong, and commit.
+> is S1. Find its prompt under "Session prompts" in the implementation plan and follow it. Read only
+> the design docs that prompt lists. Follow the ground rules in the implementation plan. When done,
+> run the full check, update the status table and any design doc the work proved wrong, and commit.
 
-Then the session-specific part:
+That is the whole prompt. The session finds its own instructions below. Add a line after it only to
+change something for that one run.
+
+The session-specific prompts:
 
 **S1. Foundation.** Docs: `architecture.md`, `cli.md`, `roadmap.md`.
 Merge the placeholder crates into `crates/nginx-conf` (bin) with `lsp`, `fmt`, `check`, `simulate`
