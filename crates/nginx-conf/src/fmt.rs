@@ -228,15 +228,12 @@ pub fn run(args: &FmtArgs) -> Outcome {
                     .stdin_filepath
                     .as_ref()
                     .map_or_else(|| "<stdin>".to_owned(), |path| path.display().to_string());
-                // Looked up from `--stdin-filepath`'s directory, or the current one.
                 let dir = args
                     .stdin_filepath
                     .as_deref()
-                    .and_then(Path::parent)
-                    .filter(|dir| !dir.as_os_str().is_empty())
-                    .unwrap_or_else(|| Path::new("."));
+                    .map_or_else(|| PathBuf::from("."), stdin_dir);
                 settings
-                    .options(dir, &name, &reporter)
+                    .options(&dir, &name, &reporter)
                     .map_or(Outcome::Failed, |options| {
                         format_stdin(args, &options, &name, &reporter)
                     })
@@ -256,6 +253,25 @@ pub fn run(args: &FmtArgs) -> Outcome {
         outcome = outcome.max(result);
     }
     outcome
+}
+
+/// The directory stdin's settings are looked up from: that of the file `--stdin-filepath` leads
+/// to, links resolved, as for a file formatted under that name (A86). A file not written yet gets
+/// its directory's real path; one in a directory that doesn't exist either, the path as given.
+fn stdin_dir(path: &Path) -> PathBuf {
+    if let Some(dir) = path
+        .canonicalize()
+        .ok()
+        .and_then(|real| real.parent().map(Path::to_path_buf))
+    {
+        return dir;
+    }
+    let dir = path
+        .parent()
+        .filter(|dir| !dir.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    dir.canonicalize()
+        .unwrap_or_else(|_missing| dir.to_path_buf())
 }
 
 fn use_color(choice: Color, terminal: bool) -> bool {

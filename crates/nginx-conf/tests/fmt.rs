@@ -332,6 +332,33 @@ fn option_flags_and_settings_files() {
     assert_eq!(stdout(&output), tabs);
 }
 
+#[cfg(unix)]
+#[test]
+fn stdin_named_through_a_link_gets_the_settings_of_where_it_leads() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let tabs = "http {\n\tsendfile on;\n}\n";
+    write(root, ".git/HEAD", "");
+    write(
+        root,
+        "real/nginx-conf.json",
+        r#"{ "format": { "indentStyle": "tab" } }"#,
+    );
+    write(root, "real/sub/site.conf", UGLY);
+    fs::create_dir_all(root.join("enabled")).unwrap();
+    std::os::unix::fs::symlink("../real/sub/site.conf", root.join("enabled/site.conf")).unwrap();
+    fs::create_dir_all(root.join("elsewhere")).unwrap();
+    std::os::unix::fs::symlink("../real/sub", root.join("elsewhere/sub")).unwrap();
+    // A link to a file, and a file not written yet in a linked directory: both walk up from the
+    // real directory, as formatting the real file does (A86).
+    for name in ["enabled/site.conf", "elsewhere/sub/new.conf"] {
+        let output = run(root, &["--stdin-filepath", name], UGLY);
+        assert_eq!(stdout(&output), tabs, "{name}: {}", stderr(&output));
+    }
+    let output = run(root, &["--stdin-filepath", "nowhere/x.conf"], UGLY);
+    assert_eq!(stdout(&output), PRETTY);
+}
+
 #[test]
 fn an_invalid_settings_file_fails_the_files_it_covers() {
     let dir = tempfile::tempdir().unwrap();

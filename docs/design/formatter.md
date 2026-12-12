@@ -375,7 +375,7 @@ Each file's settings come from the nearest `nginx-conf.json` found by walking up
 directory to the enclosing git repository root or the filesystem root, whichever comes first (D56).
 For a symbolic link that is the directory of the file it leads to, so `sites-enabled/example`
 formats like the file in `sites-available/` it points at (A86). Stdin is looked up from the
-`--stdin-filepath` directory, or the current directory without it. Only the `format` keys are
+`--stdin-filepath` directory, links resolved the same way, or the current directory without it. Only the `format` keys are
 used, and warnings about the file (editor-only keys) aren't shown. A file that can't be read or
 has errors is an error for the files it covers (exit code 2): its errors are reported once, as
 `nginx-conf.json:LINE:COLUMN: error: message`, then each file it covers as
