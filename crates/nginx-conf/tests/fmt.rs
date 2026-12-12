@@ -370,3 +370,21 @@ fn an_invalid_settings_file_fails_the_files_it_covers() {
         stderr(&output)
     );
 }
+
+#[test]
+fn a_link_gets_the_settings_of_the_file_it_leads_to() {
+    // D65: `sites-enabled/x` is formatted with the settings that cover `sites-available/x`.
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), ".git/HEAD", "");
+    write(
+        dir.path(),
+        "nginx-conf.json",
+        r#"{ "format": { "indentStyle": "tab" } }"#,
+    );
+    write(dir.path(), "sites-available/x", UGLY);
+    write(dir.path(), "sites-enabled/nginx-conf.json", "{}");
+    std::os::unix::fs::symlink("../sites-available/x", dir.path().join("sites-enabled/x")).unwrap();
+    let output = run(dir.path(), &["sites-enabled/x"], "");
+    assert_eq!(code(&output), 0, "{}", stderr(&output));
+    assert_eq!(read(dir.path(), "sites-available/x"), "http {\n\tsendfile on;\n}\n");
+}

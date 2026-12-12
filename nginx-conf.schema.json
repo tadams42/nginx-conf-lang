@@ -105,7 +105,7 @@
       "type": "string"
     }
   },
-  "description": "Project settings of nginx-conf, the language server and checks for nginx configuration files. Editor settings override them where set.",
+  "description": "Project settings of nginx-conf, the language server and checks for nginx configuration files. Editor settings override them where set, except the `format` keys, where this file wins.",
   "properties": {
     "$schema": {
       "description": "The schema of this file.",

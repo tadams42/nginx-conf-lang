@@ -221,7 +221,8 @@ pub fn json_schema() -> serde_json::Value {
         root.insert(
             "description".to_owned(),
             "Project settings of nginx-conf, the language server and checks for nginx \
-             configuration files. Editor settings override them where set."
+             configuration files. Editor settings override them where set, except the `format` \
+             keys, where this file wins."
                 .into(),
         );
         if let Some(properties) = root.get_mut("properties").and_then(|p| p.as_object_mut()) {
