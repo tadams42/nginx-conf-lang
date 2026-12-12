@@ -15,8 +15,9 @@ fall back to inference from their own contents.
 A root is a main configuration file, the one nginx is started with (`nginx -c`). Its directory is
 the **prefix** that relative `include` paths resolve against. nginx resolves a relative include
 against the directory of the main config file, not the directory of the file containing the
-`include`. That surprises people and the server must copy it. (**To verify** against
-`ngx_conf_full_name()` and the configure-time `--conf-path`, `--prefix` defaults.)
+`include`. That surprises people and the server must copy it. The oracle cases in
+`tests/oracle/include.toml` confirm it with nginx 1.30, along with the glob order and what a
+missing file or a cycle does.
 
 Discovery, in order:
 
@@ -59,7 +60,9 @@ Built from the parsed files of each root:
 - Nodes are files. Edges are `include` directives, labelled with the include site (file, range) and
   the context at that site.
 - Globs are expanded the way nginx does it: `glob(3)` sorted order, and a glob matching no files is
-  not an error. A plain path that doesn't exist is a warning on the `include` line.
+  not an error. The order is byte order, as musl's `glob` (the Alpine images) sorts. glibc sorts
+  by the collation of nginx's locale, which byte order matches in the `C` locale. A wildcard doesn't match a leading `.`. A plain path that doesn't exist is a warning on the
+  `include` line.
 - Cycles are reported on the `include` that closes the cycle, and the edge is not followed.
 - Includes are followed regardless of the file extension (`fastcgi_params`, `mime.types`,
   `snippets/ssl`). Followed files are parsed even when the editor doesn't treat them as nginx

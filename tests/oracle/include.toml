@@ -1,0 +1,156 @@
+# How `include` resolves its path (workspace-model.md, "Roots" and "Include graph").
+#
+# A case's `files` sit next to the config, whose directory is the prefix. Messages name that
+# directory `<prefix>`.
+nginx = "1.30"
+
+[[case]]
+name = "a relative include in an included file resolves against the prefix"
+context = "http"
+snippet = 'include conf.d/site.conf;'
+files = { "conf.d/site.conf" = "include snippets/headers.conf;\n", "snippets/headers.conf" = "add_header X-A a;\n" }
+expect = "ok"
+
+[case.recorded]
+input = "cd8c8440c2ebe978"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "a relative include doesn't resolve against the including file's directory"
+context = "http"
+snippet = 'include conf.d/site.conf;'
+files = { "conf.d/site.conf" = "include headers.conf;\n", "conf.d/headers.conf" = "add_header X-A a;\n" }
+expect = "error"
+message = 'open() "<prefix>/headers.conf" failed (2: No such file or directory) in <prefix>/conf.d/site.conf:1'
+
+[case.recorded]
+input = "bb96faad7adfb621"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] open() "<prefix>/headers.conf" failed (2: No such file or directory) in <prefix>/conf.d/site.conf:1']
+
+[[case]]
+name = "an absolute include"
+context = "http"
+snippet = 'include /etc/nginx/mime.types;'
+expect = "ok"
+
+[case.recorded]
+input = "c177ae016b70060c"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "a missing plain include is an error"
+context = "http"
+snippet = 'include missing.conf;'
+files = { "other.conf" = "" }
+expect = "error"
+message = 'open() "<prefix>/missing.conf" failed (2: No such file or directory) at snippet line 1'
+
+[case.recorded]
+input = "67684b03f17173a6"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] open() "<prefix>/missing.conf" failed (2: No such file or directory) at snippet line 1']
+
+[[case]]
+name = "a glob matching nothing is no error"
+context = "http"
+snippet = 'include conf.d/*.conf;'
+files = { "other.conf" = "" }
+expect = "ok"
+
+[case.recorded]
+input = "9eca99d0eaaea905"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "glob order is byte order, and dotfiles don't match"
+context = "server"
+# `root` is not repeatable: the duplicate is in the file included second. `.h.conf` would come
+# first if `*` matched it, and `B.conf` would be the duplicate.
+snippet = 'include conf.d/*.conf;'
+files = { "conf.d/a.conf" = "root /a;\n", "conf.d/B.conf" = "root /B;\n", "conf.d/.h.conf" = "root /h;\n" }
+expect = "error"
+message = '"root" directive is duplicate in <prefix>/conf.d/a.conf:1'
+
+[case.recorded]
+input = "4a45f50986fe4e5f"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] "root" directive is duplicate in <prefix>/conf.d/a.conf:1']
+
+[[case]]
+name = "glob order puts a directory's files before a longer name"
+context = "server"
+snippet = 'include conf.d/*;'
+files = { "conf.d/a" = "root /a;\n", "conf.d/a.b" = "root /ab;\n" }
+expect = "error"
+message = '"root" directive is duplicate in <prefix>/conf.d/a.b:1'
+
+[case.recorded]
+input = "d0db5742f96768dc"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] "root" directive is duplicate in <prefix>/conf.d/a.b:1']
+
+[[case]]
+name = "an included file takes the context of the include site"
+context = "server"
+snippet = 'include conf.d/locations.conf;'
+files = { "conf.d/locations.conf" = "location / { }\n" }
+expect = "ok"
+
+[case.recorded]
+input = "6690fb77586b490b"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "an included file can't leave the include site's context"
+context = "http"
+snippet = 'include conf.d/locations.conf;'
+files = { "conf.d/locations.conf" = "location / { }\n" }
+expect = "error"
+message = '"location" directive is not allowed here in <prefix>/conf.d/locations.conf:1'
+
+[case.recorded]
+input = "a4badd7242f3acea"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] "location" directive is not allowed here in <prefix>/conf.d/locations.conf:1']
+
+[[case]]
+name = "including a directory is an error"
+context = "http"
+snippet = 'include conf.d;'
+files = { "conf.d/a.conf" = "" }
+expect = "error"
+message = 'pread() "<prefix>/conf.d" failed (21: Is a directory)'
+
+[case.recorded]
+input = "253ccdc42ac45528"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[crit] pread() "<prefix>/conf.d" failed (21: Is a directory)']
+
+[[case]]
+name = "an include cycle runs until nginx runs out of file descriptors"
+context = "http"
+snippet = 'include loop.conf;'
+files = { "loop.conf" = "include loop.conf;\n" }
+expect = "error"
+message = 'failed (24: No file descriptors available)'
+
+[case.recorded]
+input = "91f6862a04e02c55"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] open() "<prefix>/loop.conf" failed (24: No file descriptors available) in <prefix>/loop.conf:1']

@@ -39,6 +39,7 @@ expect = "ok"                # "ok" or "error": what nginx -t should say
 # The lexer's tokens for the snippet. Required in `lexical*.toml`, optional elsewhere.
 lex = ['Word add_header', 'Word X-A', 'Word foo#bar', ';']
 # lex_errors = ['unexpected "b"'] # optional: the lexer's error messages, default none
+# files = { "conf.d/a.conf" = "root /a;\n" } # optional: more files, next to the config
 
 # Written by `cargo xtask oracle`, don't edit:
 [case.recorded]
@@ -77,6 +78,12 @@ a one-line prefix:
 | `js-stream`     | `load_module modules/ngx_http_js_module.so; load_module modules/ngx_stream_js_module.so; events {} stream {`                     |
 | `acme-issuer`   | `load_module modules/ngx_http_acme_module.so; events {} http { resolver 127.0.0.1; acme_issuer oracle { uri https://127.0.0.1/;` |
 | `mail-server`   | `events {} mail { server { listen 127.0.0.1:9; protocol smtp; auth_http 127.0.0.1:9;`                                            |
+
+A case with `files` gets a directory of its own: the config is `nginx.conf` in it, and each file
+is written at its path relative to it, so the directory is the prefix relative `include` paths
+resolve against. Messages name that directory `<prefix>` (`open() "<prefix>/b.conf" failed ... in
+<prefix>/conf.d/a.conf:1`). The files are part of the fingerprint, so changing one makes the
+recording stale.
 
 A message about a line outside the snippet says "in the wrapper before/after the snippet". That is
 common for errors that only show up at the next token, such as an unterminated directive running

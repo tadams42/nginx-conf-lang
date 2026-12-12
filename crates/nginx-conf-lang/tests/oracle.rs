@@ -6,6 +6,7 @@
 //! `lex` and `lex_errors`, and neither it nor the parser may report an error for a snippet nginx
 //! accepts.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -37,6 +38,9 @@ struct Case {
     /// The lexer's error messages for the snippet. Leaving it out means none.
     #[serde(default)]
     lex_errors: Vec<String>,
+    /// More files next to the config, by path relative to its directory.
+    #[serde(default)]
+    files:      BTreeMap<String, String>,
     recorded:   Option<Recorded>,
 }
 
@@ -93,6 +97,18 @@ fn image(case: &Case, file: &CaseFile) -> String {
     }
 }
 
+/// Must match `hashed_input` in `crates/xtask/src/oracle.rs`.
+fn hashed_input(snippet: &str, files: &BTreeMap<String, String>) -> String {
+    let mut input = snippet.to_owned();
+    for (path, text) in files {
+        input.push_str("\n\0file ");
+        input.push_str(path);
+        input.push('\n');
+        input.push_str(text);
+    }
+    input
+}
+
 /// Must match `input_hash` in `crates/xtask/src/oracle.rs`.
 fn input_hash(image: &str, context: &str, snippet: &str) -> String {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
@@ -119,7 +135,8 @@ fn recordings_are_current_and_agree_with_expectations() {
                 problems.push(format!("{what}: not recorded, run `cargo xtask oracle`"));
                 continue;
             };
-            let hash = input_hash(&image(case, &file), &case.context, &case.snippet);
+            let input = hashed_input(&case.snippet, &case.files);
+            let hash = input_hash(&image(case, &file), &case.context, &input);
             if recorded.input != hash {
                 problems.push(format!("{what}: recording is stale, run `cargo xtask oracle`"));
                 continue;

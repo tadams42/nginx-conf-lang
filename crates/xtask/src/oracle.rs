@@ -106,6 +106,8 @@ struct Case {
     snippet: String,
     expect:  String,
     image:   String,
+    /// More files next to the config, by path relative to its directory (the prefix).
+    files:   BTreeMap<String, String>,
 }
 
 #[derive(Debug)]
@@ -167,12 +169,28 @@ fn read_cases(doc: &DocumentMut) -> Result<Vec<Case>> {
             let image = image(table)?
                 .or_else(|| default_image.clone())
                 .context("no `nginx` or `openresty` version, neither in the case nor at the top")?;
+            let files = files(table)?;
+            for (path, text) in &files {
+                ensure!(
+                    !path.is_empty()
+                        && !path.starts_with('/')
+                        && path
+                            .split('/')
+                            .all(|part| !part.is_empty() && part != "." && part != ".."),
+                    "`files` path {path:?} must be relative, without `.` or `..`"
+                );
+                ensure!(
+                    !text.lines().any(|line| line == HEREDOC_END),
+                    "file {path:?} contains the line {HEREDOC_END}"
+                );
+            }
             Ok(Case {
                 name: name.clone(),
                 context,
                 snippet,
                 expect,
                 image,
+                files,
             })
         };
         out.push(read().with_context(|| format!("case {name:?}"))?);
@@ -189,6 +207,25 @@ fn string(table: &Table, key: &str) -> Result<Option<String>> {
                 .with_context(|| format!("`{key}` must be a string"))
         })
         .transpose()
+}
+
+/// A case's `files` table: path relative to the config's directory → text.
+fn files(table: &Table) -> Result<BTreeMap<String, String>> {
+    let Some(item) = table.get("files") else {
+        return Ok(BTreeMap::new());
+    };
+    let files = item
+        .as_table_like()
+        .context("`files` must be a table of path = text")?;
+    files
+        .iter()
+        .map(|(path, text)| {
+            let text = text
+                .as_str()
+                .with_context(|| format!("`files.{path}` must be a string"))?;
+            Ok((path.to_owned(), text.to_owned()))
+        })
+        .collect()
 }
 
 /// The Docker image named by a table's `nginx` or `openresty` key.
@@ -266,18 +303,32 @@ fn run_batch(image: &str, jobs: &[&Job]) -> Result<Batch> {
     let mut script = format!("set -u\nmkdir -p {CONTAINER_DIR}\n");
     for (i, job) in jobs.iter().enumerate() {
         let config = config(&job.case)?;
-        write!(
-            script,
-            "cat > {CONTAINER_DIR}/{i}.conf <<'{HEREDOC_END}'\n{config}{HEREDOC_END}\n"
-        )?;
+        let path = config_path(i, &job.case);
+        if !job.case.files.is_empty() {
+            writeln!(script, "mkdir -p {CONTAINER_DIR}/{i}")?;
+        }
+        for (file, text) in &job.case.files {
+            let file = format!("{CONTAINER_DIR}/{i}/{file}");
+            if let Some((dir, _)) = file.rsplit_once('/') {
+                writeln!(script, "mkdir -p '{dir}'")?;
+            }
+            write!(script, "cat > '{file}' <<'{HEREDOC_END}'\n{text}")?;
+            if !text.ends_with('\n') {
+                script.push('\n');
+            }
+            writeln!(script, "{HEREDOC_END}")?;
+        }
+        write!(script, "cat > {path} <<'{HEREDOC_END}'\n{config}{HEREDOC_END}\n")?;
     }
     script.push_str("printf '@@@version %s\\n' \"$(nginx -v 2>&1)\"\n");
     writeln!(script, "for i in $(seq 0 {}); do", jobs.len().saturating_sub(1))?;
     writeln!(script, "  printf '@@@case %s\\n' \"$i\"")?;
     writeln!(
         script,
-        "  nginx -t -q -e /dev/null -c {CONTAINER_DIR}/\"$i\".conf 2>&1"
+        "  conf={CONTAINER_DIR}/\"$i\".conf; [ -d {CONTAINER_DIR}/\"$i\" ] && \
+         conf={CONTAINER_DIR}/\"$i\"/nginx.conf"
     )?;
+    writeln!(script, "  nginx -t -q -e /dev/null -c \"$conf\" 2>&1")?;
     script.push_str("  printf '@@@exit %s\\n' \"$?\"\ndone\n");
 
     let mut child = Command::new("docker")
@@ -340,7 +391,7 @@ fn parse_output(stdout: &str, jobs: &[&Job]) -> Result<Batch> {
         } else {
             let i = outcomes.len();
             let job = jobs.get(i).context("more results than cases")?;
-            if let Some(message) = normalise(line, i, &job.case.snippet) {
+            if let Some(message) = normalise(line, i, &job.case) {
                 messages.push(message);
             }
         }
@@ -351,17 +402,38 @@ fn parse_output(stdout: &str, jobs: &[&Job]) -> Result<Batch> {
     })
 }
 
+/// Where case `index`'s config is written: `/oracle/3.conf`, or `/oracle/3/nginx.conf` for a
+/// case with more files, so the directory holding them is the config's own.
+fn config_path(index: usize, case: &Case) -> String {
+    if case.files.is_empty() {
+        format!("{CONTAINER_DIR}/{index}.conf")
+    } else {
+        format!("{CONTAINER_DIR}/{index}/nginx.conf")
+    }
+}
+
 /// Turns `nginx: [emerg] unexpected "b" in /oracle/3.conf:2` into
-/// `[emerg] unexpected "b" at snippet line 1`. Drops the summary lines of `nginx -t`.
-fn normalise(line: &str, index: usize, snippet: &str) -> Option<String> {
+/// `[emerg] unexpected "b" at snippet line 1`. Drops the summary lines of `nginx -t`. In a case
+/// with more files, their directory becomes `<prefix>`: `open() "<prefix>/b.conf" failed ... in
+/// <prefix>/conf.d/a.conf:1`.
+fn normalise(line: &str, index: usize, case: &Case) -> Option<String> {
     let line = line.strip_prefix("nginx: ").unwrap_or(line);
     if line.starts_with("configuration file ") {
         return None;
     }
-    let path = format!(" in {CONTAINER_DIR}/{index}.conf:");
+    let path = format!(" in {}:", config_path(index, case));
     let Some((message, line_no)) = line.split_once(&path) else {
-        return Some(line.to_owned());
+        if case.files.is_empty() {
+            return Some(line.to_owned());
+        }
+        return Some(line.replace(&format!("{CONTAINER_DIR}/{index}/"), "<prefix>/"));
     };
+    let message = if case.files.is_empty() {
+        message.to_owned()
+    } else {
+        message.replace(&format!("{CONTAINER_DIR}/{index}/"), "<prefix>/")
+    };
+    let snippet = &case.snippet;
     let Ok(line_no) = line_no.trim().parse::<usize>() else {
         return Some(line.to_owned());
     };
@@ -376,7 +448,14 @@ fn normalise(line: &str, index: usize, snippet: &str) -> Option<String> {
 
 fn recorded_table(case: &Case, version: &str, status: &str, messages: &[String]) -> Table {
     let mut table = Table::new();
-    table.insert("input", value(input_hash(&case.image, &case.context, &case.snippet)));
+    table.insert(
+        "input",
+        value(input_hash(
+            &case.image,
+            &case.context,
+            &hashed_input(&case.snippet, &case.files),
+        )),
+    );
     table.insert("version", value(version));
     table.insert("status", value(status));
     let mut list = Array::new();
@@ -385,6 +464,20 @@ fn recorded_table(case: &Case, version: &str, status: &str, messages: &[String])
     }
     table.insert("messages", value(list));
     table
+}
+
+/// The snippet, followed by the case's other files if it has any. Without files it is the snippet
+/// alone, so cases without them keep their fingerprints. Must match the copy in
+/// `crates/nginx-conf-lang/tests/oracle.rs`.
+fn hashed_input(snippet: &str, files: &BTreeMap<String, String>) -> String {
+    let mut input = snippet.to_owned();
+    for (path, text) in files {
+        input.push_str("\n\0file ");
+        input.push_str(path);
+        input.push('\n');
+        input.push_str(text);
+    }
+    input
 }
 
 /// Fingerprint of what a recorded result depends on, so the offline test can tell a stale
@@ -410,6 +503,7 @@ mod tests {
             snippet: snippet.to_owned(),
             expect:  "ok".to_owned(),
             image:   "nginx:1.30-alpine".to_owned(),
+            files:   BTreeMap::new(),
         }
     }
 
@@ -428,8 +522,8 @@ mod tests {
 
     #[test]
     fn normalise_rebases_line_numbers() {
-        let snippet = "a\nb";
-        let n = |line| normalise(line, 3, snippet);
+        let case = case("http", "a\nb");
+        let n = |line| normalise(line, 3, &case);
         assert_eq!(
             n("nginx: [emerg] unexpected \"b\" in /oracle/3.conf:3").as_deref(),
             Some("[emerg] unexpected \"b\" at snippet line 2")
@@ -439,6 +533,36 @@ mod tests {
             Some("[emerg] unexpected end of file in the wrapper after the snippet")
         );
         assert_eq!(n("nginx: configuration file /oracle/3.conf test failed"), None);
+    }
+
+    #[test]
+    fn normalise_names_other_files_by_the_prefix() {
+        let mut case = case("http", "include a.conf;");
+        case.files
+            .insert("a.conf".to_owned(), "include b.conf;".to_owned());
+        assert_eq!(
+            normalise(
+                "nginx: [emerg] open() \"/oracle/3/b.conf\" failed (2: No such file or directory) \
+                 in /oracle/3/a.conf:1",
+                3,
+                &case
+            )
+            .as_deref(),
+            Some(
+                "[emerg] open() \"<prefix>/b.conf\" failed (2: No such file or directory) in <prefix>/a.conf:1"
+            )
+        );
+        assert_eq!(
+            normalise("nginx: [emerg] x in /oracle/3/nginx.conf:2", 3, &case).as_deref(),
+            Some("[emerg] x at snippet line 1")
+        );
+    }
+
+    #[test]
+    fn files_change_the_fingerprint_only_when_there_are_some() {
+        assert_eq!(hashed_input("a;", &BTreeMap::new()), "a;");
+        let files = BTreeMap::from([("b".to_owned(), "c;".to_owned())]);
+        assert_eq!(hashed_input("a;", &files), "a;\n\0file b\nc;");
     }
 
     #[test]
