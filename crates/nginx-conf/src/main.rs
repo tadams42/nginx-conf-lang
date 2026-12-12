@@ -54,7 +54,6 @@ enum Command {
         log_file: Option<PathBuf>,
     },
     /// Format files, or stdin to stdout.
-    #[command(version = VERSION)]
     Fmt(fmt::FmtArgs),
     /// Report diagnostics, for CI.
     Check {
@@ -96,15 +95,21 @@ fn version_text(verbose: bool) -> String {
     text
 }
 
+/// Prints [`version_text`]. A closed pipe (`--version --verbose | head`) is not an error worth
+/// reporting.
+fn print_version(verbose: bool) -> ExitCode {
+    let _ = std::io::stdout().write_all(version_text(verbose).as_bytes());
+    ExitCode::SUCCESS
+}
+
 fn main() -> ExitCode {
     let cli = Cli::parse();
     let Some(command) = &cli.command else {
-        // `arg_required_else_help` and `requires` leave `--version` as the only way here. A closed
-        // pipe (`--version --verbose | head`) is not an error worth reporting.
-        let _ = std::io::stdout().write_all(version_text(cli.verbose).as_bytes());
-        return ExitCode::SUCCESS;
+        // `arg_required_else_help` and `requires` leave `--version` as the only way here.
+        return print_version(cli.verbose);
     };
     match command {
+        Command::Fmt(args) if args.version => return print_version(false),
         Command::Fmt(args) => return ExitCode::from(fmt::run(args).code()),
         Command::Lsp { log_file } => return lsp::run(log_file.as_deref()),
         Command::Check { .. } | Command::Simulate { .. } => {}

@@ -42,6 +42,12 @@ fn version_exits_0() {
 #[test]
 fn short_version_is_version() {
     assert_eq!(run(&["-V"]).stdout, run(&["--version"]).stdout);
+    // A subcommand's version is the same.
+    for args in [&["fmt", "-V"][..], &["fmt", "--version"]] {
+        let out = run(args);
+        assert!(out.status.success(), "{args:?}");
+        assert_eq!(out.stdout, run(&["--version"]).stdout, "{args:?}");
+    }
 }
 
 #[test]

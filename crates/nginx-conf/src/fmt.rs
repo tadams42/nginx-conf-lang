@@ -56,6 +56,10 @@ pub struct FmtArgs {
     /// Only print errors (and what --diff and stdin mode print as their output).
     #[arg(short, long)]
     quiet:          bool,
+    // Not clap's own version flag, which would print a version line of its own.
+    /// Print version, as `nginx-conf --version` does.
+    #[arg(short = 'V', long)]
+    pub version:    bool,
 }
 
 /// `--indent-style`.

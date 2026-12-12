@@ -139,6 +139,7 @@ the linked document, and the ones most worth a second look are repeated in
 | A102 | a wrong key in the editor's settings | logged and dropped alone, the rest of the object kept; a value that isn't an object is still ignored whole (language-server.md, 2026-12-12)                           |
 | A103 | `nginx/reloadWorkspace`              | reads every `nginx-conf.json` again too, a full start over (language-server.md, 2026-12-12)                                                                           |
 | A104 | a linked `nginx.conf` in the scan    | a root when it leads to a file, with the link's directory as the prefix; directory links not followed (workspace-model.md, 2026-12-12)                                |
+| A105 | a subcommand's `--version`           | the same two lines as `nginx-conf --version`, nginx range included (cli.md, 2026-12-12)                                                                               |
 
 ### Default (overrule freely)
 

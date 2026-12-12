@@ -65,10 +65,12 @@ fn version() {
     for flag in ["-V", "--version"] {
         let output = run(dir.path(), &[flag], "");
         assert_eq!(code(&output), 0);
-        assert_eq!(
-            stdout(&output),
-            concat!("nginx-conf-fmt ", env!("NGINX_CONF_VERSION"), "\n")
-        );
+        // The same as `nginx-conf --version` (A105): the version line, then the nginx range.
+        let out = stdout(&output);
+        let mut lines = out.lines();
+        assert_eq!(lines.next(), Some(concat!("nginx-conf ", env!("NGINX_CONF_VERSION"))));
+        assert!(lines.next().is_some_and(|l| l.starts_with("nginx ")), "{out}");
+        assert_eq!(lines.next(), None);
     }
 }
 
