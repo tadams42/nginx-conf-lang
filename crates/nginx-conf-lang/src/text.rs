@@ -81,13 +81,16 @@ impl Lines<'_> {
     #[must_use]
     pub const fn text(&self) -> &str { self.text }
 
-    /// The protocol position of the byte `offset`, clamped like [`Lines::position`].
+    /// The protocol position of the byte `offset`, clamped like [`Lines::position`]. For the
+    /// protocol a `\r\n` ends a line as a whole, so its `\n` has the position of its `\r`: the
+    /// end of the line.
     #[must_use]
     pub fn wide_position(&self, offset: usize, encoding: Encoding) -> WidePosition {
         let line = self.position(offset).line;
         let line = line.saturating_sub(1);
         let start = self.line_start(line).unwrap_or(0);
         let end = self.text.floor_char_boundary(offset.min(self.text.len()));
+        let end = end.min(start + self.content(start).len());
         let before = self.text.get(start..end).unwrap_or_default();
         let column = match encoding {
             Encoding::Utf8 => before.len(),
@@ -107,9 +110,7 @@ impl Lines<'_> {
         let Some(start) = self.line_start(position.line) else {
             return self.text.len();
         };
-        let rest = self.text.get(start..).unwrap_or_default();
-        let content = rest.split('\n').next().unwrap_or_default();
-        let content = content.strip_suffix('\r').unwrap_or(content);
+        let content = self.content(start);
         let mut units = 0_usize;
         let wanted = usize::try_from(position.column).unwrap_or(usize::MAX);
         for (index, ch) in content.char_indices() {
@@ -123,6 +124,13 @@ impl Lines<'_> {
             units += width;
         }
         start + content.len()
+    }
+
+    /// The text of the line starting at byte `start`, without its `\r\n` or `\n`.
+    fn content(&self, start: usize) -> &str {
+        let rest = self.text.get(start..).unwrap_or_default();
+        let content = rest.split('\n').next().unwrap_or_default();
+        content.strip_suffix('\r').unwrap_or(content)
     }
 
     /// The byte offset where 0-based `line` starts, `None` past the last line.
@@ -174,6 +182,27 @@ mod tests {
             assert_eq!(lines.wide_position(offset, Encoding::Utf16), utf16, "{offset}");
             assert_eq!(lines.offset(utf8, Encoding::Utf8), offset, "{offset}");
             assert_eq!(lines.offset(utf16, Encoding::Utf16), offset, "{offset}");
+        }
+    }
+
+    #[test]
+    fn every_offset_of_a_crlf_text_round_trips() {
+        let text = "a\r\n\r\nč𝄞\r\nx\r\n";
+        let lines = Lines::new(text);
+        for encoding in [Encoding::Utf8, Encoding::Utf16] {
+            for offset in (0..=text.len()).filter(|o| text.is_char_boundary(*o)) {
+                let wide = lines.wide_position(offset, encoding);
+                // The `\n` of a `\r\n` is the end of its line, where the `\r` is.
+                let expected = if text[offset..].starts_with('\n') && text[..offset].ends_with('\r')
+                {
+                    assert_eq!(wide, lines.wide_position(offset - 1, encoding), "{offset}");
+                    offset - 1
+                } else {
+                    offset
+                };
+                let back = lines.offset(wide, encoding);
+                assert_eq!(back, expected, "{offset} {encoding:?} {wide:?}");
+            }
         }
     }
 
