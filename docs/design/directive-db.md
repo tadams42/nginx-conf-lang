@@ -246,6 +246,11 @@ source states in machine-readable form, and the decisions on the cross-check rep
   around them. `geo [$address] $variable` and `location ~ regex` don't fit a kind per position:
   the variable is the last argument, the regex follows a modifier. The analysis layer reads those
   two itself.
+- `repeatable.toml`: directives the scraper calls not repeatable because their handler returns
+  "is duplicate", though only on a conflict between two occurrences (`limit_req` with the same
+  zone twice, `proxy_redirect off` next to a rule). Each is confirmed by a "repeat ..." oracle
+  case. The S11 corpus run found them; the other custom handlers with "is duplicate" (about 90)
+  are unverified, and a corpus file or an oracle case that repeats one shows which are wrong.
 
 Not done yet: `Options` specs for `listen` and `server` in `upstream`, and deprecation replacements
 that are not a directive (`ssl on` → `listen ... ssl`, removed in 1.25.1 anyway).

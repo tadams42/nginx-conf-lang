@@ -46,6 +46,10 @@ const OVERLAYS: &[DataFile<'static>] = &[
         path: "overlays/args.toml",
         text: include_str!("../data/overlays/args.toml"),
     },
+    DataFile {
+        path: "overlays/repeatable.toml",
+        text: include_str!("../data/overlays/repeatable.toml"),
+    },
 ];
 
 /// The embedded third-party modules. A test checks that this lists every file of

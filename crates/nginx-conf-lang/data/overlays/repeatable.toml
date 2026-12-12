@@ -1,0 +1,46 @@
+# Repeatability the scraper gets wrong. `gen-db` reads a handler that returns "is duplicate" as
+# not repeatable, but these return it only on a conflict between two occurrences, and otherwise
+# collect every one. Each entry is confirmed by a "repeat <directive>" case in
+# tests/oracle/directive-db.toml; `note` names the conflict.
+
+[[directive]]
+module = "ngx_http_limit_req_module"
+name = "limit_req"
+repeatable = true
+note = "\"is duplicate\" only for the same zone twice."
+
+[[directive]]
+module = "ngx_http_limit_conn_module"
+name = "limit_conn"
+repeatable = true
+note = "\"is duplicate\" only for the same zone twice."
+
+[[directive]]
+module = "ngx_http_mirror_module"
+name = "mirror"
+repeatable = true
+note = "\"is duplicate\" only for `off` next to a URI."
+
+[[directive]]
+module = "ngx_http_proxy_module"
+name = "proxy_cookie_domain"
+repeatable = true
+note = "\"is duplicate\" only for `off` next to a rule."
+
+[[directive]]
+module = "ngx_http_proxy_module"
+name = "proxy_cookie_path"
+repeatable = true
+note = "\"is duplicate\" only for `off` next to a rule."
+
+[[directive]]
+module = "ngx_http_proxy_module"
+name = "proxy_cookie_flags"
+repeatable = true
+note = "\"is duplicate\" only for the same cookie twice, or `off` next to a rule."
+
+[[directive]]
+module = "ngx_http_proxy_module"
+name = "proxy_redirect"
+repeatable = true
+note = "\"is duplicate\" only for `off` or `false` next to a rule."

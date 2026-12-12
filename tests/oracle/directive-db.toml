@@ -216,6 +216,120 @@ version = "nginx/1.30.9"
 status = "error"
 messages = ['[emerg] "ssl_session_timeout" directive is duplicate at snippet line 2']
 
+
+# --- custom handlers that return "is duplicate" only on a conflict, so the directive repeats ---
+# (gen-db's scraper reads any "is duplicate" as not repeatable; overlays/repeatable.toml settles
+# these)
+
+[[case]]
+name = "repeat limit_req"
+context = "http"
+snippet = '''
+limit_req_zone $binary_remote_addr zone=a:1m rate=1r/s;
+limit_req_zone $binary_remote_addr zone=b:1m rate=1r/s;
+limit_req zone=a;
+limit_req zone=b;
+'''
+expect = "ok"
+
+[case.recorded]
+input = "04c0b5084e37d6a3"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "repeat limit_conn"
+context = "http"
+snippet = '''
+limit_conn_zone $binary_remote_addr zone=a:1m;
+limit_conn_zone $binary_remote_addr zone=b:1m;
+limit_conn a 1;
+limit_conn b 1;
+'''
+expect = "ok"
+
+[case.recorded]
+input = "2b5116b9729f9307"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "repeat mirror"
+context = "http"
+snippet = '''
+mirror /a;
+mirror /b;
+'''
+expect = "ok"
+
+[case.recorded]
+input = "47028f2aefb9d27c"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "repeat proxy_cookie_domain"
+context = "http"
+snippet = '''
+proxy_cookie_domain a.example b.example;
+proxy_cookie_domain c.example d.example;
+'''
+expect = "ok"
+
+[case.recorded]
+input = "507cce117d8409d9"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "repeat proxy_cookie_path"
+context = "http"
+snippet = '''
+proxy_cookie_path /a/ /b/;
+proxy_cookie_path /c/ /d/;
+'''
+expect = "ok"
+
+[case.recorded]
+input = "a2c3fce7aabe4ed7"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "repeat proxy_cookie_flags"
+context = "http"
+snippet = '''
+proxy_cookie_flags a secure;
+proxy_cookie_flags b httponly;
+'''
+expect = "ok"
+
+[case.recorded]
+input = "90c4583b5be6dc7d"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "repeat proxy_redirect"
+context = "http"
+snippet = '''
+proxy_redirect http://a.example/ /;
+proxy_redirect http://b.example/ /;
+'''
+expect = "ok"
+
+[case.recorded]
+input = "c77350a7f04478de"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
 # --- contexts --------------------------------------------------------------------------------------
 
 [[case]]
