@@ -278,10 +278,9 @@ impl Server {
 
     fn on_notification(&mut self, notification: Notification) {
         let method = notification.method.clone();
-        if guard(&method, || self.handle_notification(notification)).is_err() {
-            // Logged by `guard`. The state is whatever the handler left, which is consistent:
-            // documents are replaced, never changed in place.
-        }
+        // A panic is logged by `guard`. The state is whatever the handler left, which is
+        // consistent: documents are replaced, never changed in place.
+        let _ = guard(&method, || self.handle_notification(notification));
     }
 
     fn handle_notification(&mut self, notification: Notification) {

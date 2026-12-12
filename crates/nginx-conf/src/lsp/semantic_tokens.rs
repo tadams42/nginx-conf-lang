@@ -23,64 +23,44 @@ use nginx_conf_lang::text::WideLines;
 
 use super::server::Ctx;
 
-/// Token types, in legend order: a type's index is its number on the wire.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(u32)]
-enum Type {
-    Keyword,
-    Namespace,
-    Variable,
-    String,
-    Number,
-    Regexp,
-    Operator,
-    EnumMember,
-    Function,
-    Macro,
-    Comment,
-    UnknownDirective,
+/// Declares the token types once: the enum, whose discriminant is a type's number on the wire,
+/// and the legend in the same order.
+macro_rules! token_types {
+    ($($(#[$meta:meta])* $variant:ident => $lsp:expr),* $(,)?) => {
+        /// Token types, in legend order.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        #[repr(u32)]
+        enum Type {
+            $($(#[$meta])* $variant),*
+        }
+
+        /// The legend's token types, one per [`Type`] in its order.
+        const TYPES: &[SemanticTokenType] = &[$($lsp),*];
+    };
 }
 
-/// The custom type for names the database doesn't know, rendered like an error by default.
-const UNKNOWN_DIRECTIVE: &str = "unknownDirective";
-
-const TYPES: [Type; 12] = [
-    Type::Keyword,
-    Type::Namespace,
-    Type::Variable,
-    Type::String,
-    Type::Number,
-    Type::Regexp,
-    Type::Operator,
-    Type::EnumMember,
-    Type::Function,
-    Type::Macro,
-    Type::Comment,
-    Type::UnknownDirective,
-];
+token_types! {
+    Keyword => SemanticTokenType::KEYWORD,
+    Namespace => SemanticTokenType::NAMESPACE,
+    Variable => SemanticTokenType::VARIABLE,
+    String => SemanticTokenType::STRING,
+    Number => SemanticTokenType::NUMBER,
+    Regexp => SemanticTokenType::REGEXP,
+    Operator => SemanticTokenType::OPERATOR,
+    EnumMember => SemanticTokenType::ENUM_MEMBER,
+    #[expect(dead_code, reason = "upstream and named-location references wait for M5")]
+    Function => SemanticTokenType::FUNCTION,
+    #[expect(dead_code, reason = "envsubst placeholders wait for template detection in M4")]
+    Macro => SemanticTokenType::MACRO,
+    Comment => SemanticTokenType::COMMENT,
+    // Names the database doesn't know, rendered like an error by default.
+    UnknownDirective => SemanticTokenType::new("unknownDirective"),
+}
 
 impl Type {
-    fn lsp(self) -> SemanticTokenType {
-        match self {
-            Self::Keyword => SemanticTokenType::KEYWORD,
-            Self::Namespace => SemanticTokenType::NAMESPACE,
-            Self::Variable => SemanticTokenType::VARIABLE,
-            Self::String => SemanticTokenType::STRING,
-            Self::Number => SemanticTokenType::NUMBER,
-            Self::Regexp => SemanticTokenType::REGEXP,
-            Self::Operator => SemanticTokenType::OPERATOR,
-            Self::EnumMember => SemanticTokenType::ENUM_MEMBER,
-            Self::Function => SemanticTokenType::FUNCTION,
-            Self::Macro => SemanticTokenType::MACRO,
-            Self::Comment => SemanticTokenType::COMMENT,
-            Self::UnknownDirective => SemanticTokenType::new(UNKNOWN_DIRECTIVE),
-        }
-    }
-
-    fn index(self) -> u32 {
-        let index = TYPES.iter().position(|t| *t == self).unwrap_or_default();
-        u32::try_from(index).unwrap_or_default()
-    }
+    /// The type's number on the wire: its index in the legend.
+    #[expect(clippy::as_conversions, reason = "reads the `repr(u32)` discriminant")]
+    const fn index(self) -> u32 { self as u32 }
 }
 
 /// Modifier bits, in legend order.
@@ -90,7 +70,7 @@ const DEFAULT_LIBRARY: u32 = 1 << 2;
 
 pub fn legend() -> SemanticTokensLegend {
     SemanticTokensLegend {
-        token_types:     TYPES.iter().map(|t| t.lsp()).collect(),
+        token_types:     TYPES.to_vec(),
         token_modifiers: vec![
             SemanticTokenModifier::DEPRECATED,
             SemanticTokenModifier::DECLARATION,
