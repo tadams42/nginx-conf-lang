@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use clap::{Args, ValueEnum};
 use nginx_conf_lang::fmt::{FormatError, format};
 use nginx_conf_lang::syntax::SyntaxError;
+use nginx_conf_lang::text::{Lines, Position};
 
 /// The options of `nginx-conf fmt`.
 #[derive(Debug, Args)]
@@ -307,10 +308,11 @@ impl Reporter {
 
     fn syntax_error(&self, name: &str, input: &str, error: &SyntaxError) {
         let label = self.error_label();
-        let (line, column) = line_column(input, error.range.start);
+        let lines = Lines::new(input);
+        let Position { line, column } = lines.position(error.range.start);
         eprintln!("{name}:{line}:{column}: {label}: {}", error.message);
         if let Some(hint) = &error.hint {
-            let (line, column) = line_column(input, hint.range.start);
+            let Position { line, column } = lines.position(hint.range.start);
             eprintln!("{name}:{line}:{column}: note: {}", hint.message);
         }
     }
@@ -346,14 +348,4 @@ impl Reporter {
         }
         print!("{painted}");
     }
-}
-
-/// The 1-based line and column (in characters) of a byte offset.
-fn line_column(input: &str, offset: usize) -> (usize, usize) {
-    let before = &input[..offset.min(input.len())];
-    let line_start = before.rfind('\n').map_or(0, |lf| lf + 1);
-    (
-        before.matches('\n').count() + 1,
-        before[line_start..].chars().count() + 1,
-    )
 }

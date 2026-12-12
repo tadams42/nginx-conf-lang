@@ -10,6 +10,7 @@
 use super::FormatError;
 use super::layout::raw_body_core;
 use crate::syntax::{SyntaxKind, Token, lex};
+use crate::text::Lines;
 
 /// Checks that `output` holds the same tokens and comment words as `input`.
 pub(super) fn equivalent(input: &str, output: &str) -> Result<(), FormatError> {
@@ -57,7 +58,8 @@ fn compare(
     input: &str, before: &[(usize, SyntaxKind, String)], after: &[(usize, SyntaxKind, String)],
     what: &str,
 ) -> Result<(), FormatError> {
-    let line = |offset: usize| input[..offset].matches('\n').count() + 1;
+    // Only built for an error, since the safety net runs on every format.
+    let line = |offset: usize| Lines::new(input).position(offset).line;
     for (index, old) in before.iter().enumerate() {
         match after.get(index) {
             Some(new) if (new.1, &new.2) == (old.1, &old.2) => {}
