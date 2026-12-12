@@ -725,3 +725,44 @@ fn correctness_diagnostics_cross_files() {
     });
     assert_eq!(session.shut_down(), 0_i32);
 }
+
+#[test]
+fn a_linked_folder_keeps_its_uris_and_added_folders_are_scanned() {
+    let top = tempfile::tempdir().unwrap();
+    let real = top.path().join("real");
+    std::fs::create_dir_all(&real).unwrap();
+    std::fs::create_dir_all(top.path().join("other")).unwrap();
+    std::fs::write(real.join("nginx.conf"), "events {}\nhttp {\n  include a.conf;\n}\n").unwrap();
+    std::fs::write(real.join("a.conf"), "gzip yes;\n").unwrap();
+    std::os::unix::fs::symlink(&real, top.path().join("link")).unwrap();
+    let link_uri = format!("file://{}/link", top.path().display());
+    let other_uri = format!("file://{}/other", top.path().display());
+    let capabilities = json!({ "workspace": { "didChangeWatchedFiles": {
+        "dynamicRegistration": true, "relativePatternSupport": true,
+    }}});
+    let (mut session, _) =
+        Session::start_in(&json!([link_uri]), &capabilities, &Value::Null, Value::Null);
+
+    // A file that isn't open, reached through the linked folder: its URI is under the link.
+    let published = session.diagnostics(&format!("{link_uri}/a.conf"));
+    assert_eq!(codes(&published), [("invalid-value".to_owned(), 1)]);
+
+    // A folder added later gets its `nginx.conf` watcher too.
+    session.notify(
+        "workspace/didChangeWorkspaceFolders",
+        json!({ "event": { "added": [{ "uri": other_uri, "name": "other" }], "removed": [] } }),
+    );
+    session.request("nginx/reloadWorkspace", Value::Null);
+    let scanned = session
+        .requests
+        .iter()
+        .filter(|r| r.method == "client/registerCapability")
+        .flat_map(|r| r.params["registrations"].as_array().unwrap().clone())
+        .flat_map(|r| r["registerOptions"]["watchers"].as_array().unwrap().clone())
+        .any(|w| {
+            w["globPattern"]
+                == json!({ "baseUri": format!("{other_uri}/"), "pattern": "**/nginx.conf" })
+        });
+    assert!(scanned, "{:?}", session.requests);
+    assert_eq!(session.shut_down(), 0_i32);
+}

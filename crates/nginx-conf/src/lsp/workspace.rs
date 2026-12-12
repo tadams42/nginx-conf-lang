@@ -40,6 +40,9 @@ pub struct WorkspaceState {
     watched:   HashSet<PathBuf>,
     /// What the checks of the roots' resolved configurations found, by file.
     findings:  HashMap<PathBuf, Vec<Finding>>,
+    /// Each scope directory that resolves to another path (a link, macOS's `/var`), by its
+    /// resolved path, deepest first: files under it get URIs under the path the editor knows.
+    aliases:   Vec<(PathBuf, PathBuf)>,
 }
 
 /// The workspace part of `nginx/status`: the roots reaching a document and its top-level
@@ -118,6 +121,15 @@ impl WorkspaceState {
     ) {
         let mut open: Vec<PathBuf> = self.paths.values().cloned().collect();
         open.sort();
+        self.aliases = scopes
+            .iter()
+            .filter_map(|s| {
+                let canonical = self.disk.canonicalize(&s.dir);
+                (canonical != s.dir).then(|| (canonical, s.dir.clone()))
+            })
+            .collect();
+        self.aliases
+            .sort_by_key(|(canonical, _)| std::cmp::Reverse(canonical.components().count()));
         self.model =
             Workspace::build(&self.disk, &mut self.cache.sources(&self.disk), db, scopes, &open);
         let mut checks = Checks::new();
@@ -149,7 +161,7 @@ impl WorkspaceState {
         let roots = context
             .roots
             .iter()
-            .filter_map(|r| path_to_uri(r))
+            .filter_map(|r| self.uri_of(r))
             .collect();
         let (contexts, table) = match context.top {
             Place::Directives(set) if set.is_any() => (Vec::new(), None),
@@ -203,9 +215,20 @@ impl WorkspaceState {
     pub fn locate(
         &self, path: &Path, range: std::ops::Range<usize>, encoding: Encoding,
     ) -> Option<Location> {
-        let uri = path_to_uri(path)?;
+        let uri = self.uri_of(path)?;
         let text = self.cache.get(path)?.syntax().to_string();
         Some(Location::new(uri, Positions::new(&text, encoding).range(range)))
+    }
+
+    /// The URI of the file at canonical path `path`, under the path the editor knows its scope
+    /// directory by: a linked workspace folder's, not its target's.
+    pub fn uri_of(&self, path: &Path) -> Option<Uri> {
+        for (canonical, editor) in &self.aliases {
+            if let Ok(rest) = path.strip_prefix(canonical) {
+                return path_to_uri(&editor.join(rest));
+            }
+        }
+        path_to_uri(path)
     }
 
     /// The canonical path of the open document `uri`.

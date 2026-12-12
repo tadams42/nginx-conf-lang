@@ -1,6 +1,6 @@
 //! The main loop: messages in, responses and notifications out, one at a time on this thread.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::panic::{self, AssertUnwindSafe};
 use std::path::Path;
 use std::process::ExitCode;
@@ -142,6 +142,9 @@ pub struct Server {
     /// Whether every file is watched by one `**/*` watcher, for editors without relative
     /// patterns.
     all_watched:      bool,
+    /// The workspace folders whose `nginx.conf` files are watched, for editors with relative
+    /// patterns.
+    root_watched:     HashSet<std::path::PathBuf>,
     /// Documents whose diagnostics are due, and when: each document has its own time, so edits
     /// to one don't hold back another's.
     due:              HashMap<Uri, Instant>,
@@ -174,6 +177,7 @@ impl Server {
             ws: WorkspaceState::default(),
             closed_published: HashMap::new(),
             all_watched: false,
+            root_watched: HashSet::new(),
             due: HashMap::new(),
             queue: VecDeque::new(),
             next_id: 0,
@@ -534,7 +538,7 @@ impl Server {
             if settings.diagnostics.workspace == Some(false) {
                 continue;
             }
-            let Some(uri) = path_to_uri(path) else {
+            let Some(uri) = self.ws.uri_of(path) else {
                 continue;
             };
             let ctx = Ctx {
@@ -598,21 +602,25 @@ impl Server {
                 .filter_map(|dir| path_to_uri(dir))
                 .map(|base| relative_watcher(base, "*"))
                 .collect();
-            if !self.all_watched {
-                self.all_watched = true;
-                watchers.extend(
-                    self.projects
-                        .scopes(&self.settings)
-                        .into_iter()
-                        .filter(|(_, folder, _)| *folder)
-                        .filter_map(|(dir, _, _)| path_to_uri(&dir))
-                        .map(|base| {
-                            relative_watcher(
-                                base,
-                                &format!("**/{}", nginx_conf_lang::workspace::fs::ROOT_NAME),
-                            )
-                        }),
-                );
+            // Every `nginx.conf` of each workspace folder, for the scan: folders added later too.
+            let folders: Vec<std::path::PathBuf> = self
+                .projects
+                .scopes(&self.settings)
+                .into_iter()
+                .filter(|(dir, folder, _)| *folder && !self.root_watched.contains(dir))
+                .map(|(dir, _, _)| dir)
+                .collect();
+            for dir in folders {
+                if let Some(base) = path_to_uri(&dir) {
+                    watchers.push(relative_watcher(
+                        base,
+                        &format!("**/{}", nginx_conf_lang::workspace::fs::ROOT_NAME),
+                    ));
+                }
+                self.root_watched.insert(dir);
+            }
+            if watchers.is_empty() {
+                return;
             }
             watchers
         } else if self.all_watched {

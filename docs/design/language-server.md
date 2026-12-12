@@ -486,7 +486,9 @@ editor. The server and the CLI therefore also read `nginx-conf.json`:
 **Where it is found.** At the top of each workspace folder. A document in nested folders uses the
 innermost folder's file, and no other, even when that file doesn't exist. For files opened outside
 any workspace folder (`/etc/nginx` over Remote-SSH), the nearest `nginx-conf.json` walking up from
-the file's directory to the filesystem root, so `/etc/nginx/nginx-conf.json` works (D64). Nested
+the file's directory to the filesystem root, so `/etc/nginx/nginx-conf.json` works (D64). A file
+that isn't open, outside the folders, uses the nearest file a walk up from an open document found
+(D83). Nested
 files inside a workspace folder are not read. A monorepo with several nginx setups lists all of them under `roots` in the one file.
 Per-root overrides (a different `version` for one root) are not supported yet.
 

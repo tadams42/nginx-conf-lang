@@ -266,14 +266,28 @@ impl Projects {
     }
 
     /// The project settings of a file that isn't open: those of the innermost workspace folder
-    /// holding it, if its settings file is in use.
+    /// holding it, if its settings file is in use. Outside every folder, those of the nearest
+    /// settings file above it that an open document's walk up found (D64).
     pub fn settings_for_path(&self, path: &std::path::Path) -> Option<&Settings> {
         let folder = self
             .folders
             .iter()
             .filter(|f| path.starts_with(&f.path))
-            .max_by_key(|f| f.path.components().count())?;
-        match &self.files.get(&folder.path.join(FILE_NAME))?.state {
+            .max_by_key(|f| f.path.components().count());
+        let file = match folder {
+            Some(folder) => self.files.get(&folder.path.join(FILE_NAME))?,
+            None => {
+                self.files
+                    .iter()
+                    .filter(|(file, state)| {
+                        !matches!(state.state, State::Missing)
+                            && file.parent().is_some_and(|dir| path.starts_with(dir))
+                    })
+                    .max_by_key(|(file, _)| file.components().count())?
+                    .1
+            }
+        };
+        match &file.state {
             State::Loaded(loaded) => loaded.file.settings.as_ref(),
             State::Missing | State::Unreadable(_) => None,
         }
@@ -549,6 +563,11 @@ mod tests {
             projects.status(&outside).file,
             Some(uri(&at("outside/nginx-conf.json")))
         );
+        // A file that isn't open, outside the folders: the nearest file a walk up found.
+        let closed = |p: &str| projects.settings_for_path(&at(p)).and_then(|s| s.version);
+        assert_eq!(closed("outside/a/closed.conf").unwrap().minor, 22);
+        assert_eq!(closed("other/sub/closed.conf").unwrap().minor, 24);
+        assert_eq!(closed("ws/sub/closed.conf"), None);
 
         // A file at the folder's top is created with an error, then fixed.
         fs::write(at("ws/nginx-conf.json"), r#"{ "version": 1 }"#).unwrap();

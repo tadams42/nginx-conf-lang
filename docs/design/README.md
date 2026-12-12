@@ -208,4 +208,6 @@ the linked document, and the ones most worth a second look are repeated in
 | D79 | unknown, Plus, removed       | a disabled module's directive is unknown; Plus-only is a warning; a removed one waits for `version` (M6)   | [language-server.md](language-server.md)         |
 | D80 | conditional "is duplicate"   | `repeatable.toml` overlays where the corpus showed it (`limit_req`, `proxy_redirect`, ...), oracle-checked | [directive-db.md](directive-db.md)               |
 | D81 | checks of an orphan          | alone, includes not followed; allowed if allowed in any context the file may be in                         | [language-server.md](language-server.md)         |
+| D82 | URIs of files not open       | under the path the editor gave the scope (a linked folder's), not the resolved one                         | [workspace-model.md](workspace-model.md)         |
+| D83 | settings of closed orphans   | outside every folder, the nearest `nginx-conf.json` an open document's walk up found                       | [language-server.md](language-server.md)         |
 | D84 | "did you mean"               | in the `unknown-directive` message: at most two edits, preferring names allowed in the context             | [language-server.md](language-server.md)         |

@@ -85,10 +85,13 @@ Built from the parsed files of each root:
 - Files that are not open in the editor are read from disk and refreshed through
   `workspace/didChangeWatchedFiles`. The server watches the children of every directory holding a
   reached file, a missing include target or a directory a glob lists, and every `nginx.conf` in
-  the workspace folders for the scan; an editor without relative patterns gets one `**/*` watcher
-  instead. Each reached file gets its diagnostics whether or not it is open (D10), with the
-  settings of the innermost workspace folder holding it, unless `diagnostics.workspace` is off
-  (D74).
+  every workspace folder for the scan, folders added later too; an editor without relative
+  patterns gets one `**/*` watcher instead. Each reached file gets its diagnostics whether or not
+  it is open (D10), with the settings of the innermost workspace folder holding it, or outside the
+  folders of the nearest `nginx-conf.json` an open document's walk up found (D83), unless
+  `diagnostics.workspace` is off (D74). Its URI is built from the path the editor knows its
+  scope by: a file reached through a linked workspace folder, or macOS's `/var`, keeps the
+  folder's path, not the resolved one (D82).
 
 ## Context of a file
 
