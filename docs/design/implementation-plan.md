@@ -310,12 +310,21 @@ the user before building it.
 
 **S12 to S17.** Same pattern: the preamble, the roadmap section, and the design doc sections they
 implement (`language-server.md` sections, mostly). Write their specific prompts at the dogfooding
-checkpoint after M4, when using M4 day to day can reorder and shape them. Two notes from now:
+checkpoint after M4, when using M4 day to day can reorder and shape them. Notes from now:
 
 - S15 builds the request-simulator oracle (real nginx answering `return 200 "<id>"`) before the
   matching logic.
 - S17 is the one place where a multi-agent workflow pays off: many independent modules with the same
   shape of work.
+- S11 leaves for S12 (symbol tables): `unknown-variable` (A92), which needs every variable-defining
+  construct (`geo`, regex captures, ...) and exempts a template's placeholders, where today's
+  value-check skip knows only `VariableDef` arguments.
+- S11 leaves for later: about 90 custom handlers return "is duplicate" only on a conflict, and only
+  the 7 the corpus showed are overlaid (D80): an oracle pass over the rest settles them. The value
+  checks stay lenient (D77) until the database tells a size from an offset and seconds from
+  milliseconds. An orphan's includes are not followed (D81). `plus-only` has no oracle case:
+  open-source nginx calls such a directive unknown, and the agreement test would need to accept
+  that.
 
 ## Review prompt (fresh session, at milestone end)
 

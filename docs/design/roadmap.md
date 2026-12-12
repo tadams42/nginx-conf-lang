@@ -52,8 +52,8 @@ The formatter is useful on its own, so this can be released before the server ex
 - context per include site, orphan inference, `nginx/status`
 - `ConfigTree`
 - context, arity, unknown-directive, duplicate and value diagnostics
-- Docker templates (`*.template`, `*.stream-template`): envsubst placeholders are not unknown
-  variables, default context from the suffix ([workspace-model.md](workspace-model.md), A67)
+- Docker templates (`*.template`, `*.stream-template`): envsubst placeholders get no value check,
+  default context from the suffix ([workspace-model.md](workspace-model.md), A67)
 - 20k-line benchmark
 - formatter options (A76 to A79): `format.indentStyle`, `format.indentWidth`, `format.lineWidth`
   from `nginx-conf.json` and editor settings, the `fmt` flags and per-file settings lookup, Lua
@@ -67,6 +67,7 @@ The formatter is useful on its own, so this can be released before the server ex
 
 - symbol tables: variables (including regex captures), upstreams, named locations, zones,
   `log_format` names
+- `unknown-variable`, with a template's envsubst placeholders exempt (A92)
 - goto definition, references, rename, workspace symbols
 - argument completion (all rows of the completion table)
 - variable hover: the docs of embedded variables (already in `nginx.json`), the defining lines of
