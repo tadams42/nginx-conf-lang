@@ -3,10 +3,9 @@
 //! so line breaks and trailing whitespace inside a token (rules 18 and 38) are never touched.
 
 use rowan::{NodeOrToken, TextSize};
-use unicode_width::UnicodeWidthStr;
 
 use super::comment::{self, Switch};
-use super::{INDENT, WIDTH};
+use super::{INDENT, WIDTH, width};
 use crate::syntax::{SyntaxElement, SyntaxKind, SyntaxNode};
 
 /// One line of a block's contents, or of the file's.
@@ -88,24 +87,24 @@ pub(super) fn format_tree(input: &str, root: &SyntaxNode) -> String {
 fn comment_text(text: &str) -> String { text.trim_end_matches([' ', '\t']).to_owned() }
 
 /// A `fmt off` region of a body (rule 36), while the elements after the `fmt off` line are read.
-struct Off {
+struct FmtOffRegion {
     /// The offset after the `fmt off` line, once its line break has been read.
-    start:    Option<usize>,
+    start:      Option<usize>,
     /// The end of the last statement or comment in the region.
-    end:      usize,
+    end:        usize,
     /// The offset after the last line break in the region.
-    line:     usize,
+    line_start: usize,
     /// Line breaks since the last statement or comment.
-    newlines: usize,
+    newlines:   usize,
 }
 
-impl Off {
+impl FmtOffRegion {
     fn new() -> Self {
         Self {
-            start:    None,
-            end:      0,
-            line:     0,
-            newlines: 0,
+            start:      None,
+            end:        0,
+            line_start: 0,
+            newlines:   0,
         }
     }
 
@@ -124,7 +123,7 @@ impl Off {
                     self.start = Some(end);
                     self.end = end;
                 }
-                self.line = end;
+                self.line_start = end;
                 self.newlines += 1;
             }
             // The block's `}` ends the region but isn't part of it.
@@ -133,8 +132,11 @@ impl Off {
                 if self.newlines > 0
                     && comment::switch(&comment_text(token.text())) == Some(Switch::On) =>
             {
-                let start = self.start.unwrap_or(self.line);
-                return Some((input[start..self.line].to_owned(), comment_text(token.text())));
+                let start = self.start.unwrap_or(self.line_start);
+                return Some((
+                    input[start..self.line_start].to_owned(),
+                    comment_text(token.text()),
+                ));
             }
             _ => {
                 self.end = end;
@@ -160,7 +162,7 @@ fn body(input: &str, elements: impl Iterator<Item = SyntaxElement>, in_block: bo
     };
     // Line breaks since the last statement or comment, or since the `{`.
     let mut newlines = 0_usize;
-    let mut off: Option<Off> = None;
+    let mut off: Option<FmtOffRegion> = None;
     for element in elements {
         if let Some(region) = &mut off {
             if let Some((text, on)) = region.step(input, &element) {
@@ -201,7 +203,7 @@ fn body(input: &str, elements: impl Iterator<Item = SyntaxElement>, in_block: bo
                             }
                             _ => {
                                 if comment::switch(&text) == Some(Switch::Off) {
-                                    off = Some(Off::new());
+                                    off = Some(FmtOffRegion::new());
                                 }
                                 body.entries.push(Entry {
                                     blank_before: newlines > 1 && !body.entries.is_empty(),
@@ -285,9 +287,6 @@ fn statement(input: &str, node: &SyntaxNode) -> Statement {
     }
     statement
 }
-
-/// The display width of `text` in columns (rule 14).
-fn width(text: &str) -> usize { text.width() }
 
 /// Where the first argument of each entry starts, for the entries in a run (rules 8 to 13).
 fn alignment(entries: &[Entry]) -> Vec<Option<usize>> {
@@ -568,4 +567,26 @@ fn one_line(statement: &Statement, padding: &str) -> String {
         End::Block(_) | End::Raw(_) => " {",
     });
     line
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn raw_body_core_drops_only_the_whitespace_the_printer_changes() {
+        // On one line: whole.
+        assert_eq!(raw_body_core(" a  "), " a  ");
+        assert_eq!(raw_body_core(""), "");
+        // Blank after the `{` and before the `}`: dropped, line breaks kept.
+        assert_eq!(raw_body_core(" \t \n  code\n      "), "\n  code\n");
+        assert_eq!(raw_body_core("  \r\n  code\r\n\t"), "\r\n  code\r\n");
+        assert_eq!(raw_body_core("\n\n"), "\n\n");
+        // Code on the first or last line: kept with its whitespace.
+        assert_eq!(raw_body_core(" a\n  b "), " a\n  b ");
+        assert_eq!(raw_body_core("  \n  a\n  b "), "\n  a\n  b ");
+        assert_eq!(raw_body_core(" a\n  b\n  "), " a\n  b\n");
+        // Whitespace inside the body, trailing included, is kept.
+        assert_eq!(raw_body_core("\n  a   \n\n  b\t\n"), "\n  a   \n\n  b\t\n");
+    }
 }

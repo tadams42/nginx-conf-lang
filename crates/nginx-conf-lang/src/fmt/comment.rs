@@ -7,14 +7,12 @@
 //! else is printed as it came in, after the marker normalisation, so a comment that fits is never
 //! changed beyond that.
 
-use unicode_width::UnicodeWidthStr;
-
-use super::WIDTH;
+use super::{WIDTH, width};
 use crate::syntax::{SyntaxKind, lex};
 
 /// The rest of a control line after `nginx-conf:`, or `None` for any other comment. Spaces and
 /// tabs between `#` and `nginx-conf:` are allowed (D35).
-pub(crate) fn control(comment: &str) -> Option<&str> {
+fn control(comment: &str) -> Option<&str> {
     comment
         .strip_prefix('#')?
         .trim_start_matches([' ', '\t'])
@@ -139,9 +137,6 @@ fn list_marker(body: &str) -> Option<usize> {
     };
     body[marker..].starts_with(' ').then_some(marker)
 }
-
-/// The display width of `text` in columns (rule 14).
-fn width(text: &str) -> usize { text.width() }
 
 /// The lines of a comment block (own-line comments, trailing whitespace removed) as printed at
 /// `indent` columns, without the indentation.

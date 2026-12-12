@@ -8,16 +8,26 @@
 //! but nothing else.
 
 use super::FormatError;
+// The printer's own function: rule 39 lets the formatter change exactly this whitespace, so
+// the safety net can't catch a bug in it. Its unit tests in `layout` guard it instead.
 use super::layout::raw_body_core;
 use crate::syntax::{SyntaxKind, Token, lex};
 use crate::text::Lines;
+
+/// A token or comment word, as the safety net compares it.
+struct Item {
+    /// Where it starts in its text, for the line an error names.
+    offset: usize,
+    kind:   SyntaxKind,
+    text:   String,
+}
 
 /// Checks that `output` holds the same tokens and comment words as `input`.
 pub(super) fn equivalent(input: &str, output: &str) -> Result<(), FormatError> {
     let before = lex(input).tokens;
     let after = lex(output).tokens;
 
-    let significant = |tokens: &[Token], text: &str| -> Vec<(usize, SyntaxKind, String)> {
+    let significant = |tokens: &[Token], text: &str| -> Vec<Item> {
         tokens
             .iter()
             .filter(|token| !token.kind.is_trivia())
@@ -26,7 +36,11 @@ pub(super) fn equivalent(input: &str, output: &str) -> Result<(), FormatError> {
                 if token.kind == SyntaxKind::RawBody {
                     token_text = raw_body_core(token_text);
                 }
-                (token.range.start, token.kind, token_text.to_owned())
+                Item {
+                    offset: token.range.start,
+                    kind:   token.kind,
+                    text:   token_text.to_owned(),
+                }
             })
             .collect()
     };
@@ -37,15 +51,19 @@ pub(super) fn equivalent(input: &str, output: &str) -> Result<(), FormatError> {
         "token",
     )?;
 
-    let words = |tokens: &[Token], text: &str| -> Vec<(usize, SyntaxKind, String)> {
+    let words = |tokens: &[Token], text: &str| -> Vec<Item> {
         tokens
             .iter()
             .filter(|token| token.kind == SyntaxKind::Comment)
             .flat_map(|token| {
                 let comment = token.text(text);
-                comment[1..]
-                    .split_whitespace()
-                    .map(move |word| (token.range.start, token.kind, word.to_owned()))
+                comment[1..].split_whitespace().map(move |word| {
+                    Item {
+                        offset: token.range.start,
+                        kind:   token.kind,
+                        text:   word.to_owned(),
+                    }
+                })
             })
             .collect()
     };
@@ -54,35 +72,32 @@ pub(super) fn equivalent(input: &str, output: &str) -> Result<(), FormatError> {
 
 /// Compares the input's items with the output's and describes the first difference, with its
 /// line in the input.
-fn compare(
-    input: &str, before: &[(usize, SyntaxKind, String)], after: &[(usize, SyntaxKind, String)],
-    what: &str,
-) -> Result<(), FormatError> {
+fn compare(input: &str, before: &[Item], after: &[Item], what: &str) -> Result<(), FormatError> {
     // Only built for an error, since the safety net runs on every format.
     let line = |offset: usize| Lines::new(input).position(offset).line;
     for (index, old) in before.iter().enumerate() {
         match after.get(index) {
-            Some(new) if (new.1, &new.2) == (old.1, &old.2) => {}
+            Some(new) if (new.kind, &new.text) == (old.kind, &old.text) => {}
             Some(new) => {
                 // The kinds are only worth naming when the texts don't already differ.
-                let (old_text, new_text) = if old.2 == new.2 {
+                let (old_text, new_text) = if old.text == new.text {
                     (
-                        format!("{:?} ({:?})", old.2, old.1),
-                        format!("{:?} ({:?})", new.2, new.1),
+                        format!("{:?} ({:?})", old.text, old.kind),
+                        format!("{:?} ({:?})", new.text, new.kind),
                     )
                 } else {
-                    (format!("{:?}", old.2), format!("{:?}", new.2))
+                    (format!("{:?}", old.text), format!("{:?}", new.text))
                 };
                 return Err(FormatError::Internal(format!(
                     "the {what} {old_text} on line {} would become {new_text}",
-                    line(old.0)
+                    line(old.offset)
                 )));
             }
             None => {
                 return Err(FormatError::Internal(format!(
                     "the {what} {:?} on line {} would be lost",
-                    old.2,
-                    line(old.0)
+                    old.text,
+                    line(old.offset)
                 )));
             }
         }
@@ -90,7 +105,7 @@ fn compare(
     if let Some(new) = after.get(before.len()) {
         return Err(FormatError::Internal(format!(
             "the output would have an extra {what} {:?}",
-            new.2
+            new.text
         )));
     }
     Ok(())

@@ -11,12 +11,17 @@ mod layout;
 
 use std::fmt;
 
+use unicode_width::UnicodeWidthStr;
+
 use crate::syntax::{SyntaxError, parse};
 
 /// Columns per block level (rule 1, A5).
 pub const INDENT: usize = 2;
 /// The line width directives are wrapped to, in display columns (rule 14, A4).
 pub const WIDTH: usize = 100;
+
+/// The display width of `text` in columns (rule 14).
+fn width(text: &str) -> usize { text.width() }
 
 /// Why [`format()`] returned no output.
 #[derive(Debug, Clone, PartialEq, Eq)]
