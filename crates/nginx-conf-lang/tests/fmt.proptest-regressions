@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 1bfd84c78ce024dc58e77514249143216463a72d0660a6335b0be0e40302c673 # shrinks to input = "a  {a  {a \"x\") a  ; proxy_next_upstream_timeout a  ; } } ", options = Options { indent_style: Space, indent_width: 5, line_width: 40 }

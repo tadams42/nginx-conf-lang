@@ -141,7 +141,7 @@ Update the status column at the end of each session.
 | S9  | release workflow                                                  | M3      | S8         | done   |
 | X1  | extension repo: skeleton (own repository)                         | -       | S9         | done   |
 | S19 | project settings file: `nginx-conf.json` lookup, merge, reload    | M4      | S8         | done   |
-| S18 | formatter options: settings, `fmt` flags, Lua bodies shifted      | M4      | S19        | todo   |
+| S18 | formatter options: settings, `fmt` flags, Lua bodies shifted      | M4      | S19        | done   |
 | X2  | extension: formatter settings, pinned server bumped               | -       | S18        | todo   |
 | S10 | workspace model: roots, include graph, contexts, `nginx/status`   | M4      | S19        | todo   |
 | S11 | `ConfigTree`, correctness diagnostics, templates, benchmark       | M4      | S10        | todo   |

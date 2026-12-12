@@ -236,6 +236,11 @@ mod tests {
         let found = problems(r#"{ "version": "one" }"#);
         assert_eq!(found[0].0, "\"one\"");
 
+        let found = problems(r#"{ "format": { "indentStyle": "tab", "lineWidth": 400 } }"#);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].0, "400");
+        assert_eq!(found[0].2, "400 is out of range, expected 40 to 320");
+
         let found = problems("[]");
         assert_eq!(found.len(), 1, "{found:?}");
         assert_eq!(found[0].1, Level::Error);

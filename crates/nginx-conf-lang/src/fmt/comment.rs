@@ -3,11 +3,11 @@
 //!
 //! A comment block is a run of own-line comments with nothing between them, not even a blank
 //! line. Each line is classified on its own, then prose lines are grouped into paragraphs. A
-//! paragraph is rewrapped only when one of its lines is longer than [`WIDTH`] (A57). Everything
-//! else is printed as it came in, after the marker normalisation, so a comment that fits is never
-//! changed beyond that.
+//! paragraph is rewrapped only when one of its lines is longer than the line width (A57).
+//! Everything else is printed as it came in, after the marker normalisation, so a comment that fits
+//! is never changed beyond that.
 
-use super::{WIDTH, width};
+use super::width;
 use crate::syntax::{SyntaxKind, lex};
 
 /// The rest of a control line after `nginx-conf:`, or `None` for any other comment. Spaces and
@@ -139,8 +139,8 @@ fn list_marker(body: &str) -> Option<usize> {
 }
 
 /// The lines of a comment block (own-line comments, trailing whitespace removed) as printed at
-/// `indent` columns, without the indentation.
-pub(super) fn block(comments: &[&str], indent: usize) -> Vec<String> {
+/// `indent` columns with a line width of `line_width`, without the indentation.
+pub(super) fn block(comments: &[&str], indent: usize, line_width: usize) -> Vec<String> {
     let lines: Vec<Line> = comments
         .iter()
         .map(|comment| {
@@ -170,31 +170,31 @@ pub(super) fn block(comments: &[&str], indent: usize) -> Vec<String> {
             }
             Class::Prose if line.indent >= baseline + 2 => {
                 // Indented by 2 or more: preformatted.
-                paragraph.flush(indent, &mut out);
+                paragraph.flush(indent, line_width, &mut out);
                 out.push(line.text.clone());
             }
             Class::Prose => {
                 if paragraph.hang.is_some() {
-                    paragraph.flush(indent, &mut out);
+                    paragraph.flush(indent, line_width, &mut out);
                 }
                 paragraph.lines.push(line);
             }
             Class::List(text) => {
-                paragraph.flush(indent, &mut out);
+                paragraph.flush(indent, line_width, &mut out);
                 paragraph.hang = Some(text);
                 paragraph.lines.push(line);
             }
             Class::Verbatim | Class::Empty => {
-                paragraph.flush(indent, &mut out);
+                paragraph.flush(indent, line_width, &mut out);
                 out.push(line.text.clone());
             }
         }
         if line.text.ends_with(':') {
             // Rule 32.
-            paragraph.flush(indent, &mut out);
+            paragraph.flush(indent, line_width, &mut out);
         }
     }
-    paragraph.flush(indent, &mut out);
+    paragraph.flush(indent, line_width, &mut out);
     out
 }
 
@@ -209,13 +209,16 @@ impl Paragraph<'_> {
     /// Prints the paragraph into `out` and starts a new one. It is rewrapped only when one of its
     /// lines doesn't fit (A57): words joined by single spaces, filled greedily (rule 33). A word
     /// that doesn't fit gets a line of its own and overflows (rule 34).
-    fn flush(&mut self, indent: usize, out: &mut Vec<String>) {
+    fn flush(&mut self, indent: usize, line_width: usize, out: &mut Vec<String>) {
         let lines = std::mem::take(&mut self.lines);
         let hang = self.hang.take();
         let Some(first) = lines.first() else {
             return;
         };
-        if lines.iter().all(|line| indent + width(&line.text) <= WIDTH) {
+        if lines
+            .iter()
+            .all(|line| indent + width(&line.text) <= line_width)
+        {
             out.extend(lines.iter().map(|line| line.text.clone()));
             return;
         }
@@ -235,12 +238,20 @@ impl Paragraph<'_> {
             .chain(lines[1..].iter().map(|line| &line.text[1..]))
             .flat_map(str::split_whitespace)
             .collect();
-        out.extend(fill(&words, first_prefix, &rest_prefix, first_class, indent));
+        let columns = Columns { indent, line_width };
+        out.extend(fill(&words, first_prefix, &rest_prefix, first_class, columns));
     }
 }
 
-/// Fills `words` into lines greedily (rule 33): each line takes as many words as fit in
-/// [`WIDTH`] at `indent`, at least one (rule 34).
+/// Where the lines of a comment block start, and how wide they may be, in display columns.
+#[derive(Clone, Copy)]
+struct Columns {
+    indent:     usize,
+    line_width: usize,
+}
+
+/// Fills `words` into lines greedily (rule 33): each line takes as many words as fit in the line
+/// width at the indentation, at least one (rule 34).
 ///
 /// A break must not change how the next run of the formatter reads the lines, or formatting
 /// would not be idempotent. So a line must keep its class (the first that of the paragraph's
@@ -249,7 +260,7 @@ impl Paragraph<'_> {
 /// control line. Where the greedy break is not allowed, the line gives up
 /// words until one is; where none is, it takes words beyond the width until one is.
 fn fill(
-    words: &[&str], first_prefix: &str, rest_prefix: &str, first_class: Class, indent: usize,
+    words: &[&str], first_prefix: &str, rest_prefix: &str, first_class: Class, columns: Columns,
 ) -> Vec<String> {
     let mut out = Vec::new();
     let mut start = 0;
@@ -268,7 +279,7 @@ fn fill(
                     && list_marker(&format!("{} x", words[end])).is_none())
         };
         let mut fits = start + 1;
-        while fits < words.len() && indent + width(&line(fits + 1)) <= WIDTH {
+        while fits < words.len() && columns.indent + width(&line(fits + 1)) <= columns.line_width {
             fits += 1;
         }
         let end = (start + 1..=fits)
@@ -355,20 +366,20 @@ mod tests {
     fn only_overlong_paragraphs_are_rewrapped() {
         // Short hand-wrapped lines are kept, however short.
         let short = ["# Self signed certs", "# Don't use them!"];
-        assert_eq!(block(&short, 0), short);
+        assert_eq!(block(&short, 0, 100), short);
         // One line over the width: the whole paragraph is refilled.
         let input = format!("# {}", long(21));
         let lines = [input.as_str(), "# end"];
-        let out = block(&lines, 2);
+        let out = block(&lines, 2, 100);
         assert_eq!(out, [format!("# {}", long(19)), "# word word end".to_owned()]);
-        assert!(out.iter().all(|line| 2 + line.len() <= WIDTH));
+        assert!(out.iter().all(|line| 2 + line.len() <= 100));
     }
 
     #[test]
     fn a_word_that_cannot_fit_overflows_alone() {
         let url = format!("https://example.com/{}", "x".repeat(100));
         let input = format!("# see {url} for more");
-        assert_eq!(block(&[&input], 0), ["# see", &format!("# {url}"), "# for more"]);
+        assert_eq!(block(&[&input], 0, 100), ["# see", &format!("# {url}"), "# for more"]);
     }
 
     #[test]
@@ -376,7 +387,7 @@ mod tests {
         let item = format!("# - {}", long(20));
         let input = [item.as_str(), "#   more", "# after"];
         assert_eq!(
-            block(&input, 0),
+            block(&input, 0, 100),
             [
                 format!("# - {}", long(19)),
                 "#   word more".to_owned(),
@@ -389,15 +400,15 @@ mod tests {
     fn paragraphs_end_at_colons_and_other_classes() {
         let first = format!("# {}:", long(21));
         let input = [first.as_str(), "# listen 80;", "#     indented", "# next"];
-        let out = block(&input, 0);
+        let out = block(&input, 0, 100);
         assert_eq!(out[0], format!("# {}", long(19)));
         assert_eq!(out[1..], ["# word word:", "# listen 80;", "#     indented", "# next"]);
     }
 
     /// Formats a block twice, asserting the second run changes nothing, and returns it.
     fn stable(comments: &[&str], indent: usize) -> Vec<String> {
-        let once = block(comments, indent);
-        let again = block(&once.iter().map(String::as_str).collect::<Vec<_>>(), indent);
+        let once = block(comments, indent, 100);
+        let again = block(&once.iter().map(String::as_str).collect::<Vec<_>>(), indent, 100);
         assert_eq!(again, once);
         once
     }
@@ -430,8 +441,11 @@ mod tests {
     #[test]
     fn rewrapping_keeps_the_first_lines_indentation() {
         let input = format!("#   {}", long(25));
-        let out = block(&[&input], 0);
+        let out = block(&[&input], 0, 100);
         assert!(out.iter().all(|line| line.starts_with("#   w")), "{out:?}");
-        assert_eq!(block(&out.iter().map(String::as_str).collect::<Vec<_>>(), 0), out);
+        assert_eq!(
+            block(&out.iter().map(String::as_str).collect::<Vec<_>>(), 0, 100),
+            out
+        );
     }
 }

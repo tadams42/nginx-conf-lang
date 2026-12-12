@@ -33,7 +33,6 @@ pub fn load(path: &Path) -> io::Result<Loaded> {
 /// The command line's lookup: the settings file of each directory, walking up to the git root
 /// (D56), each directory and each file looked at once.
 #[derive(Debug, Default)]
-#[cfg_attr(not(test), expect(dead_code, reason = "`fmt` uses it from S18 on"))]
 pub struct Lookup {
     /// Directory → its settings file, `None` when it has none.
     dirs:  HashMap<PathBuf, Option<PathBuf>>,
@@ -41,16 +40,15 @@ pub struct Lookup {
     files: HashMap<PathBuf, Result<Loaded, String>>,
 }
 
-#[cfg_attr(not(test), expect(dead_code, reason = "`fmt` uses it from S18 on"))]
 impl Lookup {
     /// The settings file that covers directory `dir`, made absolute against the current
     /// directory, and what it holds. `None` when no file covers it.
     pub fn settings_for(&mut self, dir: &Path) -> Option<(&Path, &Result<Loaded, String>)> {
         let dir = std::path::absolute(dir).unwrap_or_else(|_unknown| dir.to_path_buf());
         let path = self.find(&dir)?;
-        self.files.entry(path.clone()).or_insert_with(|| {
-            load(&path).map_err(|error| format!("can't read {}: {error}", path.display()))
-        });
+        self.files
+            .entry(path.clone())
+            .or_insert_with(|| load(&path).map_err(|error| format!("can't read: {error}")));
         let (path, loaded) = self.files.get_key_value(&path)?;
         Some((path.as_path(), loaded))
     }

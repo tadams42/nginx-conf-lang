@@ -28,6 +28,59 @@
       },
       "type": "object"
     },
+    "FormatSettings": {
+      "additionalProperties": false,
+      "description": "The formatter's options.",
+      "properties": {
+        "indentStyle": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/IndentStyle"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What one level of indentation is made of. Not set: `space`."
+        },
+        "indentWidth": {
+          "description": "Spaces per level, or the columns a tab counts as, 1 to 8. Not set: 2.",
+          "format": "uint",
+          "maximum": 8,
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "lineWidth": {
+          "description": "The width directives are wrapped to and comments reflowed to, 40 to 320. Not set: 100.",
+          "format": "uint",
+          "maximum": 320,
+          "minimum": 40,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "IndentStyle": {
+      "description": "What one level of indentation is made of.",
+      "oneOf": [
+        {
+          "const": "space",
+          "description": "`indentWidth` spaces per level.",
+          "type": "string"
+        },
+        {
+          "const": "tab",
+          "description": "A tab per level. It counts as `indentWidth` columns, so a line's width doesn't depend on how wide an editor shows a tab.",
+          "type": "string"
+        }
+      ]
+    },
     "LintSettings": {
       "additionalProperties": false,
       "properties": {
@@ -85,6 +138,17 @@
         "array",
         "null"
       ]
+    },
+    "format": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/FormatSettings"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The formatter's options. Where `nginx-conf.json` sets one, it wins over the editor's settings, so the editor formats like `nginx-conf fmt` does."
     },
     "lints": {
       "anyOf": [

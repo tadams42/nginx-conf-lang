@@ -184,3 +184,6 @@ the linked document, and the ones most worth a second look are repeated in
 | D62 | `nginx-conf.json` parser     | `jsonc-parser` with only comments and trailing commas on; errors, type errors too, land on the token       | [language-server.md](language-server.md)         |
 | D63 | `nginx/status` shape         | one notification per open document, sent on change, `{ uri, settings: { file, health, message } }`         | [language-server.md](language-server.md)         |
 | D64 | which settings file, watched | innermost folder's, else walk up to `/`; relative-pattern watchers per directory, else `**/` glob          | [language-server.md](language-server.md)         |
+| D65 | `fmt` lookup for a link      | from the directory of the file the link leads to, so a file formats the same under any name                | [formatter.md](formatter.md)                     |
+| D66 | invalid settings in `fmt`    | the file's errors once, at their positions, then each file it covers as not formatted; warnings not shown  | [formatter.md](formatter.md)                     |
+| D67 | blank lines in a Lua body    | a line of only spaces, tabs and `\r` is blank for rule 38: not part of the common indentation, not moved   | [formatter.md](formatter.md)                     |

@@ -3,14 +3,15 @@
 //! Both texts are lexed. Their non-trivia tokens (words, quoted strings, `;`, `{`, `}`, raw
 //! bodies, the byte order mark) must be identical, byte for byte. A raw body is compared without
 //! the whitespace before its first and after its last line break that the formatter changes
-//! (rule 39). The words of all comments, split on whitespace after the `#`, must be identical
-//! too, which allows comments to be re-indented, normalised (`#text` to `# text`) and reflowed,
-//! but nothing else.
+//! (rule 39), and, unless it holds a sequence that keeps its indentation, without the spaces and
+//! tabs that start its later lines, which the shift of rule 38 replaces. The words of all comments,
+//! split on whitespace after the `#`, must be identical too, which allows comments to be
+//! re-indented, normalised (`#text` to `# text`) and reflowed, but nothing else.
 
 use super::FormatError;
 // The printer's own function: rule 39 lets the formatter change exactly this whitespace, so
 // the safety net can't catch a bug in it. Its unit tests in `layout` guard it instead.
-use super::layout::raw_body_core;
+use super::layout::{keeps_indentation, raw_body_core};
 use crate::syntax::{SyntaxKind, Token, lex};
 use crate::text::Lines;
 
@@ -32,14 +33,16 @@ pub(super) fn equivalent(input: &str, output: &str) -> Result<(), FormatError> {
             .iter()
             .filter(|token| !token.kind.is_trivia())
             .map(|token| {
-                let mut token_text = token.text(text);
-                if token.kind == SyntaxKind::RawBody {
-                    token_text = raw_body_core(token_text);
-                }
+                let token_text = token.text(text);
+                let text = if token.kind == SyntaxKind::RawBody {
+                    raw_body_key(raw_body_core(token_text))
+                } else {
+                    token_text.to_owned()
+                };
                 Item {
                     offset: token.range.start,
-                    kind:   token.kind,
-                    text:   token_text.to_owned(),
+                    kind: token.kind,
+                    text,
                 }
             })
             .collect()
@@ -68,6 +71,24 @@ pub(super) fn equivalent(input: &str, output: &str) -> Result<(), FormatError> {
             .collect()
     };
     compare(input, &words(&before, input), &words(&after, output), "comment word")
+}
+
+/// A raw body as compared. Unless [`keeps_indentation`] protects it, decided here from the body
+/// itself, the lines after its first line break lose their leading spaces and tabs, which the
+/// shift of rule 38 may change.
+fn raw_body_key(body: &str) -> String {
+    if keeps_indentation(body) {
+        return body.to_owned();
+    }
+    let Some(first) = body.find('\n') else {
+        return body.to_owned();
+    };
+    let (head, rest) = body.split_at(first + 1);
+    let mut key = head.to_owned();
+    for line in rest.split_inclusive('\n') {
+        key.push_str(line.trim_start_matches([' ', '\t']));
+    }
+    key
 }
 
 /// Compares the input's items with the output's and describes the first difference, with its
@@ -127,6 +148,15 @@ mod tests {
     fn accepts_whitespace_and_comment_layout_changes() {
         equivalent("a  b;#x  y\n", "a b; # x\n# y\n").unwrap();
         equivalent("x_by_lua_block {   \n  code\n      }", "x_by_lua_block {\n  code\n}").unwrap();
+        // Rule 38: the later lines of a body are shifted, unless something keeps them.
+        equivalent("x_by_lua_block { a\n  b\n\t c }", "x_by_lua_block { a\n\tb\n c }").unwrap();
+        for kept in ["[[", "[=", "\\z", "\\\n", "\\\r\n"] {
+            // In a Lua line comment, so that the body lexes the same whatever the sequence.
+            let input = format!("x_by_lua_block {{\n  a -- {kept}\n  b\n}}");
+            let shifted = format!("x_by_lua_block {{\n    a -- {kept}\n    b\n}}");
+            equivalent(&input, &input).unwrap();
+            assert!(equivalent(&input, &shifted).is_err(), "{kept:?}");
+        }
         equivalent("\u{feff}a;", "\u{feff}a;\n").unwrap();
     }
 
@@ -152,9 +182,15 @@ mod tests {
             internal("\u{feff}a;", "a;"),
             "the token \"\\u{feff}\" on line 1 would become \"a\""
         );
+        // A body whose indentation rule 38 keeps, because of the `[[` here.
         assert_eq!(
-            internal("x_by_lua_block { a\n  b }", "x_by_lua_block { a\nb }"),
-            "the token \" a\\n  b \" on line 1 would become \" a\\nb \""
+            internal("x_by_lua_block { [[a\n  b ]] }", "x_by_lua_block { [[a\nb ]] }"),
+            "the token \" [[a\\n  b ]] \" on line 1 would become \" [[a\\nb ]] \""
+        );
+        // A shifted body: only the indentation of its later lines may change.
+        assert_eq!(
+            internal("x_by_lua_block {\n  a b\n}", "x_by_lua_block {\n    a  b\n}"),
+            "the token \"\\na b\\n\" on line 1 would become \"\\na  b\\n\""
         );
     }
 }

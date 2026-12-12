@@ -5,7 +5,7 @@
 use rowan::{NodeOrToken, TextSize};
 
 use super::comment::{self, Switch};
-use super::{INDENT, WIDTH, width};
+use super::{Options, width};
 use crate::syntax::{SyntaxElement, SyntaxKind, SyntaxNode};
 
 /// One line of a block's contents, or of the file's.
@@ -55,7 +55,7 @@ struct Body {
 }
 
 /// Formats the tree of `input`, which must have no syntax errors.
-pub(super) fn format_tree(input: &str, root: &SyntaxNode) -> String {
+pub(super) fn format_tree(input: &str, root: &SyntaxNode, options: &Options) -> String {
     // The first line break between tokens, not one inside a token: the output's first is then
     // one the printer wrote, so formatting the output again picks the same line ending.
     let first_newline = root
@@ -70,6 +70,7 @@ pub(super) fn format_tree(input: &str, root: &SyntaxNode) -> String {
     let mut printer = Printer {
         out: String::with_capacity(input.len() + input.len() / 4),
         eol,
+        options,
     };
     let bom = input.starts_with('\u{feff}');
     if bom {
@@ -334,16 +335,71 @@ fn aligned_name_width(entry: &Entry) -> Option<usize> {
     }
 }
 
-/// The body of a raw block as printed: the whitespace after the `{` is dropped when nothing else
-/// is on that line, and a `}` alone on its line gets the directive's indentation (rule 39).
-/// Everything in between is kept byte for byte (rule 38), and so is a body on one line.
-fn raw_body(body: &str, indent: usize) -> String {
+/// The body of a raw block of a directive at `level`, as printed: the whitespace after the `{` is
+/// dropped when nothing else is on that line, the lines are shifted to the block's content
+/// indentation (rule 38), and a `}` alone on its line gets the directive's indentation (rule 39).
+/// A body on one line is kept byte for byte, and so is one [`keeps_indentation`] protects.
+fn raw_body(body: &str, level: usize, options: &Options) -> String {
     let core = raw_body_core(body);
-    let mut text = core.to_owned();
+    let mut text = if keeps_indentation(core) {
+        core.to_owned()
+    } else {
+        shift(core, &options.indentation(level + 1))
+    };
     if core.ends_with('\n') {
-        text.push_str(&" ".repeat(indent));
+        text.push_str(&options.indentation(level));
     }
     text
+}
+
+/// Whether a raw body holds a sequence that can open a Lua string spanning lines, whose lines a
+/// shift would change: `[[`, `[=`, `\z`, or a backslash right before a line break (rule 38, D55).
+/// The safety net calls it on its own, on the input.
+pub(super) fn keeps_indentation(body: &str) -> bool {
+    ["[[", "[=", "\\z", "\\\n", "\\\r\n"]
+        .iter()
+        .any(|sequence| body.contains(sequence))
+}
+
+/// Whether a line of a raw body is blank: only spaces, tabs and its line break, `\r\n` included.
+fn is_blank_line(line: &str) -> bool { line.trim_matches([' ', '\t', '\r', '\n']).is_empty() }
+
+/// The lines of `body` after its first line break, with the indentation all its non-blank lines
+/// start with (compared byte for byte) replaced by `indentation` (rule 38). The first line, blank
+/// lines, and everything after the common indentation are kept byte for byte.
+fn shift(body: &str, indentation: &str) -> String {
+    let Some(first) = body.find('\n') else {
+        return body.to_owned();
+    };
+    let (head, rest) = body.split_at(first + 1);
+    let lines: Vec<&str> = rest.split_inclusive('\n').collect();
+    let leading = |line: &str| -> usize { line.len() - line.trim_start_matches([' ', '\t']).len() };
+    let mut common: Option<&str> = None;
+    for line in lines.iter().filter(|line| !is_blank_line(line)) {
+        let indent = &line[..leading(line)];
+        common = Some(common.map_or(indent, |common| {
+            let same = common
+                .bytes()
+                .zip(indent.bytes())
+                .take_while(|(a, b)| a == b)
+                .count();
+            &common[..same]
+        }));
+    }
+    let Some(common) = common else {
+        return body.to_owned();
+    };
+    let mut out = String::with_capacity(body.len() + lines.len() * indentation.len());
+    out.push_str(head);
+    for line in lines {
+        if is_blank_line(line) {
+            out.push_str(line);
+        } else {
+            out.push_str(indentation);
+            out.push_str(&line[common.len()..]);
+        }
+    }
+    out
 }
 
 /// A raw body without the whitespace [`raw_body`] changes: the spaces and tabs before its first
@@ -368,20 +424,24 @@ pub(super) fn raw_body_core(body: &str) -> &str {
     &body[start..end]
 }
 
-struct Printer {
-    out: String,
-    eol: &'static str,
+struct Printer<'a> {
+    out:     String,
+    eol:     &'static str,
+    options: &'a Options,
 }
 
-impl Printer {
-    fn start_line(&mut self, indent: usize) { self.out.extend(std::iter::repeat_n(' ', indent)); }
+impl Printer<'_> {
+    /// Indents a new line by `level` block levels.
+    fn start_line(&mut self, level: usize) {
+        let indentation = self.options.indentation(level);
+        self.out.push_str(&indentation);
+    }
 
     fn end_line(&mut self) { self.out.push_str(self.eol); }
 
     fn push(&mut self, text: &str) { self.out.push_str(text); }
 
     fn entries(&mut self, entries: &[Entry], level: usize) {
-        let indent = level * INDENT;
         let columns = alignment(entries);
         let mut index = 0;
         while index < entries.len() {
@@ -402,7 +462,7 @@ impl Printer {
                         }
                     }
                     index += comments.len();
-                    self.comment_lines(&comments, indent);
+                    self.comment_lines(&comments, level);
                     continue;
                 }
                 Item::Statement(statement) => self.statement(statement, level, columns[index]),
@@ -417,17 +477,18 @@ impl Printer {
         }
     }
 
-    /// Own-line comments, classified and reflowed as one block, each line at `indent`.
-    fn comment_lines(&mut self, comments: &[&str], indent: usize) {
-        for line in comment::block(comments, indent) {
-            self.start_line(indent);
+    /// Own-line comments, classified and reflowed as one block, each line at `level`.
+    fn comment_lines(&mut self, comments: &[&str], level: usize) {
+        let indent = self.options.columns(level);
+        for line in comment::block(comments, indent, self.options.line_width) {
+            self.start_line(level);
             self.push(&line);
             self.end_line();
         }
     }
 
     fn statement(&mut self, statement: &Statement, level: usize, column: Option<usize>) {
-        let indent = level * INDENT;
+        let indent = self.options.columns(level);
         let has_comments = statement
             .parts
             .iter()
@@ -437,15 +498,17 @@ impl Printer {
         let padding =
             " ".repeat(column.map_or(1, |column| column.saturating_sub(name_width).max(1)));
 
-        self.start_line(indent);
+        self.start_line(level);
         if has_comments {
-            self.wrapped(statement, indent, &padding);
+            self.wrapped(statement, level, &padding);
         } else {
             let line = one_line(statement, &padding);
             match statement.end {
                 // A directive with a multi-line token is never wrapped.
-                End::Semicolon if !line.contains('\n') && indent + width(&line) > WIDTH => {
-                    self.wrapped(statement, indent, &padding);
+                End::Semicolon
+                    if !line.contains('\n') && indent + width(&line) > self.options.line_width =>
+                {
+                    self.wrapped(statement, level, &padding);
                 }
                 _ => self.push(&line),
             }
@@ -463,12 +526,13 @@ impl Printer {
                     }
                     self.end_line();
                     self.entries(&body.entries, level + 1);
-                    self.start_line(indent);
+                    self.start_line(level);
                     self.push("}");
                 }
             }
             End::Raw(raw) => {
-                self.push(&raw_body(raw, indent));
+                let text = raw_body(raw, level, self.options);
+                self.push(&text);
                 self.push("}");
             }
         }
@@ -483,7 +547,7 @@ impl Printer {
     /// further argument on a line of its own, one level deeper. A comment between the arguments
     /// stays after the token it followed, or on its own line (rule 29). Ends with the `;` or `{`
     /// written, on the line it belongs to.
-    fn wrapped(&mut self, statement: &Statement, indent: usize, padding: &str) {
+    fn wrapped(&mut self, statement: &Statement, level: usize, padding: &str) {
         self.push(&statement.name);
         // Whether the current line ends in a comment, so nothing can follow on it.
         let mut closed = false;
@@ -497,7 +561,7 @@ impl Printer {
                         }
                     } else if !glued {
                         self.end_line();
-                        self.start_line(indent + INDENT);
+                        self.start_line(level + 1);
                     }
                     self.push(text);
                     closed = false;
@@ -518,12 +582,16 @@ impl Printer {
                         .collect();
                     index += comments.len();
                     self.end_line();
-                    let lines = comment::block(&comments, indent + INDENT);
+                    let lines = comment::block(
+                        &comments,
+                        self.options.columns(level + 1),
+                        self.options.line_width,
+                    );
                     for (number, line) in lines.iter().enumerate() {
                         if number > 0 {
                             self.end_line();
                         }
-                        self.start_line(indent + INDENT);
+                        self.start_line(level + 1);
                         self.push(line);
                     }
                     closed = true;
@@ -541,13 +609,13 @@ impl Printer {
             (End::Semicolon, false) => self.push(";"),
             (End::Semicolon, true) => {
                 self.end_line();
-                self.start_line(indent + INDENT);
+                self.start_line(level + 1);
                 self.push(";");
             }
             (_, false) => self.push(" {"),
             (_, true) => {
                 self.end_line();
-                self.start_line(indent);
+                self.start_line(level);
                 self.push("{");
             }
         }
@@ -592,5 +660,36 @@ mod tests {
         assert_eq!(raw_body_core(" a\n  b\n  "), " a\n  b\n");
         // Whitespace inside the body, trailing included, is kept.
         assert_eq!(raw_body_core("\n  a   \n\n  b\t\n"), "\n  a   \n\n  b\t\n");
+    }
+
+    #[test]
+    fn shift_replaces_the_common_indentation_of_later_lines() {
+        // The first line stays; the common prefix of the others is replaced.
+        assert_eq!(shift(" a\n      b\n        c\n", "  "), " a\n  b\n    c\n");
+        // Blank lines don't count and are kept byte for byte, CRLF ones included.
+        assert_eq!(
+            shift("\r\n    a\r\n \r\n\r\n    b\r\n", "\t"),
+            "\r\n\ta\r\n \r\n\r\n\tb\r\n"
+        );
+        // Compared byte for byte: a tab and spaces have no common prefix.
+        assert_eq!(shift("\n\ta\n  b\n", "  "), "\n  \ta\n    b\n");
+        // A last line with code (before a `}` on the same line) counts.
+        assert_eq!(shift("\n    a\n  b ", "    "), "\n      a\n    b ");
+        // Nothing to shift.
+        assert_eq!(shift(" a ", "  "), " a ");
+        assert_eq!(shift("\n\n", "  "), "\n\n");
+        // Shifting again changes nothing.
+        let once = shift("\n\t a\n   b\n", "  ");
+        assert_eq!(shift(&once, "  "), once);
+    }
+
+    #[test]
+    fn sequences_that_can_open_multi_line_strings_keep_the_indentation() {
+        for kept in ["[[", "[=", "\\z", "x\\\ny", "x\\\r\ny"] {
+            assert!(keeps_indentation(kept), "{kept:?}");
+        }
+        for shifted in ["[ [", "[", "\\n", "x\\ \ny", "=]"] {
+            assert!(!keeps_indentation(shifted), "{shifted:?}");
+        }
     }
 }

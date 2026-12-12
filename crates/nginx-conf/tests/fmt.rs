@@ -277,3 +277,96 @@ fn linked_directories_are_searched_once() {
     assert_eq!(code(&output), 2, "{}", stderr(&output));
     assert_eq!(read(root, "real/x.conf"), PRETTY);
 }
+
+#[test]
+fn option_flags_and_settings_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let tabs = "http {\n\tsendfile on;\n}\n";
+    // The flags.
+    let output = run(dir.path(), &["--indent-style", "tab", "--no-config"], UGLY);
+    assert_eq!((code(&output), stdout(&output).as_str()), (0, tabs));
+    let output = run(dir.path(), &["--indent-width", "4", "--no-config"], UGLY);
+    assert_eq!(stdout(&output), "http {\n    sendfile on;\n}\n");
+    for bad in [
+        &["--indent-width", "0"][..],
+        &["--indent-width", "9"][..],
+        &["--line-width", "39"][..],
+        &["--line-width", "321"][..],
+        &["--indent-style", "tabs"][..],
+        &["--config", "x.json", "--no-config"][..],
+    ] {
+        assert_eq!(code(&run(dir.path(), bad, "")), 2, "{bad:?}");
+    }
+
+    // The nearest `nginx-conf.json` walking up from each file, up to the git root (D56).
+    write(dir.path(), ".git/HEAD", "");
+    write(
+        dir.path(),
+        "nginx-conf.json",
+        r#"{ "format": { "indentStyle": "tab" } }"#,
+    );
+    write(dir.path(), "a/site.conf", UGLY);
+    write(dir.path(), "b/nginx-conf.json", "// no format keys\n{}");
+    write(dir.path(), "b/site.conf", UGLY);
+    let output = run(dir.path(), &["--check", "a/site.conf", "b/site.conf"], "");
+    assert_eq!(stdout(&output), "a/site.conf\nb/site.conf\n");
+    let output = run(dir.path(), &["a", "b"], "");
+    assert_eq!(code(&output), 0, "{}", stderr(&output));
+    assert_eq!(read(dir.path(), "a/site.conf"), tabs);
+    assert_eq!(read(dir.path(), "b/site.conf"), PRETTY);
+    // A flag overrides the file, `--no-config` ignores it, `--config` replaces the lookup.
+    write(dir.path(), "a/site.conf", UGLY);
+    let output = run(dir.path(), &["--indent-style", "space", "a/site.conf"], "");
+    assert_eq!(
+        (code(&output), read(dir.path(), "a/site.conf")),
+        (0, PRETTY.to_owned())
+    );
+    let output = run(dir.path(), &["--no-config", "-"], tabs);
+    assert_eq!(stdout(&output), PRETTY);
+    let output = run(dir.path(), &["--config", "nginx-conf.json", "b/site.conf"], "");
+    assert_eq!((code(&output), read(dir.path(), "b/site.conf")), (0, tabs.to_owned()));
+    // Stdin is looked up from `--stdin-filepath`, or the current directory.
+    let output = run(dir.path(), &["--stdin-filepath", "b/x.conf"], tabs);
+    assert_eq!(stdout(&output), PRETTY);
+    let output = run(dir.path(), &[], UGLY);
+    assert_eq!(stdout(&output), tabs);
+}
+
+#[test]
+fn an_invalid_settings_file_fails_the_files_it_covers() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), ".git/HEAD", "");
+    write(
+        dir.path(),
+        "bad/nginx-conf.json",
+        "{\n  \"format\": { \"lineWidth\": 400 }\n}\n",
+    );
+    write(dir.path(), "bad/a.conf", UGLY);
+    write(dir.path(), "bad/b.conf", UGLY);
+    write(dir.path(), "good/a.conf", UGLY);
+    let output = run(dir.path(), &["bad", "good"], "");
+    assert_eq!(code(&output), 2);
+    let settings = dir.path().join("bad/nginx-conf.json");
+    let settings = settings.display();
+    // The file's errors once, then each file it covers.
+    assert_eq!(
+        stderr(&output),
+        format!(
+            "{settings}:2:28: error: 400 is out of range, expected 40 to 320\n\
+             bad/a.conf: error: not formatted, {settings} has errors\n\
+             bad/b.conf: error: not formatted, {settings} has errors\n\
+             formatted good/a.conf\n"
+        )
+    );
+    assert_eq!(read(dir.path(), "bad/a.conf"), UGLY);
+    assert_eq!(read(dir.path(), "good/a.conf"), PRETTY);
+    // `--no-config` doesn't read it; an unreadable `--config` fails every input.
+    assert_eq!(code(&run(dir.path(), &["--no-config", "--check", "bad"], "")), 1);
+    let output = run(dir.path(), &["--config", "missing.json", "good"], "");
+    assert_eq!(code(&output), 2);
+    assert!(
+        stderr(&output).starts_with("missing.json: error: can't read: "),
+        "{}",
+        stderr(&output)
+    );
+}

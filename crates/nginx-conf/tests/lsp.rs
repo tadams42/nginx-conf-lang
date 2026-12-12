@@ -520,3 +520,36 @@ fn editor_settings_win_over_the_project_file() {
     });
     assert_eq!(session.shut_down(), 0_i32);
 }
+
+#[test]
+fn formatting_takes_the_project_files_format_keys_over_the_editors() {
+    // The file sets the line width and the indentation width. The editor sets both too, and the
+    // indentation style, which the file leaves unset: the file wins where it sets a key (A77).
+    // The request's `FormattingOptions` are ignored.
+    let folder = tempfile::tempdir().unwrap();
+    let folder_uri = format!("file://{}", folder.path().display());
+    std::fs::write(
+        folder.path().join("nginx-conf.json"),
+        r#"{ "format": { "indentWidth": 4, "lineWidth": 40 } }"#,
+    )
+    .unwrap();
+    let document = format!("{folder_uri}/nginx.conf");
+    let capabilities = json!({ "workspace": { "configuration": true } });
+    let editor =
+        json!({ "format": { "indentStyle": "tab", "indentWidth": 2_i32, "lineWidth": 200_i32 } });
+    let (mut session, _) =
+        Session::start_in(&json!([folder_uri]), &capabilities, &Value::Null, editor);
+    session.open_uri(&document, "server { server_name a.example.com b.example.com; }\n");
+    session.wait_for("nginx/status", &document, |_| true);
+    let edits = session.request(
+        "textDocument/formatting",
+        json!({ "textDocument": { "uri": document }, "options": { "tabSize": 8_i32, "insertSpaces": true } }),
+    );
+    // A tab counts 4 columns: `server_name a.example.com b.example.com;` doesn't fit in 40.
+    assert_eq!(
+        edits[0]["newText"],
+        json!("server {\n\tserver_name a.example.com\n\t\tb.example.com;\n}\n"),
+        "{edits}"
+    );
+    assert_eq!(session.shut_down(), 0_i32);
+}

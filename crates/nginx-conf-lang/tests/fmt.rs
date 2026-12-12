@@ -3,13 +3,14 @@
 //!
 //! Each `tests/fmt/<name>.in.conf` must format to `<name>.out.conf`, byte for byte. The name
 //! starts with the number of the rule in `formatter.md` it checks. Each output must also be a
-//! fixed point: formatting it again changes nothing.
+//! fixed point: formatting it again changes nothing. A fixture runs with the default options
+//! unless its name ends in options, each after `--`: `--tab`, `--indent-4`, `--width-80`.
 #![expect(clippy::unwrap_used, clippy::panic, reason = "tests")]
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use nginx_conf_lang::fmt::{FormatError, format};
+use nginx_conf_lang::fmt::{self, FormatError, IndentStyle, Options};
 use nginx_conf_lang::syntax::{SyntaxKind, lex, parse};
 use proptest::prelude::*;
 use unicode_width::UnicodeWidthStr;
@@ -17,6 +18,32 @@ use unicode_width::UnicodeWidthStr;
 fn fixture_dir() -> PathBuf { Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fmt") }
 
 fn corpus_dir() -> PathBuf { Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus") }
+
+/// Formats with the default options.
+fn format(input: &str) -> Result<String, FormatError> { fmt::format(input, &Options::default()) }
+
+/// The options a fixture's name asks for: `--tab`, `--indent-N` and `--width-N` after its name.
+fn fixture_options(stem: &str) -> Options {
+    let mut options = Options::default();
+    for option in stem.split("--").skip(1) {
+        if option == "tab" {
+            options.indent_style = IndentStyle::Tab;
+        } else if let Some(width) = option.strip_prefix("indent-") {
+            options.indent_width = width.parse().unwrap();
+        } else if let Some(width) = option.strip_prefix("width-") {
+            options.line_width = width.parse().unwrap();
+        } else {
+            panic!("{stem}: unknown option {option:?}");
+        }
+    }
+    options
+}
+
+/// The display width of a line of output: each tab that starts it counts as one level (D54).
+fn columns(line: &str, options: &Options) -> usize {
+    let rest = line.trim_start_matches('\t');
+    (line.len() - rest.len()) * options.indent_width + rest.width()
+}
 
 #[test]
 fn fixtures() {
@@ -31,22 +58,23 @@ fn fixtures() {
     for input_path in &inputs {
         let name = input_path.file_name().unwrap().to_string_lossy();
         let stem = name.trim_end_matches(".in.conf");
+        let options = fixture_options(stem);
         let input = fs::read_to_string(input_path).unwrap();
         let expected = fs::read_to_string(fixture_dir().join(format!("{stem}.out.conf"))).unwrap();
-        match format(&input) {
+        match fmt::format(&input, &options) {
             Ok(output) if output == expected => {}
             Ok(output) => {
                 failures.push(format!("{stem}: got\n{output}\n--- expected\n{expected}\n---"));
             }
             Err(error) => failures.push(format!("{stem}: {error}")),
         }
-        for line in unjustified_long_lines(&expected) {
+        for line in unjustified_long_lines(&expected, &options) {
             failures.push(format!("{stem}: too long: {line}"));
         }
-        for line in unwrapped_prose(&expected) {
+        for line in unwrapped_prose(&expected, &options) {
             failures.push(format!("{stem}: prose not rewrapped: {line}"));
         }
-        match format(&expected) {
+        match fmt::format(&expected, &options) {
             Ok(again) if again == expected => {}
             Ok(again) => failures.push(format!("{stem}: output is not a fixed point:\n{again}")),
             Err(error) => failures.push(format!("{stem}: output doesn't format: {error}")),
@@ -100,10 +128,11 @@ fn a_carriage_return_ending_a_comment_is_trailing_whitespace() {
 #[test]
 fn whitespace_inside_tokens_and_lua_bodies_is_kept() {
     // Rules 23 and 24 are for the lines the formatter lays out: inside a quoted string or a Lua
-    // body, trailing spaces and LF-only line breaks in a CRLF file are part of the value.
+    // body, trailing spaces and LF-only line breaks in a CRLF file are part of the value. Only
+    // the indentation of the Lua lines changes (rule 38).
     let input = "http {\r\ncontent_by_lua_block {\r\n  a = 1  \r\n  b = 2\n  }\r\n\
                  return 200 \"x  \ny\";  \r\n}\r\n";
-    let output = "http {\r\n  content_by_lua_block {\r\n  a = 1  \r\n  b = 2\n  }\r\n  \
+    let output = "http {\r\n  content_by_lua_block {\r\n    a = 1  \r\n    b = 2\n  }\r\n  \
                   return 200 \"x  \ny\";\r\n}\r\n";
     assert_eq!(format(input).unwrap(), output);
     assert_eq!(format(output).unwrap(), output);
@@ -154,12 +183,13 @@ fn configs(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// The lines of `output` longer than 100 columns that nothing justifies. A line may overflow when
-/// it holds a comment, a block header (`{`), a raw body or part of a multi-line token, or at most
-/// two arguments (a directive's name and first argument, or one argument of a wrapped
-/// directive), since those can't be broken (rules 17, 18, 28, 38 and A30). Outputs with a
+/// The lines of `output` longer than the line width that nothing justifies. A line may overflow
+/// when it holds a comment, a block header (`{`), a raw body or part of a multi-line token, or at
+/// most two arguments (a directive's name and first argument, or one argument of a wrapped
+/// directive; glued tokens such as `"x")` count as one), since those can't be broken (rules 6,
+/// 17, 18, 28, 38 and A30). Outputs with a
 /// `fmt off` region, which is kept as written (rule 36), aren't checked.
-fn unjustified_long_lines(output: &str) -> Vec<String> {
+fn unjustified_long_lines(output: &str, options: &Options) -> Vec<String> {
     if output.contains("fmt off") {
         return Vec::new();
     }
@@ -170,6 +200,9 @@ fn unjustified_long_lines(output: &str) -> Vec<String> {
     let line_of = |offset: usize| starts.partition_point(|&start| start <= offset) - 1;
     // Per line: whether something on it justifies a long line, and how many arguments it holds.
     let mut lines = vec![(false, 0_usize); starts.len()];
+    // Where the last word or string ended: one directly after it is glued to it, and the two
+    // count as one argument, since they move as one unit (rule 6, A51).
+    let mut previous_end = None;
     for token in &lexed.tokens {
         let first = line_of(token.range.start);
         let last = line_of(token.range.end - 1);
@@ -179,26 +212,32 @@ fn unjustified_long_lines(output: &str) -> Vec<String> {
         };
         for line in &mut lines[first..=last] {
             line.0 |= justified;
-            if matches!(token.kind, SyntaxKind::Word | SyntaxKind::QuotedString) {
+            if matches!(token.kind, SyntaxKind::Word | SyntaxKind::QuotedString)
+                && previous_end != Some(token.range.start)
+            {
                 line.1 += 1;
             }
         }
+        previous_end = matches!(token.kind, SyntaxKind::Word | SyntaxKind::QuotedString)
+            .then_some(token.range.end);
     }
     output
         .lines()
         .zip(&lines)
-        .filter(|(text, (justified, words))| text.width() > 100 && !justified && *words > 2)
+        .filter(|(text, (justified, words))| {
+            columns(text, options) > options.line_width && !justified && *words > 2
+        })
         .map(|(text, _)| text.to_owned())
         .collect()
 }
 
-/// The own-line comments of `output` longer than 100 columns that look like prose, which rule 33
+/// The own-line comments of `output` longer than the line width that look like prose, which rule 33
 /// should have rewrapped: `# ` and a letter or digit, two words or more (a numbered list item's
 /// marker aside), mostly letters and digits, no box drawing or run of two spaces, and no `;`,
 /// `{` or `}`, which could make it commented-out configuration. An approximation of the formatter's
 /// classification, kept simple so that it can't share its bugs. Outputs with a `fmt off` region
 /// aren't checked.
-fn unwrapped_prose(output: &str) -> Vec<String> {
+fn unwrapped_prose(output: &str, options: &Options) -> Vec<String> {
     if output.contains("fmt off") {
         return Vec::new();
     }
@@ -238,10 +277,10 @@ fn unwrapped_prose(output: &str) -> Vec<String> {
                     .get(2..)
                     .and_then(|rest| rest.split_whitespace().next());
                 let first_word = first_word.unwrap_or("");
-                let indent = token.range.start - line_start;
+                let indent = columns(&output[line_start..token.range.start], options);
                 if prose
-                    && output[line_start..token.range.end].width() > 100
-                    && indent + 2 + first_word.width() <= 100
+                    && columns(&output[line_start..token.range.end], options) > options.line_width
+                    && indent + 2 + first_word.width() <= options.line_width
                 {
                     long.push(text.to_owned());
                 }
@@ -283,8 +322,32 @@ fn fmt_off_regions() {
     );
 }
 
+/// The corpus with the default options, with tabs, and with a line width of 80 (`formatter.md`,
+/// "Safety net").
 #[test]
 fn corpus_formats_idempotently_within_the_width() {
+    corpus_formats_idempotently_with(&Options::default());
+}
+
+#[test]
+fn corpus_formats_idempotently_with_tabs() {
+    corpus_formats_idempotently_with(&Options {
+        indent_style: IndentStyle::Tab,
+        indent_width: 4,
+        ..Options::default()
+    });
+}
+
+#[test]
+fn corpus_formats_idempotently_within_80_columns() {
+    corpus_formats_idempotently_with(&Options {
+        line_width: 80,
+        ..Options::default()
+    });
+}
+
+fn corpus_formats_idempotently_with(options: &Options) {
+    let format = |input: &str| fmt::format(input, options);
     let mut paths = Vec::new();
     configs(&corpus_dir(), &mut paths);
     paths.sort();
@@ -309,10 +372,10 @@ fn corpus_formats_idempotently_within_the_width() {
         if !parse(&output).errors().is_empty() {
             problems.push(format!("{}: output has syntax errors", path.display()));
         }
-        for line in unjustified_long_lines(&output) {
+        for line in unjustified_long_lines(&output, options) {
             problems.push(format!("{}: too long: {line}", path.display()));
         }
-        for line in unwrapped_prose(&output) {
+        for line in unwrapped_prose(&output, options) {
             problems.push(format!("{}: prose not rewrapped: {line}", path.display()));
         }
     }
@@ -401,6 +464,9 @@ fn config() -> impl Strategy<Value = String> {
         Just("access_by_lua_block {\n    local s = [[\n]]\n  }\n"),
         Just("set_by_lua_block $v {   \n return 1\n}  # t\n"),
         Just("header_filter_by_lua_block {}"),
+        Just("rewrite_by_lua_block {\n\tif x then\n\n\t  y()\n\tend\n}\n"),
+        Just("log_by_lua_block {\r\n  a()\r\n  \r\n    b() }\n"),
+        Just("body_filter_by_lua_block {\n  s = \"a\\z\n  b\"\n}\n"),
     ]
     .prop_map(str::to_owned);
     let leaf = prop_oneof![
@@ -428,16 +494,36 @@ fn config() -> impl Strategy<Value = String> {
     prop::collection::vec(statements, 0..8).prop_map(|parts| parts.concat())
 }
 
+/// Any options the settings accept.
+fn options() -> impl Strategy<Value = Options> {
+    (
+        prop::bool::ANY,
+        Options::INDENT_WIDTHS,
+        prop_oneof![Just(40_usize), Just(80), Just(100), Options::LINE_WIDTHS],
+    )
+        .prop_map(|(tab, indent_width, line_width)| {
+            Options {
+                indent_style: if tab {
+                    IndentStyle::Tab
+                } else {
+                    IndentStyle::Space
+                },
+                indent_width,
+                line_width,
+            }
+        })
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(512))]
 
     #[test]
-    fn generated_configs_format_idempotently(input in config()) {
+    fn generated_configs_format_idempotently(input in config(), options in options()) {
         prop_assume!(parse(&input).errors().is_empty());
-        let output = format(&input).unwrap();
-        prop_assert_eq!(format(&output).unwrap(), output.clone());
+        let output = fmt::format(&input, &options).unwrap();
+        prop_assert_eq!(fmt::format(&output, &options).unwrap(), output.clone());
         // `unwrapped_prose` isn't checked: the adversarial comment words make lines that can
         // rightly overflow (`# 1. - <long URL>`), which its approximation can't tell apart.
-        prop_assert!(unjustified_long_lines(&output).is_empty(), "{}", output);
+        prop_assert!(unjustified_long_lines(&output, &options).is_empty(), "{}", output);
     }
 }

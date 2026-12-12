@@ -28,8 +28,9 @@ Where the options come from (A77, A78):
   `.editorconfig` lookup
 
 Any two installations of the same version produce identical output for identical input and
-options. The library takes the options as a value and never reads files; finding them is the
-binary's job.
+options. The library takes the options as a value (`fmt::Options`) and never reads files; finding
+them is the binary's job. The ranges above are enforced where the options come in, the settings
+and the flags: an out-of-range number in `nginx-conf.json` is an error on that number.
 
 ## Example
 
@@ -277,6 +278,8 @@ none is, it takes words past the width until one is.
     longest run of spaces and tabs common to all of them, compared byte for byte) is replaced by the
     indentation of the block's contents, one level deeper than the directive. The rest of each
     line, the indentation of lines relative to each other, and blank lines are kept byte for byte.
+    A line holding only spaces and tabs (and the `\r` of a CRLF) counts as blank, so it neither
+    takes part in the common indentation nor moves (D67).
     Only lines after the body's first line break count, so text on the `{` line never moves. A body
     on one line is unchanged.
     - A body containing `[[`, `[=`, `\z` or a backslash right before a line break is kept byte for
@@ -308,9 +311,9 @@ input:
 - the sequence of non-trivia tokens (words, quoted strings, `;`, `{`, `}`, raw bodies, the BOM)
   must be identical, byte for byte. A raw body is compared without the whitespace rules 38 and 39
   change: spaces and tabs before its first line break when nothing precedes them, and after its
-  last line break when nothing follows them. When rule 38 shifted the body, its lines are compared
-  without their leading spaces and tabs, and the check confirms on its own that the body holds none
-  of the sequences that make rule 38 keep a body as it is
+  last line break when nothing follows them. When rule 38 shifted the body, its lines after the
+  first line break are compared without their leading spaces and tabs, and the check confirms on
+  its own that the body holds none of the sequences that make rule 38 keep a body as it is
 - the sequence of comment words (the text after each comment's `#`, split on whitespace, so the
   marker normalisation of rule 30 and reflow don't change it) must be identical
 
@@ -370,8 +373,13 @@ touch and how to report.
 
 Each file's settings come from the nearest `nginx-conf.json` found by walking up from the file's
 directory to the enclosing git repository root or the filesystem root, whichever comes first (D56).
-Stdin is looked up from the `--stdin-filepath` directory, or the current directory without it.
-Only the `format` keys are used; an invalid file is an error for the files it covers (exit code 2).
+For a symbolic link that is the directory of the file it leads to, so `sites-enabled/example`
+formats like the file in `sites-available/` it points at (D65). Stdin is looked up from the
+`--stdin-filepath` directory, or the current directory without it. Only the `format` keys are
+used, and warnings about the file (editor-only keys) aren't shown. A file that can't be read or
+has errors is an error for the files it covers (exit code 2): its errors are reported once, as
+`nginx-conf.json:LINE:COLUMN: error: message`, then each file it covers as
+`PATH: error: not formatted, ... has errors` (D66).
 
 Directory search picks up `nginx.conf`, `*.conf`, `*.nginx`, `*.conf.template` and the files of
 standard nginx layouts (`sites-available/*`, `sites-enabled/*`, `conf.d/*`, `snippets/*`).

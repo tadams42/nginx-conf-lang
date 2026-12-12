@@ -409,7 +409,10 @@ rules below. An object that doesn't parse is logged and ignored, keeping the set
 
 The `format.*` keys are the formatter's only options (A76, [formatter.md](formatter.md)).
 `textDocument/formatting` ignores the editor's `FormattingOptions` (`tabSize`, `insertSpaces`), so
-the output depends on these settings alone.
+the output depends on these settings alone. `format.indentWidth` accepts 1 to 8 and
+`format.lineWidth` 40 to 320. In `nginx-conf.json` a number out of range is an error on the number;
+in the editor's object it makes the object unreadable, which is logged and ignored like any other
+(D46).
 
 ### Project settings file (A38)
 

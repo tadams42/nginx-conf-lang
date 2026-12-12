@@ -1,6 +1,7 @@
 //! `nginx-conf fmt`: the formatter's command line (`formatter.md`, "Command line"). The
-//! formatting itself is [`nginx_conf_lang::fmt::format()`]. No flag changes the output: every flag
-//! is about which files to touch and how to report.
+//! formatting itself is [`nginx_conf_lang::fmt::format()`]. Only the three option flags change the
+//! output, laid over the `format` keys of each file's `nginx-conf.json` (A78). Every other flag is
+//! about which files to touch and how to report.
 
 use std::collections::HashSet;
 use std::fmt::Write as _;
@@ -9,9 +10,13 @@ use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 
 use clap::{Args, ValueEnum};
-use nginx_conf_lang::fmt::{FormatError, format};
+use nginx_conf_lang::fmt::{FormatError, IndentStyle, Options, format};
+use nginx_conf_lang::settings::FormatSettings;
+use nginx_conf_lang::settings::project::Level;
 use nginx_conf_lang::syntax::SyntaxError;
 use nginx_conf_lang::text::{Lines, Position};
+
+use crate::project::{self, Loaded, Lookup};
 
 /// The options of `nginx-conf fmt`.
 #[derive(Debug, Args)]
@@ -26,15 +31,144 @@ pub struct FmtArgs {
     /// Don't write; print a unified diff, and exit 1 if any file would change.
     #[arg(long)]
     diff:           bool,
-    /// The name used for stdin in messages.
+    /// The name used for stdin in messages, and where its nginx-conf.json is looked for.
     #[arg(long, value_name = "PATH")]
     stdin_filepath: Option<PathBuf>,
+    /// What one level of indentation is made of. Overrides nginx-conf.json.
+    #[arg(long, value_enum, value_name = "STYLE")]
+    indent_style:   Option<Style>,
+    /// Spaces per level, or the columns a tab counts as (1 to 8). Overrides nginx-conf.json.
+    #[arg(long, value_name = "N", value_parser = width_parser(&Options::INDENT_WIDTHS))]
+    indent_width:   Option<u64>,
+    /// The width to wrap directives and reflow comments to (40 to 320). Overrides
+    /// nginx-conf.json.
+    #[arg(long, value_name = "N", value_parser = width_parser(&Options::LINE_WIDTHS))]
+    line_width:     Option<u64>,
+    /// Use this settings file for every input instead of looking for nginx-conf.json.
+    #[arg(long, value_name = "FILE", conflicts_with = "no_config")]
+    config:         Option<PathBuf>,
+    /// Ignore every nginx-conf.json.
+    #[arg(long)]
+    no_config:      bool,
     /// When to color the diff and the error messages.
     #[arg(long, value_enum, default_value_t = Color::Auto, value_name = "WHEN")]
     color:          Color,
     /// Only print errors (and what --diff and stdin mode print as their output).
     #[arg(short, long)]
     quiet:          bool,
+}
+
+/// `--indent-style`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum Style {
+    Space,
+    Tab,
+}
+
+/// A parser for a width flag that accepts `range`.
+fn width_parser(range: &std::ops::RangeInclusive<usize>) -> clap::builder::RangedU64ValueParser {
+    let bound = |n: usize| u64::try_from(n).unwrap_or(u64::MAX);
+    clap::value_parser!(u64).range(bound(*range.start())..=bound(*range.end()))
+}
+
+impl FmtArgs {
+    /// The `format` settings the flags set.
+    fn format_settings(&self) -> FormatSettings {
+        let width = |n: Option<u64>| n.and_then(|n| usize::try_from(n).ok());
+        FormatSettings {
+            indent_style: self.indent_style.map(|style| {
+                match style {
+                    Style::Space => IndentStyle::Space,
+                    Style::Tab => IndentStyle::Tab,
+                }
+            }),
+            indent_width: width(self.indent_width),
+            line_width:   width(self.line_width),
+        }
+    }
+}
+
+/// Where the inputs' settings come from (`formatter.md`, "Command line").
+enum Source {
+    /// `--no-config`.
+    None,
+    /// `--config`: one file for every input.
+    File(PathBuf, Result<Loaded, String>),
+    /// Each input's nearest `nginx-conf.json`, walking up to the git root (D56).
+    Lookup(Lookup),
+}
+
+/// The formatter options of each input: built-in defaults, then the `format` keys of its settings
+/// file, then the flags.
+struct Settings {
+    source:   Source,
+    flags:    FormatSettings,
+    /// The settings files whose problems have been reported, so each is reported once.
+    reported: HashSet<PathBuf>,
+}
+
+impl Settings {
+    fn new(args: &FmtArgs) -> Self {
+        let source = if args.no_config {
+            Source::None
+        } else if let Some(path) = &args.config {
+            let loaded = project::load(path).map_err(|error| format!("can't read: {error}"));
+            Source::File(path.clone(), loaded)
+        } else {
+            Source::Lookup(Lookup::default())
+        };
+        Self {
+            source,
+            flags: args.format_settings(),
+            reported: HashSet::new(),
+        }
+    }
+
+    /// The options for an input in directory `dir`, or, when its settings file can't be read or
+    /// has errors, `None` after reporting why, for `name`.
+    fn options(&mut self, dir: &Path, name: &str, reporter: &Reporter) -> Option<Options> {
+        let found = match &mut self.source {
+            Source::None => None,
+            Source::File(path, loaded) => Some((path.as_path(), &*loaded)),
+            Source::Lookup(lookup) => lookup.settings_for(dir),
+        };
+        let file = match found {
+            None => FormatSettings::default(),
+            Some((path, loaded)) => {
+                let settings = loaded
+                    .as_ref()
+                    .ok()
+                    .and_then(|loaded| loaded.file.settings.as_ref());
+                if let Some(settings) = settings {
+                    settings.format
+                } else {
+                    if self.reported.insert(path.to_path_buf()) {
+                        report_settings_file(path, loaded, reporter);
+                    }
+                    reporter.error(name, &format!("not formatted, {} has errors", path.display()));
+                    return None;
+                }
+            }
+        };
+        Some(file.merge(self.flags).options())
+    }
+}
+
+/// The errors of a settings file that can't be used, each as `PATH:LINE:COLUMN: error: message`.
+fn report_settings_file(path: &Path, loaded: &Result<Loaded, String>, reporter: &Reporter) {
+    let name = path.display().to_string();
+    match loaded {
+        Err(message) => reporter.error(&name, message),
+        Ok(loaded) => {
+            let lines = Lines::new(&loaded.text);
+            for problem in &loaded.file.problems {
+                if problem.level == Level::Error {
+                    let Position { line, column } = lines.position(problem.range.start);
+                    reporter.error(&format!("{name}:{line}:{column}"), &problem.message);
+                }
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -86,6 +220,7 @@ pub fn run(args: &FmtArgs) -> Outcome {
         color_stderr: use_color(args.color, io::stderr().is_terminal()),
     };
     let (inputs, mut outcome) = collect_inputs(&args.paths, &reporter);
+    let mut settings = Settings::new(args);
     for input in &inputs {
         let result = match input {
             Input::Stdin => {
@@ -93,9 +228,30 @@ pub fn run(args: &FmtArgs) -> Outcome {
                     .stdin_filepath
                     .as_ref()
                     .map_or_else(|| "<stdin>".to_owned(), |path| path.display().to_string());
-                format_stdin(args, &name, &reporter)
+                // Looked up from `--stdin-filepath`'s directory, or the current one.
+                let dir = args
+                    .stdin_filepath
+                    .as_deref()
+                    .and_then(Path::parent)
+                    .filter(|dir| !dir.as_os_str().is_empty())
+                    .unwrap_or_else(|| Path::new("."));
+                settings
+                    .options(dir, &name, &reporter)
+                    .map_or(Outcome::Failed, |options| {
+                        format_stdin(args, &options, &name, &reporter)
+                    })
             }
-            Input::File { shown, real } => format_file(args, shown, real, &reporter),
+            Input::File { shown, real } => {
+                // The real file's directory: a link (`sites-enabled/x`) gets the settings of the
+                // file it leads to, as when that file is formatted under its own name.
+                let dir = real.parent().unwrap_or_else(|| Path::new("."));
+                let name = shown.display().to_string();
+                settings
+                    .options(dir, &name, &reporter)
+                    .map_or(Outcome::Failed, |options| {
+                        format_file(args, &options, shown, real, &reporter)
+                    })
+            }
         };
         outcome = outcome.max(result);
     }
@@ -186,13 +342,13 @@ fn is_nginx_file(path: &Path) -> bool {
         )
 }
 
-fn format_stdin(args: &FmtArgs, name: &str, reporter: &Reporter) -> Outcome {
+fn format_stdin(args: &FmtArgs, options: &Options, name: &str, reporter: &Reporter) -> Outcome {
     let mut bytes = Vec::new();
     if let Err(error) = io::stdin().read_to_end(&mut bytes) {
         reporter.error(name, &error.to_string());
         return Outcome::Failed;
     }
-    let (_, output) = match format_bytes(args, name, bytes, reporter) {
+    let (_, output) = match format_bytes(args, options, name, bytes, reporter) {
         ControlFlow::Continue(formatted) => formatted,
         ControlFlow::Break(outcome) => return outcome,
     };
@@ -203,7 +359,9 @@ fn format_stdin(args: &FmtArgs, name: &str, reporter: &Reporter) -> Outcome {
     Outcome::Done
 }
 
-fn format_file(args: &FmtArgs, shown: &Path, real: &Path, reporter: &Reporter) -> Outcome {
+fn format_file(
+    args: &FmtArgs, options: &Options, shown: &Path, real: &Path, reporter: &Reporter,
+) -> Outcome {
     let name = shown.display().to_string();
     let bytes = match std::fs::read(real) {
         Ok(bytes) => bytes,
@@ -212,7 +370,7 @@ fn format_file(args: &FmtArgs, shown: &Path, real: &Path, reporter: &Reporter) -
             return Outcome::Failed;
         }
     };
-    let (input, output) = match format_bytes(args, &name, bytes, reporter) {
+    let (input, output) = match format_bytes(args, options, &name, bytes, reporter) {
         ControlFlow::Continue(formatted) => formatted,
         ControlFlow::Break(outcome) => return outcome,
     };
@@ -230,13 +388,13 @@ fn format_file(args: &FmtArgs, shown: &Path, real: &Path, reporter: &Reporter) -
 /// The input as text and its formatted output, for the caller to write. Or, when there is nothing
 /// to write, the outcome: after an error, or after `--check` or `--diff` reported the change.
 fn format_bytes(
-    args: &FmtArgs, name: &str, bytes: Vec<u8>, reporter: &Reporter,
+    args: &FmtArgs, options: &Options, name: &str, bytes: Vec<u8>, reporter: &Reporter,
 ) -> ControlFlow<Outcome, (String, String)> {
     let Ok(input) = String::from_utf8(bytes) else {
         reporter.error(name, "not valid UTF-8, left unchanged");
         return ControlFlow::Break(Outcome::Failed);
     };
-    let output = match format(&input) {
+    let output = match format(&input, options) {
         Ok(output) => output,
         Err(FormatError::Syntax(errors)) => {
             for error in &errors {

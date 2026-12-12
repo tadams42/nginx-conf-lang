@@ -117,9 +117,10 @@ cargo +nightly fuzz run fmt fuzz/corpus/fmt tests/corpus/nginx-tests \
 ```
 
 `parse` checks the lexer and parser, `fmt` the formatter: no refusal of input without syntax
-errors, idempotence, output that parses. If `cargo fuzz` tries to build for
-`x86_64-unknown-linux-musl` and fails (a `cargo-fuzz` installed as a musl build defaults to its own
-target), add `--target x86_64-unknown-linux-gnu`.
+errors, idempotence, output that parses. `fmt` takes the formatter options from the first two
+bytes of each input, so the seed files above lose their first two characters, which does no harm.
+If `cargo fuzz` tries to build for `x86_64-unknown-linux-musl` and fails (a `cargo-fuzz` installed
+as a musl build defaults to its own target), add `--target x86_64-unknown-linux-gnu`.
 
 New inputs go into the first directory (`fuzz/corpus/<target>`, ignored by git). A failing input is
 saved under `fuzz/artifacts/`: turn it into a unit test before fixing the bug.
