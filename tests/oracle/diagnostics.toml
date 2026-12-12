@@ -1,0 +1,624 @@
+# Correctness diagnostics (`language-server.md`, "Diagnostics catalogue") checked against nginx:
+# the order nginx checks a directive in, block shape, and the values of the slot handlers. The
+# test in `crates/nginx-conf-lang/tests/oracle.rs` runs the checks over every case of every file.
+
+nginx = "1.30"
+
+[[case]]
+name = "unknown directive, a typo"
+context = "http"
+snippet = 'gzipp on;'
+expect = "error"
+message = 'unknown directive'
+
+[case.recorded]
+input = "5fe4cd8f7a99f301"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] unknown directive "gzipp" at snippet line 1']
+
+[[case]]
+name = "not allowed here before arity"
+context = "events"
+snippet = 'gzip on off;'
+expect = "error"
+message = 'is not allowed here'
+
+[case.recorded]
+input = "3aa16c38ce1f979f"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] "gzip" directive is not allowed here at snippet line 1']
+
+[[case]]
+name = "arity after context"
+context = "http"
+snippet = 'gzip on off;'
+expect = "error"
+message = 'invalid number of arguments'
+
+[case.recorded]
+input = "c6c57ef658ec8a08"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] invalid number of arguments in "gzip" directive at snippet line 1']
+
+[[case]]
+name = "block shape: a block directive without a block"
+context = "http"
+snippet = 'server 127.0.0.1;'
+expect = "error"
+message = 'has no opening "{"'
+
+[case.recorded]
+input = "f1ae87e72bb84f38"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] directive "server" has no opening "{" at snippet line 1']
+
+[[case]]
+name = "block shape: a simple directive with a block"
+context = "http"
+snippet = 'gzip on { }'
+expect = "error"
+message = 'is not terminated by ";"'
+
+[case.recorded]
+input = "fd93197ee48153e8"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] directive "gzip" is not terminated by ";" at snippet line 1']
+
+[[case]]
+name = "block shape before arity"
+context = "http"
+snippet = 'gzip { }'
+expect = "error"
+message = 'is not terminated by ";"'
+
+[case.recorded]
+input = "b17dc74c46d93d33"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] directive "gzip" is not terminated by ";" at snippet line 1']
+
+[[case]]
+name = "duplicate before value"
+context = "http"
+snippet = '''
+gzip on;
+gzip yes;
+'''
+expect = "error"
+message = 'is duplicate'
+
+[case.recorded]
+input = "58e959e6497768b5"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] "gzip" directive is duplicate at snippet line 2']
+
+[[case]]
+name = "flag: a word other than on and off"
+context = "http"
+snippet = 'gzip yes;'
+expect = "error"
+message = 'it must be "on" or "off"'
+
+[case.recorded]
+input = "336827af9d4da6d3"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] invalid value "yes" in "gzip" directive, it must be "on" or "off" at snippet line 1']
+
+[[case]]
+name = "flag: upper case"
+context = "http"
+snippet = 'gzip ON;'
+expect = "ok"
+
+[case.recorded]
+input = "ee9db14b475818bb"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "flag: quoted"
+context = "http"
+snippet = 'gzip "on";'
+expect = "ok"
+
+[case.recorded]
+input = "fcf8f7d348cf16c9"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "flag: a variable is not expanded"
+context = "http"
+snippet = 'gzip $arg_gzip;'
+expect = "error"
+message = 'it must be "on" or "off"'
+
+[case.recorded]
+input = "8a23c2b2f8b267f9"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] invalid value "$arg_gzip" in "gzip" directive, it must be "on" or "off" at snippet line 1']
+
+[[case]]
+name = "enum: a value not in the list"
+context = "http"
+snippet = 'gzip_http_version 2.0;'
+expect = "error"
+message = 'invalid value'
+
+[case.recorded]
+input = "85fae44bb6e92e26"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] invalid value "2.0" at snippet line 1']
+
+[[case]]
+name = "enum: upper case"
+context = "http"
+snippet = 'if_modified_since EXACT;'
+expect = "ok"
+
+[case.recorded]
+input = "afe4fdc29acc704f"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "enum: quoted"
+context = "http"
+snippet = "if_modified_since 'before';"
+expect = "ok"
+
+[case.recorded]
+input = "adbddc9d9bd242a5"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "bitmask: a value not in the list"
+context = "http"
+snippet = 'ssl_protocols TLSv1.2 TLSv1.4;'
+expect = "error"
+message = 'invalid value'
+
+[case.recorded]
+input = "cb02996838a81bae"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] invalid value "TLSv1.4" at snippet line 1']
+
+[[case]]
+name = "bitmask: lower case"
+context = "http"
+snippet = 'ssl_protocols tlsv1.2 tlsv1.3;'
+expect = "ok"
+
+[case.recorded]
+input = "fb801d99d86d7b9d"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "size: kilobytes"
+context = "http"
+snippet = 'client_body_buffer_size 16k;'
+expect = "ok"
+
+[case.recorded]
+input = "3f5581ebb7d64727"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "size: megabytes upper case"
+context = "http"
+snippet = 'client_body_buffer_size 1M;'
+expect = "ok"
+
+[case.recorded]
+input = "b0376f0e135ac959"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "size: gigabytes"  # only an offset slot takes `g`, the checks accept it for both
+context = "http"
+snippet = 'client_body_buffer_size 1g;'
+expect = "error"
+
+[case.recorded]
+input = "afb6770e12ed5c07"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] "client_body_buffer_size" directive invalid value at snippet line 1']
+
+[[case]]
+name = "size: a fraction"
+context = "http"
+snippet = 'client_body_buffer_size 1.5m;'
+expect = "error"
+message = 'invalid value'
+
+[case.recorded]
+input = "ec6d31441e5477b8"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] "client_body_buffer_size" directive invalid value at snippet line 1']
+
+[[case]]
+name = "size: a two-letter unit"
+context = "http"
+snippet = 'client_body_buffer_size 10mb;'
+expect = "error"
+message = 'invalid value'
+
+[case.recorded]
+input = "ff6b5596405dedb5"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] "client_body_buffer_size" directive invalid value at snippet line 1']
+
+[[case]]
+name = "size: negative"
+context = "http"
+snippet = 'client_body_buffer_size -1;'
+expect = "error"
+message = 'invalid value'
+
+[case.recorded]
+input = "5e0aa30e75f9d4f1"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] "client_body_buffer_size" directive invalid value at snippet line 1']
+
+[[case]]
+name = "size: a variable"
+context = "http"
+snippet = 'client_body_buffer_size $x;'
+expect = "error"
+message = 'invalid value'
+
+[case.recorded]
+input = "117a320e4b012123"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] "client_body_buffer_size" directive invalid value at snippet line 1']
+
+[[case]]
+name = "offset: gigabytes"
+context = "http"
+snippet = 'client_max_body_size 2G;'
+expect = "ok"
+
+[case.recorded]
+input = "31843a2b5e6f69c4"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "offset: a word"
+context = "http"
+snippet = 'client_max_body_size big;'
+expect = "error"
+message = 'invalid value'
+
+[case.recorded]
+input = "7b6d774e0ef20523"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] "client_max_body_size" directive invalid value at snippet line 1']
+
+[[case]]
+name = "complex size: a variable"
+context = "http"
+snippet = 'limit_rate $arg_rate;'
+expect = "ok"
+
+[case.recorded]
+input = "f2974fe8296f471d"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "complex size: a word"
+context = "http"
+snippet = 'limit_rate fast;'
+expect = "error"
+message = 'invalid value'
+
+[case.recorded]
+input = "b06f414faffff620"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] "limit_rate" directive invalid value at snippet line 1']
+
+[[case]]
+name = "msec: hours and minutes"
+context = "http"
+snippet = 'send_timeout 1h30m;'
+expect = "ok"
+
+[case.recorded]
+input = "6124d82e9a9588a3"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "msec: milliseconds"
+context = "http"
+snippet = 'send_timeout 500ms;'
+expect = "ok"
+
+[case.recorded]
+input = "57a2132db463d731"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "msec: units out of order"
+context = "http"
+snippet = 'send_timeout 30m1h;'
+expect = "error"
+message = 'invalid value'
+
+[case.recorded]
+input = "1f2a557c398aba9d"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] "send_timeout" directive invalid value at snippet line 1']
+
+[[case]]
+name = "msec: a fraction"
+context = "http"
+snippet = 'send_timeout 1.5s;'
+expect = "error"
+message = 'invalid value'
+
+[case.recorded]
+input = "c6925ff5b24b5443"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] "send_timeout" directive invalid value at snippet line 1']
+
+[[case]]
+name = "msec: a trailing bare number"
+context = "http"
+snippet = 'send_timeout 1m30;'
+expect = "ok"
+
+[case.recorded]
+input = "1f81ac049941858d"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "msec: years"
+context = "http"
+snippet = 'send_timeout 1y;'
+expect = "error"
+message = 'invalid value'
+
+[case.recorded]
+input = "369c1ab9b8da9f90"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] "send_timeout" directive invalid value at snippet line 1']
+
+[[case]]
+name = "msec: months"
+context = "http"
+snippet = 'send_timeout 1M;'
+expect = "error"
+message = 'invalid value'
+
+[case.recorded]
+input = "374ca2b9b9707254"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] "send_timeout" directive invalid value at snippet line 1']
+
+[[case]]
+name = "msec: days and weeks"
+context = "http"
+snippet = 'send_timeout 1w2d;'
+expect = "ok"
+
+[case.recorded]
+input = "61e9cc4c100705a8"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "msec: a space between parts"
+context = "http"
+snippet = "send_timeout '1m 30s';"
+expect = "ok"
+
+[case.recorded]
+input = "c31ce657590354d6"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "msec: a unit alone"
+context = "http"
+snippet = 'send_timeout s;'
+expect = "error"
+message = 'invalid value'
+
+[case.recorded]
+input = "3fcd88ebd5080737"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] "send_timeout" directive invalid value at snippet line 1']
+
+[[case]]
+name = "sec: milliseconds"
+context = "http"
+snippet = 'ssl_session_timeout 500ms;'
+expect = "error"
+message = 'invalid value'
+
+[case.recorded]
+input = "0e3d021f9a344b62"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] "ssl_session_timeout" directive invalid value at snippet line 1']
+
+[[case]]
+name = "sec: years"
+context = "http"
+snippet = 'ssl_session_timeout 1y;'
+expect = "ok"
+
+[case.recorded]
+input = "2131f3d4e3aad625"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "sec: a repeated unit"
+context = "http"
+snippet = 'ssl_session_timeout 1m1m;'
+expect = "error"
+message = 'invalid value'
+
+[case.recorded]
+input = "0b4b72a9d6890ae3"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] "ssl_session_timeout" directive invalid value at snippet line 1']
+
+[[case]]
+name = "number: a word"
+context = "http"
+snippet = 'keepalive_requests many;'
+expect = "error"
+message = 'invalid number'
+
+[case.recorded]
+input = "a4b1507b2305e920"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] "keepalive_requests" directive invalid number at snippet line 1']
+
+[[case]]
+name = "number: negative"
+context = "http"
+snippet = 'keepalive_requests -1;'
+expect = "error"
+message = 'invalid number'
+
+[case.recorded]
+input = "0d076f11646abbbf"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] "keepalive_requests" directive invalid number at snippet line 1']
+
+[[case]]
+name = "number: plus sign"
+context = "http"
+snippet = 'keepalive_requests +5;'
+expect = "error"
+message = 'invalid number'
+
+[case.recorded]
+input = "415fdd11822c3629"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] "keepalive_requests" directive invalid number at snippet line 1']
+
+[[case]]
+name = "bufs: number and size"
+context = "http"
+snippet = 'proxy_buffers 8 4k;'
+expect = "ok"
+
+[case.recorded]
+input = "b1fb110517645919"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "bufs: a bad size"
+context = "http"
+snippet = 'proxy_buffers 8 4x;'
+expect = "error"
+message = 'invalid value'
+
+[case.recorded]
+input = "b23c1105179bf00e"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] "proxy_buffers" directive invalid value at snippet line 1']
+
+[[case]]
+name = "bufs: a bad number"
+context = "http"
+snippet = 'proxy_buffers x 4k;'
+expect = "error"
+message = 'invalid value'
+
+[case.recorded]
+input = "848f4665c2182bd9"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] "proxy_buffers" directive invalid value at snippet line 1']
+
+# --- included files ---------------------------------------------------------------------------
+
+[[case]]
+name = "a file included in two contexts, allowed in one"
+context = "http"
+snippet = '''
+server {
+  include listen.conf;
+}
+include listen.conf;
+'''
+files = { "listen.conf" = "listen 127.0.0.1:8081;\n" }
+expect = "error"
+message = 'is not allowed here in <prefix>/listen.conf:1'
+
+[case.recorded]
+input = "0fc5c86fddc2b46f"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] "listen" directive is not allowed here in <prefix>/listen.conf:1']
+
+[[case]]
+name = "a value error in an included file"
+context = "http"
+snippet = 'include gzip.conf;'
+files = { "gzip.conf" = "gzip yes;\n" }
+expect = "error"
+message = 'in <prefix>/gzip.conf:1'
+
+[case.recorded]
+input = "1b188a596032707c"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] invalid value "yes" in "gzip" directive, it must be "on" or "off" in <prefix>/gzip.conf:1']
