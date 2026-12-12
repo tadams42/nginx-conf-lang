@@ -36,11 +36,20 @@ S1 foundation ──▶ S2 lexer ──▶ S3 parser ──▶ S6 fmt layout ─
                                                                                   │
                                                                      dogfooding checkpoint
                                                                                   │
-                         S10 ─▶ S11 ─▶ S12 ─▶ S13 ─▶ S14 ─▶ S15 ─▶ S16 ─▶ S17
-                          │
-                          └──▶ S18 formatter options
+          M4:  S19 settings file ─▶ S18 formatter options ─▶ X2 extension settings
+                      │
+                      └──▶ S10 workspace ─▶ S11 ConfigTree ─▶ S12 ─▶ S13 ─▶ S14 ─▶ S16
+                                                │
+                                                └──▶ S15     S17 (needs only S5)
+               S20 --version extras (needs nothing, any time)
                          (X2.. extension sessions run alongside, as server features land)
 ```
+
+M4 runs in this order: S19, S18, S10, S11, with S20 slotted in anywhere (A80). The formatter
+options come first because they are what daily use misses most, and they need only the project
+settings file, not the include graph. S18 and S10 both depend on S19 alone and could run in
+parallel worktrees, but both touch the server's settings handling, so running them one after the
+other is simpler.
 
 S4 and S5 (directive database) don't need the parser and can run alongside S2 to S7. The
 extension repository can start once S9 has published a release, and once this repository is public
@@ -119,27 +128,30 @@ Mark each review here when its fixes are in:
 
 Update the status column at the end of each session.
 
-| id  | scope                                                              | roadmap | depends on | status |
-| --- | ------------------------------------------------------------------ | ------- | ---------- | ------ |
-| S1  | foundation: crate merge, CLI skeleton, CI, `xtask`, nginx oracle   | M0      | -          | done   |
-| S2  | lexer                                                              | M0      | S1         | done   |
-| S3  | parser, tree, recovery, corpus, fuzzing                            | M0      | S2         | done   |
-| S4  | directive db: scrapers, `nginx.json`                               | M2      | S1         | done   |
-| S5  | directive db: model, loader, overlays, third-party, notices        | M2      | S4         | done   |
-| S6  | formatter: layout, alignment, wrapping, safety net, `fmt` CLI      | M1      | S3         | done   |
-| S7  | formatter: comments and reflow                                     | M1      | S6         | done   |
-| S8  | server skeleton                                                    | M3      | S3, S5, S7 | done   |
-| S9  | release workflow                                                   | M3      | S8         | done   |
-| X1  | extension repo: skeleton (own repository)                          | -       | S9         | done   |
-| S10 | workspace model: roots, include graph, contexts, `nginx-conf.json` | M4      | S8         | todo   |
-| S18 | formatter options: settings, `fmt` flags, Lua bodies shifted       | M4      | S10        | todo   |
-| S11 | `ConfigTree` and correctness diagnostics                           | M4      | S10        | todo   |
-| S12 | symbol tables, goto, references, rename                            | M5      | S11        | todo   |
-| S13 | argument completion, links, signature help, code actions, `check`  | M5      | S12        | todo   |
-| S14 | versions, effective values, custom views, regex validation         | M6      | S13        | todo   |
-| S15 | request simulator                                                  | M7      | S11        | todo   |
-| S16 | pitfall lints                                                      | M8      | S14        | todo   |
-| S17 | more modules, `extraDirectives`, scheduled `gen-db`                | M9      | S5         | todo   |
+| id  | scope                                                             | roadmap | depends on | status |
+| --- | ----------------------------------------------------------------- | ------- | ---------- | ------ |
+| S1  | foundation: crate merge, CLI skeleton, CI, `xtask`, nginx oracle  | M0      | -          | done   |
+| S2  | lexer                                                             | M0      | S1         | done   |
+| S3  | parser, tree, recovery, corpus, fuzzing                           | M0      | S2         | done   |
+| S4  | directive db: scrapers, `nginx.json`                              | M2      | S1         | done   |
+| S5  | directive db: model, loader, overlays, third-party, notices       | M2      | S4         | done   |
+| S6  | formatter: layout, alignment, wrapping, safety net, `fmt` CLI     | M1      | S3         | done   |
+| S7  | formatter: comments and reflow                                    | M1      | S6         | done   |
+| S8  | server skeleton                                                   | M3      | S3, S5, S7 | done   |
+| S9  | release workflow                                                  | M3      | S8         | done   |
+| X1  | extension repo: skeleton (own repository)                         | -       | S9         | done   |
+| S19 | project settings file: `nginx-conf.json` lookup, merge, reload    | M4      | S8         | todo   |
+| S18 | formatter options: settings, `fmt` flags, Lua bodies shifted      | M4      | S19        | todo   |
+| X2  | extension: formatter settings, pinned server bumped               | -       | S18        | todo   |
+| S10 | workspace model: roots, include graph, contexts, `nginx/status`   | M4      | S19        | todo   |
+| S11 | `ConfigTree`, correctness diagnostics, templates, benchmark       | M4      | S10        | todo   |
+| S20 | `--version` extras: nginx range, licence notices                  | M4      | -          | todo   |
+| S12 | symbol tables, goto, references, rename                           | M5      | S11        | todo   |
+| S13 | argument completion, links, signature help, code actions, `check` | M5      | S12        | todo   |
+| S14 | versions, effective values, custom views, regex validation        | M6      | S13        | todo   |
+| S15 | request simulator                                                 | M7      | S11        | todo   |
+| S16 | pitfall lints                                                     | M8      | S14        | todo   |
+| S17 | more modules, `extraDirectives`, scheduled `gen-db`               | M9      | S5         | todo   |
 
 After S9 and X1 comes the **dogfooding checkpoint**: install the extension, use it on real
 configurations for a while, and let what hurts most reorder S10 to S17.
@@ -223,25 +235,81 @@ Language contribution, TextMate grammar with embedded Lua, `language-configurati
 defaults, language client starting `nginx-conf lsp`, `server.path`, per-target VSIX packaging from a
 pinned server release.
 
-**S10 to S17.** Same pattern: the preamble, the roadmap section, and the design doc sections they
-implement (`workspace-model.md` for S10 and S11, `language-server.md` sections for the rest). Write
-their specific prompts at the dogfooding checkpoint, when the experience of S1 to S9 can shape
-them. Two notes from now:
+**S19. Project settings file.** Docs: `language-server.md` ("Settings", "Project settings file"),
+`formatter.md` (where the options come from, D56), `cli.md`.
+Everything about `nginx-conf.json` except what its keys do. In the library: parse the file (JSON
+with comments and trailing commas: pick a small crate or strip them before `serde_json`, and log the
+choice), resolve relative paths against its directory, warn about editor-only keys, and merge the
+sources with `Settings::merge` in the documented order (S18 reverses it for `format.*`). Lookup is
+the binary's: for the server, the top of each workspace folder, and walking up from the file for
+files outside every folder; for the CLI, D56's per-file walk-up to the git or filesystem root,
+cached per directory. The server watches the file (`workspace/didChangeWatchedFiles`, registered
+dynamically), re-reads it, puts parse and validation errors on the file itself as diagnostics, and
+otherwise carries on as if it didn't exist. Add a first `nginx/status` notification, announced under
+`experimental`, that names the settings file in effect and its health. S10 adds the root and the
+context to it. Tests: lookup over temporary directory trees, merge order per key, end-to-end
+reloading over stdio. No `format.*` keys yet; they come with S18.
+
+**S18. Formatter options.** Docs: `formatter.md` (the options at the top, rules 1, 14 to 17, 33,
+38, safety net, command line), `language-server.md` (settings, project settings file).
+Builds on S19's `nginx-conf.json` loading. Write the fixtures first: pairs for tabs, an indent width
+of 4, a line width of 80, and Lua bodies that shift and ones the guard keeps. `fmt::Options` passed
+to `format`, replacing `INDENT` and `WIDTH`. The safety net's rule for shifted Lua bodies. Property
+test and fuzz target with random options, corpus under tabs and width 80. The `format` keys in
+`Settings`, with the reversed precedence, and the regenerated schema. `textDocument/formatting`
+resolves the options per document. `fmt`'s flags, `--config`, `--no-config` and per-file settings
+lookup. Then tell the extension: its `null`-default declarations need the three new keys (X2).
+Last, offer to cut a release candidate for the extension to pin.
+
+**X2. Extension formatter settings** (run in the extension's own repository). Docs: its
+`docs/design.md` ("Settings"), and this repository's `language-server.md` ("Settings").
+Declare `format.indentStyle`, `format.indentWidth` and `format.lineWidth` with `null` defaults and
+the documented ranges, pin the release candidate cut after S18, and check in a development host that
+the extension's editor defaults and the server's formatting agree.
+
+**S10. Workspace model.** Docs: `workspace-model.md` (all but "The resolved configuration" and
+the placeholder and value parts of "Docker templates"), `language-server.md` ("Context without the
+workspace model", `nginx/status`, `nginx/reloadWorkspace`).
+Start with the "To verify" in "Roots": oracle cases showing what a relative `include` resolves
+against, before any code relies on it. Then, in the library, behind a file-system trait so tests
+run on in-memory trees: root discovery in the documented order (`roots`, workspace scan respecting
+`.gitignore`, walk-up), `pathMappings`, the include graph with nginx's glob order, missing files,
+cycles, and include sites labelled with their context; the context set of a file; the orphan
+pragma and inference table; the default context of `*.template` and `*.stream-template` files.
+In the server: files not open are read from disk and kept fresh through watched files,
+directive completion and hover use the file's real contexts instead of D44's guess, and
+`nginx/status` carries the root and context of the active file. The diagnostics this milestone
+promises are S11's; S10 reports only what the graph itself finds (missing include, cycle, the
+once-per-root `pathMappings` hint).
+
+**S11. `ConfigTree` and correctness diagnostics.** Docs: `workspace-model.md` ("The resolved
+configuration", "Docker templates"), `language-server.md` ("Diagnostics catalogue": correctness,
+hints, suppression comments).
+The `ConfigTree` per root, each node keeping its source file and range. Then the correctness
+diagnostics with fixtures first, one per code: context, arity, unknown directive, duplicate,
+value, checked once per context of a file and naming the include site. `diagnostics.disabled`,
+`diagnostics.severity` and the suppression comments. Envsubst placeholders in templates: not
+unknown variables, no value check. Every diagnostic with an nginx error message gets an oracle
+case. Run the diagnostics over the corpus: nginx runs every file in it, so each correctness error
+there is a bug in the check or the database, unless the file needs a module the database lacks.
+Last, the 20k-line benchmark from the roadmap, with the numbers in the commit message.
+
+**S20. `--version` extras.** Docs: `cli.md` ("Licence notice"), `language-server.md` ("Logging"),
+D57. Can run in a worktree alongside any other M4 session.
+`nginx-conf --version` adds the nginx version range of the embedded database. `--version
+--verbose` prints `THIRD_PARTY_NOTICES.md` and the crate licences, which means generating the
+crate licences at build time instead of only at release (A73): find a way that keeps
+`cargo build` working offline and without `cargo about` installed, or bring the trade-off back to
+the user before building it.
+
+**S12 to S17.** Same pattern: the preamble, the roadmap section, and the design doc sections they
+implement (`language-server.md` sections, mostly). Write their specific prompts at the dogfooding
+checkpoint after M4, when using M4 day to day can reorder and shape them. Two notes from now:
 
 - S15 builds the request-simulator oracle (real nginx answering `return 200 "<id>"`) before the
   matching logic.
 - S17 is the one place where a multi-agent workflow pays off: many independent modules with the same
   shape of work.
-
-**S18. Formatter options.** Docs: `formatter.md` (the options at the top, rules 1, 14 to 17, 33,
-38, safety net, command line), `language-server.md` (settings, project settings file).
-Needs S10's `nginx-conf.json` loading. Write the fixtures first: pairs for tabs, an indent width of 4, a
-line width of 80, and Lua bodies that shift and ones the guard keeps. `fmt::Options` passed to
-`format`, replacing `INDENT` and `WIDTH`. The safety net's rule for shifted Lua bodies. Property
-test and fuzz target with random options, corpus under tabs and width 80. The `format` keys in
-`Settings`, with the reversed precedence, and the regenerated schema. `textDocument/formatting`
-resolves the options per document. `fmt`'s flags and per-file settings lookup. Then tell the
-extension: its `null`-default declarations need the three new keys.
 
 ## Review prompt (fresh session, at milestone end)
 

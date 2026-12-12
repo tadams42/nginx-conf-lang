@@ -114,11 +114,12 @@ the linked document, and the ones most worth a second look are repeated in
 | A77 | formatter option sources         | defaults, editor settings, then `nginx-conf.json`, which wins for `format.*`; editor `FormattingOptions` ignored (formatter.md, 2026-12-12)                           |
 | A78 | `fmt` option flags               | `--indent-style`, `--indent-width`, `--line-width` override `nginx-conf.json`; `--config`, `--no-config` (formatter.md, 2026-12-12)                                   |
 | A79 | Lua bodies and indentation       | shifted as a unit to the block's content indentation; the Lua itself is never reformatted (formatter.md rule 38, 2026-12-12)                                          |
-| A80 | when formatter options land      | session S18, after S10 builds `nginx-conf.json` loading, in M4 (implementation-plan.md, 2026-12-12)                                                                   |
+| A80 | when formatter options land      | first in M4: S19 loads `nginx-conf.json`, then S18, then the workspace model (S10, S11). Was: after S10 (implementation-plan.md, 2026-12-12)                          |
 | A81 | nginx facts in handlers          | in the library's `analysis`, not the binary: target version and modules, argument words, what a position points at (architecture.md, 2026-12-12)                      |
 | A82 | optional release target          | a failed `win32-arm64` build is left out of the release and named in its notes; any other failure stops it (vscode-integration.md, 2026-12-12)                        |
 | A83 | lone `\r` in positions           | not a line break, as for nginx; editors normalise line endings (language-server.md, was D47, 2026-12-12)                                                              |
 | A84 | extension publishing             | VSIX files go to GitHub releases and CI artifacts only; Marketplace and Open VSX later (nginx-conf-lang-vscode `docs/design.md`, 2026-12-12)                          |
+| A85 | which files the extension claims | the filename patterns only, no content heuristics; other files get the language through "Change Language Mode" (nginx-conf-lang-vscode `docs/design.md`, 2026-12-12)  |
 
 ### Default (overrule freely)
 
