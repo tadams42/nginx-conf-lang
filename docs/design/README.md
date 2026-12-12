@@ -94,6 +94,11 @@ the linked document, and the ones most worth a second look are repeated in
 | A58 | lists in comments                | reflowed like prose under A57, with a hanging indent under the item's text (formatter.md rules 31 and 33, 2026-12-11)                                                 |
 | A59 | pre-commit                       | no pre-commit hook, `.pre-commit-hooks.yaml` or documented snippet: the CLI (`fmt` with files, `--check`) is the contract and hooks are left to users (2026-12-12)    |
 | A60 | editor integrations              | none here: no editor plugins, configs or setup snippets; the VS Code extension has its own repository (2026-12-12)                                                    |
+| A61 | unclosed `fmt off` region        | ends with its last statement or comment, so trailing whitespace on its last line is dropped (formatter.md rule 36, 2026-12-12)                                        |
+| A62 | line ending of a file            | taken from the first line break between tokens, not inside a quoted string, so a second run can't pick another (formatter.md rule 24, 2026-12-12)                     |
+| A63 | comment after a name             | a directive whose first argument is on the next line, after a comment, is left out of the alignment width (formatter.md rule 12, 2026-12-12)                          |
+| A64 | marker of inline comments        | trailing comments and comments between arguments get `#text` to `# text` like own-line ones (formatter.md rule 30, 2026-12-12)                                        |
+| A65 | errors without a position        | a file that can't be read or written, or isn't UTF-8, is reported as `PATH: error: message` (formatter.md, 2026-12-12)                                                |
 
 ### Default (overrule freely)
 
@@ -106,7 +111,7 @@ the linked document, and the ones most worth a second look are repeated in
 | D5  | NGINX Plus directives        | recognised (so not "unknown"), reported as Plus-only, never completed                                      | [directive-db.md](directive-db.md)               |
 | D6  | formatter on syntax errors   | refuses to format, reports the error                                                                       | [formatter.md](formatter.md)                     |
 | D7  | formatter safety net         | token-stream equivalence check after every format, idempotence tests                                       | [formatter.md](formatter.md)                     |
-| D8  | line endings                 | keep the file's existing style                                                                             | [formatter.md](formatter.md)                     |
+| D8  | line endings                 | keep the file's existing style; the first line break between tokens decides (A62)                          | [formatter.md](formatter.md)                     |
 | D9  | blank lines                  | keep at most one; none after `{` or before `}`                                                             | [formatter.md](formatter.md)                     |
 | D10 | diagnostics delivery         | push (`publishDiagnostics`), for every file reachable from a root                                          | [language-server.md](language-server.md)         |
 | D11 | server configuration         | one JSON object, accepted both as `initializationOptions` and via `workspace/configuration`                | [language-server.md](language-server.md)         |

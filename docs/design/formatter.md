@@ -92,7 +92,7 @@ http {
 12. A directive with no arguments (`ip_hash;`, `http2_push_preload;`) stays in the run (it doesn't
     split it), but its name is left out of the width calculation, since it has no value to align.
     The same goes for a directive whose first argument doesn't follow its name on the same line,
-    because a comment comes between them (rule 29).
+    because a comment comes between them (rule 29, A63).
 13. Only the first argument is aligned. Later arguments are separated by single spaces.
 
 ### Line width and wrapping (A4, A19)
@@ -135,7 +135,7 @@ log_format main
 
 23. Trailing whitespace is removed.
 24. Line endings follow the file: if its first line break between tokens is CRLF, every line ends
-    in CRLF; otherwise LF (D8). A line break inside a token doesn't count, since the output's
+    in CRLF; otherwise LF (D8, A62). A line break inside a token doesn't count, since the output's
     first line break between tokens has to be one the formatter wrote, or formatting the output
     again could pick the other ending. Line-ending policy belongs to git (`.gitattributes`), not to the formatter.
     Rules 23 and 24 apply to the lines the formatter lays out. Trailing whitespace and line breaks
@@ -184,8 +184,8 @@ reflowed.
     `#=`, `#*` and any other punctuation are left alone, so banner lines (`#####`, `# ---`) survive.
     A lone `#` (an empty comment line) stays `#`. This applies to every comment line, commented-out
     code, trailing comments and comments between arguments included (`#listen 80;` becomes
-    `# listen 80;`). Only `nginx-conf: fmt off` regions and control lines are exempt. "Verbatim"
-    in the table below means the text after the normalised marker.
+    `# listen 80;`) (A64). Only `nginx-conf: fmt off` regions and control lines are exempt.
+    "Verbatim" in the table below means the text after the normalised marker.
 
 **Blocks and classification.** Consecutive own-line comments with no blank line or statement
 between them form a comment block, and so do consecutive own-line comments between a directive's
@@ -237,9 +237,10 @@ none is, it takes words past the width until one is.
     the same block, not between a directive's arguments) are emitted exactly as written: their
     indentation, blank lines, trailing whitespace and line endings included. The two control lines
     themselves are indented like any comment. A `fmt off` with no `fmt on` after it in its block
-    runs to the end of the block, or of the file (D36). A `fmt on` inside a nested block or after a
-    statement doesn't end the region. This is for hand-aligned tables and generated sections. Kept
-    by decision A27.
+    runs to the end of the block, or of the file (D36), and ends with its last statement or comment:
+    whitespace after that on its last line is dropped like any trailing whitespace (A61). A `fmt on`
+    inside a nested block or after a statement doesn't end the region. This is for hand-aligned
+    tables and generated sections. Kept by decision A27.
 
 ### Embedded Lua (A20)
 
@@ -310,7 +311,8 @@ What goes where (A56):
   `--stdin-filepath` name, for stdin). After an error, stdin mode prints nothing on stdout.
 - stderr carries messages: `formatted PATH` for each file rewritten, and errors as
   `PATH:LINE:COLUMN: error: message` (column in characters), with a `note:` line for a syntax
-  error's hint.
+  error's hint. An error with no position in the file (one that can't be read or written, input
+  that isn't UTF-8) is `PATH: error: message` (A65).
 - `-q` drops the `formatted` lines and the `--check` list. Errors, the diff and stdin mode's
   output stay, since they are what was asked for.
 - `--color` colors the diff and the `error` label. `auto` means: when the stream is a terminal and

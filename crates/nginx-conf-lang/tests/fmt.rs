@@ -239,7 +239,7 @@ fn fmt_off_regions() {
         format("a  b;\n# nginx-conf: fmt off").unwrap(),
         "a b;\n# nginx-conf: fmt off\n"
     );
-    // To the end of the file, as written.
+    // To the end of the file, as written, up to its last statement (A61).
     assert_eq!(
         format("# nginx-conf: fmt off\na  b;   \n\n\n  c  d;  \n").unwrap(),
         "# nginx-conf: fmt off\na  b;   \n\n\n  c  d;\n"
