@@ -38,12 +38,8 @@ fn help_subcommand_exits_0() {
 
 #[test]
 fn subcommands_report_not_implemented() {
-    // `fmt` is implemented, see `tests/fmt.rs`.
-    for args in [
-        &["lsp"][..],
-        &["check"],
-        &["simulate", "http://example.com/"],
-    ] {
+    // `fmt` and `lsp` are implemented, see `tests/fmt.rs` and `tests/lsp.rs`.
+    for args in [&["check"][..], &["simulate", "http://example.com/"]] {
         let out = run(args);
         assert_eq!(out.status.code(), Some(2_i32), "{args:?}");
         let stderr = String::from_utf8_lossy(&out.stderr);

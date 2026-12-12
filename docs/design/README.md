@@ -150,3 +150,9 @@ the linked document, and the ones most worth a second look are repeated in
 | D41 | template detection           | by file name only (the Docker image's default suffixes); the container's environment is unknown            | [workspace-model.md](workspace-model.md)         |
 | D42 | extracted include name       | next to the current file, named after the block, numeric suffix on clashes; rename to choose               | [language-server.md](language-server.md)         |
 | D43 | adopted lint codes           | gixy-ng names in kebab case, `try-files-without-cache` and `map-without-default` renamed for clarity       | [language-server.md](language-server.md)         |
+| D44 | file context before M4       | a file's top level: the contexts where all its top-level directives are allowed; any if nothing tells      | [language-server.md](language-server.md)         |
+| D45 | formatting with errors       | the server returns no edits and no error for syntax errors; a formatter bug is an error response           | [language-server.md](language-server.md)         |
+| D46 | settings in the library      | `settings` module shared with the CLI; `null` is unset; an unreadable object is logged and ignored         | [language-server.md](language-server.md)         |
+| D47 | lone `\r` in positions       | not a line break, as for nginx; editors normalise line endings                                             | [language-server.md](language-server.md)         |
+| D48 | token types before M5        | `number`, `enumMember` (`on`/`off`) and `regexp` from the token's shape and position, not the database     | [language-server.md](language-server.md)         |
+| D49 | default target version       | the newest stable release known (even minor); a removed directive is offered while the target predates it  | [language-server.md](language-server.md)         |

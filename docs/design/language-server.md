@@ -34,10 +34,25 @@ comes later. Milestones are in [roadmap.md](roadmap.md).
 | `textDocument/onTypeFormatting`        | no       | the editor's indentation rules cover typing. Formatting is a whole-file action                                                 |
 
 Position encoding: the server offers UTF-8 through `general.positionEncodings` when the client lists
-it, and falls back to UTF-16 (which VS Code uses). Conversions go through `line-index`.
+it, and falls back to UTF-16 (which VS Code uses). Conversions go through `line-index`, in the
+library's `text` module. Only `\n` ends a line there, as for nginx: the protocol also counts a lone
+`\r`, but editors normalise line endings, so it doesn't occur (D47). Positions past the end of a
+line or of the text are clamped, never an error.
 
-Text sync: incremental. Edits are applied to the stored text, then the file is reparsed in full
-(D2).
+Text sync: incremental. Edits are applied to the stored text in order, each to the text the one
+before left, then the file is reparsed in full (D2).
+
+Formatting a file with syntax errors returns no edits and no error: format-on-save would otherwise
+report an error on every save, and the `syntax` diagnostics already say what is wrong. A formatter
+bug (the safety net refusing its own output) is an error response, so it gets seen (D45).
+
+### Context without the workspace model
+
+Until the workspace model (M4) knows where a file is included, completion and hover take a block's
+context from the directive that opens it, and the top level of a file from the file itself: the
+contexts in which every directive at its top level is allowed (`server { }` and `upstream { }`:
+`http` or `stream`; `events { }`: `main`). A directive that would leave none is skipped, and a file
+with nothing to go by may be any context (D44). This is `analysis::context` in the library.
 
 ## Completion
 
@@ -61,7 +76,15 @@ The completion context is computed from the tree at the cursor:
 | inside a Lua body                                                  | nothing. The editor's Lua support handles it                                                                                      |
 
 Trigger characters: `$`, `@`, `/`, `=`. Directive names complete on identifier characters without a
-trigger.
+trigger. A directive name is completed where a statement starts: at the start of the file or after
+`;`, `{` or `}`. A word after another word on an unterminated line is an argument, as nginx reads
+it.
+
+Offered directives: never NGINX Plus ones (D5), only those of enabled `modules`, and only those in
+the target version: `since` at most the target, and a removed directive only when the target
+predates its removal. Without a `version` setting the target is the newest stable release known,
+the newest with an even minor version (D49). A snippet inserts the arguments of the directive's
+first syntax line as one placeholder, then `;`, or `{ }` around the cursor for a block directive.
 
 Ordering: exact prefix matches first, then directives from modules already used in the file, then
 the rest alphabetically. Deprecated directives are marked with `CompletionItemTag::Deprecated` and
@@ -229,7 +252,7 @@ Legend (standard types where they fit, custom ones declared in the legend):
 | ------------------ | ---------------------------------------------------------------------- | ------------------------------------------ |
 | `keyword`          | known directive names                                                  | `deprecated`                               |
 | `namespace`        | block directives (`http`, `server`, `location`, ...)                   |                                            |
-| `variable`         | `$var` and `${var}`, in words and double-quoted strings                | `declaration`, `defaultLibrary` (embedded) |
+| `variable`         | `$var` and `${var}`, in words and quoted strings of both kinds         | `declaration`, `defaultLibrary` (embedded) |
 | `string`           | quoted strings, excluding variable ranges                              |                                            |
 | `number`           | numbers, sizes, times                                                  |                                            |
 | `regexp`           | regex arguments                                                        |                                            |
@@ -239,6 +262,17 @@ Legend (standard types where they fit, custom ones declared in the legend):
 | `macro`            | envsubst placeholders in Docker templates (A67)                        |                                            |
 | `comment`          | comments                                                               |                                            |
 | `unknownDirective` | names not in the db (custom type, rendered like an error by default)   |                                            |
+
+nginx expands variables in single-quoted strings too, since the quotes are gone before it compiles
+a value (`log_format main '$remote_addr ...'`).
+
+Until arguments are typed by the directive database (M5), some types come from the token's shape
+and position (D48): `number` for a word of digits, unit letters and at most one `.` (`80`, `10m`,
+`1h30m`, not `127.0.0.1`), `enumMember` for `on` and `off`, `regexp` for a `location` pattern after
+`~` or `~*`, the right side of a regex operator in `if`, and the first argument of `rewrite`, and
+`declaration` for the variable `set` and `map` define. Every token is cut at line breaks, since
+clients need not support tokens that span lines. `function` and `macro` wait for symbol tables (M5)
+and template detection (M4).
 
 The TextMate grammar in the extension gives immediate colouring before the server starts. Semantic
 tokens then refine it (known vs unknown names, variables inside strings, regexes). Lua bodies get
@@ -326,6 +360,10 @@ gets table-driven tests whose expected results were confirmed against a real ngi
 One JSON object. The server accepts it in `initializationOptions` and also pulls it with
 `workspace/configuration` (section `nginx-conf-lang`) after `initialized` and on
 `workspace/didChangeConfiguration`. Editors that only support one of the two mechanisms still work.
+A client without `workspace/configuration` may push the object in `didChangeConfiguration`, under
+`nginx-conf-lang` or bare. The editor's object is laid over `initializationOptions` with the merge
+rules below. An object that doesn't parse is logged and ignored, keeping the settings in effect
+(D46).
 
 | key                          | type     | default                  | meaning                                                      |
 | ---------------------------- | -------- | ------------------------ | ------------------------------------------------------------ |

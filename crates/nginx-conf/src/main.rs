@@ -1,8 +1,9 @@
 //! `nginx-conf`: language server, formatter and checks for Nginx configuration files.
 //!
-//! The subcommands are described in `docs/design/cli.md`. Only `fmt` is implemented yet.
+//! The subcommands are described in `docs/design/cli.md`. `fmt` and `lsp` are implemented.
 
 mod fmt;
+mod lsp;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -56,8 +57,10 @@ impl Command {
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
-    if let Command::Fmt(args) = &cli.command {
-        return ExitCode::from(fmt::run(args).code());
+    match &cli.command {
+        Command::Fmt(args) => return ExitCode::from(fmt::run(args).code()),
+        Command::Lsp { log_file } => return lsp::run(log_file.as_deref()),
+        Command::Check { .. } | Command::Simulate { .. } => {}
     }
     eprintln!("nginx-conf {}: not implemented yet", cli.command.name());
     ExitCode::from(EXIT_USAGE)

@@ -116,7 +116,7 @@ Update the status column at the end of each session.
 | S5  | directive db: model, loader, overlays, third-party, notices        | M2      | S4         | done   |
 | S6  | formatter: layout, alignment, wrapping, safety net, `fmt` CLI      | M1      | S3         | done   |
 | S7  | formatter: comments and reflow                                     | M1      | S6         | done   |
-| S8  | server skeleton                                                    | M3      | S3, S5, S7 | todo   |
+| S8  | server skeleton                                                    | M3      | S3, S5, S7 | done   |
 | S9  | release workflow                                                   | M3      | S8         | todo   |
 | X1  | extension repo: skeleton (own repository)                          | -       | S9         | todo   |
 | S10 | workspace model: roots, include graph, contexts, `nginx-conf.json` | M4      | S8         | todo   |
@@ -200,6 +200,9 @@ directive hover with context from the current file only. A few end-to-end stdio 
 **S9. Release.** Docs: `vscode-integration.md` (shipping).
 Release workflow on `v*` tags: every target in the table, static musl on Linux, checksums,
 `THIRD_PARTY_NOTICES.md` in each archive, `nginx-conf.schema.json` attached. Do a test release.
+S8 left the schema out: first derive it from `nginx_conf_lang::settings::Settings` with
+`schemars` (`language-server.md`, "Schema"), commit it at the repository root, and add a test that
+fails when the committed file is out of date.
 
 **X1. Extension skeleton** (run in the extension's own repository). Docs: its `docs/design.md`,
 and this repository's `vscode-integration.md`.
