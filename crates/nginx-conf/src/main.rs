@@ -2,6 +2,7 @@
 //!
 //! The subcommands are described in `docs/design/cli.md`. `fmt` and `lsp` are implemented.
 
+mod disk;
 mod fmt;
 mod lsp;
 mod project;

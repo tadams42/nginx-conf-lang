@@ -27,7 +27,7 @@ pub fn complete(
     let Some(replace) = name_slot(&root, at) else {
         return Ok(None);
     };
-    let Place::Directives(contexts) = place_at(ctx.db, &document.parse.tree(), at) else {
+    let Place::Directives(contexts) = place_at(ctx.db, &document.parse.tree(), at, ctx.top) else {
         return Ok(None);
     };
     let prefix = document.text.get(replace.start..at).unwrap_or_default();
@@ -251,9 +251,8 @@ mod tests {
 
     #[test]
     fn several_contexts_are_labelled() {
-        // `upstream` and `server` with blocks are in `http` or `stream`, so the top level may be
-        // either.
-        let found = labels("upstream b { }\nserver { }\n$0", 1000);
+        // The pragma says the top level is either.
+        let found = labels("# nginx-conf: context=http, stream\n$0", 1000);
         let proxy_pass = found
             .iter()
             .find(|l| l.starts_with("proxy_timeout"))

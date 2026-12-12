@@ -21,7 +21,8 @@ use lsp_types::{
     FileSystemWatcher, GlobPattern, NumberOrString, OneOf, PublishDiagnosticsParams, Registration,
     RegistrationParams, RelativePattern, Uri,
 };
-use nginx_conf_lang::db::{Database, database};
+use nginx_conf_lang::analysis::context::Place;
+use nginx_conf_lang::db::{ContextSet, Database, database};
 use nginx_conf_lang::settings::Settings;
 use nginx_conf_lang::settings::project::FILE_NAME;
 use nginx_conf_lang::text::Encoding;
@@ -29,7 +30,8 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use super::document::Document;
-use super::project::{Projects, STATUS, StatusParams};
+use super::project::{Projects, STATUS, StatusParams, path_to_uri};
+use super::workspace::{self, WorkspaceState};
 use super::{
     Client, completion, diagnostics, folding, formatting, hover, semantic_tokens, symbols,
 };
@@ -40,6 +42,9 @@ const DEBOUNCE: Duration = Duration::from_millis(150);
 /// The settings section pulled with `workspace/configuration` (A36).
 const SECTION: &str = "nginx-conf-lang";
 
+/// The request that rescans the roots and reads every file again.
+pub const RELOAD_WORKSPACE: &str = "nginx/reloadWorkspace";
+
 /// What a feature handler sees: the state, read-only.
 pub struct Ctx<'a> {
     pub encoding:  Encoding,
@@ -47,6 +52,9 @@ pub struct Ctx<'a> {
     pub settings:  &'a Settings,
     pub db:        &'static Database,
     pub documents: &'a HashMap<Uri, Document>,
+    /// What may appear at the top level of the document the request is about, from the
+    /// workspace model.
+    pub top:       Place,
 }
 
 impl Ctx<'_> {
@@ -103,36 +111,43 @@ pub fn error(code: ErrorCode, message: impl Into<String>) -> ResponseError {
 }
 
 pub struct Server {
-    sender:          Sender<Message>,
-    encoding:        Encoding,
-    client:          Client,
+    sender:           Sender<Message>,
+    encoding:         Encoding,
+    client:           Client,
     /// From `initializationOptions`.
-    init_settings:   Settings,
+    init_settings:    Settings,
     /// From `workspace/configuration` or `workspace/didChangeConfiguration`.
-    editor_settings: Settings,
+    editor_settings:  Settings,
     /// The two merged, the editor's winning: the settings of a document no `nginx-conf.json`
     /// covers.
-    settings:        Settings,
+    settings:         Settings,
     /// The `nginx-conf.json` files.
-    projects:        Projects,
+    projects:         Projects,
     /// The settings in effect for each open document: its project file's, under `settings`.
-    effective:       HashMap<Uri, Settings>,
+    effective:        HashMap<Uri, Settings>,
     /// The `nginx/status` last sent for each open document.
-    statuses:        HashMap<Uri, StatusParams>,
+    statuses:         HashMap<Uri, StatusParams>,
     /// Whether `**/nginx-conf.json` is watched, for editors without relative patterns.
-    glob_watched:    bool,
-    documents:       HashMap<Uri, Document>,
+    glob_watched:     bool,
+    documents:        HashMap<Uri, Document>,
     /// The diagnostics last published for each document.
-    published:       HashMap<Uri, Vec<Diagnostic>>,
+    published:        HashMap<Uri, Vec<Diagnostic>>,
+    /// The roots, their include graphs, the trees of the files they reach.
+    ws:               WorkspaceState,
+    /// The diagnostics last published for each file a root reaches that isn't open.
+    closed_published: HashMap<Uri, Vec<Diagnostic>>,
+    /// Whether every file is watched by one `**/*` watcher, for editors without relative
+    /// patterns.
+    all_watched:      bool,
     /// Documents whose diagnostics are due, and when: each document has its own time, so edits
     /// to one don't hold back another's.
-    due:             HashMap<Uri, Instant>,
+    due:              HashMap<Uri, Instant>,
     /// Messages received and not yet handled.
-    queue:           VecDeque<Message>,
-    next_id:         i32,
+    queue:            VecDeque<Message>,
+    next_id:          i32,
     /// The `workspace/configuration` request waiting for its answer.
-    config_request:  Option<RequestId>,
-    shut_down:       bool,
+    config_request:   Option<RequestId>,
+    shut_down:        bool,
 }
 
 impl Server {
@@ -153,6 +168,9 @@ impl Server {
             glob_watched: false,
             documents: HashMap::new(),
             published: HashMap::new(),
+            ws: WorkspaceState::default(),
+            closed_published: HashMap::new(),
+            all_watched: false,
             due: HashMap::new(),
             queue: VecDeque::new(),
             next_id: 0,
@@ -256,12 +274,23 @@ impl Server {
         let settings = document
             .and_then(|uri| self.effective.get(uri))
             .unwrap_or(&self.settings);
+        let db = database();
+        let top = document
+            .and_then(|uri| {
+                Some(
+                    self.ws
+                        .context(db, uri, &self.documents.get(uri)?.parse)
+                        .top,
+                )
+            })
+            .unwrap_or(Place::Directives(ContextSet::ANY));
         Ctx {
             encoding: self.encoding,
             client: self.client,
             settings,
-            db: database(),
+            db,
             documents: &self.documents,
+            top,
         }
     }
 
@@ -276,6 +305,18 @@ impl Server {
             self.shut_down = true;
             self.send(response(id, Ok(serde_json::Value::Null)));
             return;
+        }
+        if request.method == RELOAD_WORKSPACE {
+            tracing::info!("reloading the workspace");
+            self.ws.reload();
+            let result = guard(RELOAD_WORKSPACE, || self.ensure_workspace())
+                .map(|()| serde_json::Value::Null)
+                .map_err(|message| error(ErrorCode::InternalError, message));
+            self.send(response(id, result));
+            return;
+        }
+        if self.ws.dirty {
+            let _ = guard("workspace", || self.ensure_workspace());
         }
         let method = request.method.clone();
         let result = guard(&method, || self.handle_request(request))
@@ -319,6 +360,7 @@ impl Server {
                     return;
                 };
                 let document = Document::new(p.text_document.version, p.text_document.text);
+                self.ws.set_text(&p.text_document.uri, &document.parse);
                 self.documents.insert(p.text_document.uri.clone(), document);
                 self.schedule(p.text_document.uri, Duration::ZERO);
                 self.refresh_projects();
@@ -334,6 +376,7 @@ impl Server {
                 };
                 let changed =
                     document.changed(p.text_document.version, p.content_changes, self.encoding);
+                self.ws.set_text(&uri, &changed.parse);
                 self.documents.insert(uri.clone(), changed);
                 self.schedule(uri, DEBOUNCE);
             }
@@ -343,6 +386,7 @@ impl Server {
                 };
                 let uri = p.text_document.uri;
                 self.documents.remove(&uri);
+                self.ws.close(&uri);
                 self.due.remove(&uri);
                 self.effective.remove(&uri);
                 self.statuses.remove(&uri);
@@ -356,8 +400,18 @@ impl Server {
                     return;
                 };
                 let suffix = format!("/{FILE_NAME}");
-                if p.changes.iter().any(|c| c.uri.as_str().ends_with(&suffix)) {
+                let mut settings_changed = false;
+                for change in &p.changes {
+                    if change.uri.as_str().ends_with(&suffix) {
+                        settings_changed = true;
+                    } else {
+                        self.ws.file_changed(&change.uri, change.typ);
+                    }
+                }
+                if settings_changed {
                     self.refresh_projects();
+                } else if self.ws.dirty {
+                    self.ensure_workspace();
                 }
             }
             DidChangeWorkspaceFolders::METHOD => {
@@ -407,14 +461,152 @@ impl Server {
     }
 
     /// Reads the `nginx-conf.json` files again, publishes their diagnostics, watches the
-    /// directories not watched yet, and updates the open documents.
+    /// directories not watched yet, and updates the workspace and the open documents.
     fn refresh_projects(&mut self) {
         let refreshed = self.projects.refresh(self.documents.keys(), self.encoding);
         for params in refreshed.diagnostics {
             self.send(Notification::new(PublishDiagnostics::METHOD.to_owned(), params));
         }
         self.watch(refreshed.watch);
+        self.ws.dirty = true;
+        self.ensure_workspace();
+    }
+
+    /// Rebuilds the workspace model if something changed, then brings everything that depends
+    /// on it up to date: the open documents' settings and status, the diagnostics of the files
+    /// that aren't open, and the watchers.
+    fn ensure_workspace(&mut self) {
+        if self.ws.dirty {
+            let scopes: Vec<_> = self
+                .projects
+                .scopes(&self.settings)
+                .iter()
+                .map(|(dir, folder, settings)| workspace::scope(dir, *folder, settings))
+                .collect();
+            self.ws.rebuild(database(), &scopes);
+            // The graph problems of open documents may have changed.
+            let open: Vec<Uri> = self.documents.keys().cloned().collect();
+            for uri in open {
+                self.schedule(uri, Duration::ZERO);
+            }
+        }
         self.update_documents();
+        self.publish_closed();
+        let dirs = self.ws.new_watch_dirs();
+        self.watch_workspace(&dirs);
+    }
+
+    /// Publishes the diagnostics of the files the roots reach that aren't open (D10), unless
+    /// `diagnostics.workspace` is off for them, and clears those of files no longer reached.
+    fn publish_closed(&mut self) {
+        let db = database();
+        #[expect(clippy::mutable_key_type, reason = "`Uri` is never mutated")]
+        let mut now: HashMap<Uri, Vec<Diagnostic>> = HashMap::new();
+        for (path, parse) in self.ws.closed_files() {
+            let settings =
+                Settings::effective(self.projects.settings_for_path(path), &self.settings);
+            if settings.diagnostics.workspace == Some(false) {
+                continue;
+            }
+            let Some(uri) = path_to_uri(path) else {
+                continue;
+            };
+            let ctx = Ctx {
+                encoding: self.encoding,
+                client: self.client,
+                settings: &settings,
+                db,
+                documents: &self.documents,
+                top: Place::Directives(ContextSet::ANY),
+            };
+            let text = parse.syntax().to_string();
+            let problems = self.ws.problems_in(path);
+            let Ok(found) = guard("diagnostics", || {
+                diagnostics::compute(&ctx, &uri, &text, parse, &problems)
+            }) else {
+                continue;
+            };
+            now.insert(uri, found);
+        }
+        let gone: Vec<Uri> = self
+            .closed_published
+            .keys()
+            .filter(|uri| !now.contains_key(*uri))
+            .cloned()
+            .collect();
+        for uri in gone {
+            self.closed_published.remove(&uri);
+            // An open document's own diagnostics replace them.
+            if !self.documents.contains_key(&uri) {
+                self.send_diagnostics(uri, Vec::new(), None);
+            }
+        }
+        for (uri, found) in now {
+            let before = self.closed_published.get(&uri);
+            if before == Some(&found) || (before.is_none() && found.is_empty()) {
+                continue;
+            }
+            self.closed_published.insert(uri.clone(), found.clone());
+            self.send_diagnostics(uri, found, None);
+        }
+    }
+
+    /// Watches `dirs` for files changing, appearing or going: with relative patterns, each
+    /// directory's children, and every `nginx.conf` in the workspace folders for the scan;
+    /// without them, one `**/*` watcher, which editors apply in the workspace folders only.
+    fn watch_workspace(&mut self, dirs: &[std::path::PathBuf]) {
+        if !self.client.watch_files {
+            return;
+        }
+        let watchers: Vec<FileSystemWatcher> = if self.client.relative_patterns {
+            let mut watchers: Vec<FileSystemWatcher> = dirs
+                .iter()
+                .filter_map(|dir| path_to_uri(dir))
+                .map(|base| relative_watcher(base, "*"))
+                .collect();
+            if !self.all_watched {
+                self.all_watched = true;
+                watchers.extend(
+                    self.projects
+                        .scopes(&self.settings)
+                        .into_iter()
+                        .filter(|(_, folder, _)| *folder)
+                        .filter_map(|(dir, _, _)| path_to_uri(&dir))
+                        .map(|base| {
+                            relative_watcher(
+                                base,
+                                &format!("**/{}", nginx_conf_lang::workspace::fs::ROOT_NAME),
+                            )
+                        }),
+                );
+            }
+            watchers
+        } else if self.all_watched {
+            return;
+        } else {
+            self.all_watched = true;
+            vec![FileSystemWatcher {
+                glob_pattern: GlobPattern::String("**/*".to_owned()),
+                kind:         None,
+            }]
+        };
+        self.register_watchers(watchers);
+    }
+
+    fn register_watchers(&mut self, watchers: Vec<FileSystemWatcher>) {
+        if watchers.is_empty() {
+            return;
+        }
+        let options = DidChangeWatchedFilesRegistrationOptions { watchers };
+        self.next_id += 1_i32;
+        let registration = Registration {
+            id:               format!("nginx-conf/watch/{}", self.next_id),
+            method:           DidChangeWatchedFiles::METHOD.to_owned(),
+            register_options: serde_json::to_value(options).ok(),
+        };
+        self.request::<RegisterCapability>(&RegistrationParams {
+            registrations: vec![registration],
+        });
     }
 
     /// Asks the editor to report changes to `nginx-conf.json` in `dirs` (URIs ending in `/`).
@@ -446,16 +638,7 @@ impl Server {
                 kind:         None,
             }]
         };
-        let options = DidChangeWatchedFilesRegistrationOptions { watchers };
-        self.next_id += 1_i32;
-        let registration = Registration {
-            id:               format!("nginx-conf/watch/{}", self.next_id),
-            method:           DidChangeWatchedFiles::METHOD.to_owned(),
-            register_options: serde_json::to_value(options).ok(),
-        };
-        self.request::<RegisterCapability>(&RegistrationParams {
-            registrations: vec![registration],
-        });
+        self.register_watchers(watchers);
     }
 
     /// Works out each open document's settings and status again. Documents whose settings
@@ -468,9 +651,15 @@ impl Server {
                 self.effective.insert(uri.clone(), settings);
                 self.schedule(uri.clone(), Duration::ZERO);
             }
+            let Some(document) = self.documents.get(&uri) else {
+                continue;
+            };
+            let (roots, context) = self.ws.status(database(), &uri, &document.parse);
             let status = StatusParams {
-                uri:      uri.clone(),
+                uri: uri.clone(),
                 settings: self.projects.status(&uri),
+                roots,
+                context,
             };
             if self.statuses.get(&uri) != Some(&status) {
                 self.send(Notification::new(STATUS.to_owned(), &status));
@@ -531,7 +720,8 @@ impl Server {
             .clone()
             .merge(self.editor_settings.clone());
         tracing::info!("settings: {:?}", self.settings);
-        self.update_documents();
+        self.ws.dirty = true;
+        self.ensure_workspace();
     }
 
     /// Marks `uri`'s diagnostics as due: at once for [`Duration::ZERO`] (a document opened,
@@ -548,6 +738,9 @@ impl Server {
 
     /// Publishes the diagnostics of the documents that are due.
     fn publish_diagnostics(&mut self) {
+        if self.ws.dirty {
+            let _ = guard("workspace", || self.ensure_workspace());
+        }
         let now = Instant::now();
         let mut ready = Vec::new();
         self.due.retain(|uri, at| {
@@ -562,8 +755,13 @@ impl Server {
                 continue;
             };
             let ctx = self.ctx(Some(&uri));
-            let Ok(found) = guard("diagnostics", || diagnostics::compute(&ctx, &uri, document))
-            else {
+            let problems = self
+                .ws
+                .path_of(&uri)
+                .map_or_default(|path| self.ws.problems_in(path));
+            let Ok(found) = guard("diagnostics", || {
+                diagnostics::compute(&ctx, &uri, &document.text, &document.parse, &problems)
+            }) else {
                 continue;
             };
             if self.published.get(&uri) == Some(&found) {
@@ -582,6 +780,17 @@ impl Server {
             version,
         };
         self.send(Notification::new(PublishDiagnostics::METHOD.to_owned(), params));
+    }
+}
+
+/// A watcher for `pattern` relative to the directory `base`.
+fn relative_watcher(base: Uri, pattern: &str) -> FileSystemWatcher {
+    FileSystemWatcher {
+        glob_pattern: GlobPattern::Relative(RelativePattern {
+            base_uri: OneOf::Right(base),
+            pattern:  pattern.to_owned(),
+        }),
+        kind:         None,
     }
 }
 

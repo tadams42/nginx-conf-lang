@@ -424,7 +424,7 @@ fn the_project_settings_file_is_read_and_reloaded() {
     assert_eq!(codes(&published), [("syntax".to_owned(), 1)], "bom off");
     let status = session.wait_for("nginx/status", &document, |_| true);
     assert_eq!(status["settings"], json!({ "file": settings_uri, "health": "ok" }));
-    // The folder's file is watched.
+    // The folder's file is watched, and every `nginx.conf` in it for the scan for roots.
     let watchers: Vec<Value> = session
         .requests
         .iter()
@@ -436,7 +436,8 @@ fn the_project_settings_file_is_read_and_reloaded() {
     assert_eq!(
         watchers,
         [
-            json!({ "globPattern": { "baseUri": format!("{folder_uri}/"), "pattern": "nginx-conf.json" } })
+            json!({ "globPattern": { "baseUri": format!("{folder_uri}/"), "pattern": "nginx-conf.json" } }),
+            json!({ "globPattern": { "baseUri": format!("{folder_uri}/"), "pattern": "**/nginx.conf" } }),
         ]
     );
 
@@ -551,5 +552,106 @@ fn formatting_takes_the_project_files_format_keys_over_the_editors() {
         json!("server {\n\tserver_name a.example.com\n\t\tb.example.com;\n}\n"),
         "{edits}"
     );
+    assert_eq!(session.shut_down(), 0_i32);
+}
+
+/// The labels of a completion response.
+fn labels(found: &Value) -> Vec<String> {
+    found
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| item["label"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[test]
+fn the_workspace_model_gives_files_their_roots_and_contexts() {
+    let folder = tempfile::tempdir().unwrap();
+    let dir = folder.path();
+    let folder_uri = format!("file://{}", dir.display());
+    let write = |path: &str, text: &str| {
+        let path = dir.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    write(
+        "nginx.conf",
+        "events {}\nhttp {\n  include conf.d/*.conf;\n  include missing.conf;\n}\n",
+    );
+    write("conf.d/site.conf", "server {\n  include snippets/loc.conf;\n}\n");
+    write("snippets/loc.conf", "\n");
+    write("conf.d/loop.conf", "include conf.d/loop.conf;\n");
+    write("orphans/lone.conf", "listen 80;\n");
+    let root = format!("{folder_uri}/nginx.conf");
+    let snippet = format!("{folder_uri}/snippets/loc.conf");
+    let lone = format!("{folder_uri}/orphans/lone.conf");
+    let lp = format!("{folder_uri}/conf.d/loop.conf");
+
+    let capabilities = json!({ "workspace": { "didChangeWatchedFiles": {
+        "dynamicRegistration": true, "relativePatternSupport": true,
+    }}});
+    let (mut session, result) =
+        Session::start_in(&json!([folder_uri]), &capabilities, &Value::Null, Value::Null);
+    assert_eq!(
+        result["capabilities"]["experimental"]["nginx/reloadWorkspace"],
+        json!(true)
+    );
+
+    // Files that aren't open get the graph's diagnostics.
+    let published = session.diagnostics(&root);
+    assert_eq!(codes(&published), [("include-not-found".to_owned(), 2)]);
+    assert_eq!(published["diagnostics"][0]["range"]["start"]["line"], json!(3_i32));
+    let published = session.diagnostics(&lp);
+    assert_eq!(codes(&published), [("include-cycle".to_owned(), 1)]);
+
+    // A snippet included in `server` is in `http-server`: completion offers `location`, not
+    // `server`.
+    session.open_uri(&snippet, "\n");
+    let status = session.wait_for("nginx/status", &snippet, |_| true);
+    assert_eq!(status["roots"], json!([root]));
+    assert_eq!(
+        status["context"],
+        json!({ "source": "include", "contexts": ["http-server"] })
+    );
+    let found = session.request(
+        "textDocument/completion",
+        json!({ "textDocument": { "uri": snippet }, "position": { "line": 0_i32, "character": 0_i32 } }),
+    );
+    let found = labels(&found);
+    assert!(found.iter().any(|l| l == "location"), "{found:?}");
+    assert!(!found.iter().any(|l| l == "server"), "{found:?}");
+
+    // An orphan: no root, its context inferred.
+    session.open_uri(&lone, "listen 80;\n");
+    let status = session.wait_for("nginx/status", &lone, |_| true);
+    assert_eq!(status["roots"], json!([]));
+    assert_eq!(
+        status["context"],
+        json!({ "source": "inferred", "contexts": ["http-server"] })
+    );
+
+    // The missing file appears: the watched-file event clears the warning.
+    write("missing.conf", "\n");
+    session.notify(
+        "workspace/didChangeWatchedFiles",
+        json!({ "changes": [{ "uri": format!("{folder_uri}/missing.conf"), "type": 1_i32 }] }),
+    );
+    let published = session.diagnostics(&root);
+    assert_eq!(codes(&published), []);
+
+    // An edit to the root moves the snippet: it now sits in a location.
+    write(
+        "nginx.conf",
+        "events {}\nhttp {\n  server {\n    location / { include snippets/loc.conf; }\n  }\n}\n",
+    );
+    assert_eq!(session.request("nginx/reloadWorkspace", Value::Null), Value::Null);
+    let status = session.wait_for("nginx/status", &snippet, |s| {
+        s["context"]["contexts"] == json!(["http-location"])
+    });
+    assert_eq!(status["context"]["source"], json!("include"));
+    // The loop is no longer reached: its diagnostics are cleared.
+    let published = session.diagnostics(&lp);
+    assert_eq!(codes(&published), []);
     assert_eq!(session.shut_down(), 0_i32);
 }

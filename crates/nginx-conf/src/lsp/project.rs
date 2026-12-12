@@ -12,6 +12,7 @@
 //! percent-encoding.
 
 use std::collections::{HashMap, HashSet};
+use std::fmt::Write as _;
 use std::io;
 use std::path::PathBuf;
 
@@ -22,6 +23,7 @@ use nginx_conf_lang::text::Encoding;
 use serde::Serialize;
 
 use super::document::Positions;
+use super::workspace::ContextStatus;
 use crate::project::{Loaded, load};
 
 /// What the editor shows as the source of the diagnostics on the file.
@@ -82,6 +84,10 @@ pub struct StatusParams {
     /// The document this is about.
     pub uri:      Uri,
     pub settings: SettingsStatus,
+    /// The roots reaching the document, empty for an orphan.
+    pub roots:    Vec<Uri>,
+    /// The context of the document's top level, and where it came from.
+    pub context:  ContextStatus,
 }
 
 /// The settings file in effect for a document, and its health.
@@ -223,6 +229,54 @@ impl Projects {
             dir = parent_uri(dir)?;
         }
         None
+    }
+
+    /// The directories whose settings say where roots are, each with its settings over `base`:
+    /// every workspace folder (`true`), and the directory of each settings file covering an open
+    /// document outside them (`false`).
+    pub fn scopes(&self, base: &Settings) -> Vec<(PathBuf, bool, Settings)> {
+        let loaded = |path: &PathBuf| {
+            self.files.get(path).and_then(|file| {
+                match &file.state {
+                    State::Loaded(loaded) => loaded.file.settings.as_ref(),
+                    State::Missing | State::Unreadable(_) => None,
+                }
+            })
+        };
+        let mut scopes: Vec<(PathBuf, bool, Settings)> = self
+            .folders
+            .iter()
+            .map(|folder| {
+                let settings = Settings::effective(loaded(&folder.path.join(FILE_NAME)), base);
+                (folder.path.clone(), true, settings)
+            })
+            .collect();
+        let outside: HashSet<&PathBuf> = self
+            .covering
+            .values()
+            .flatten()
+            .filter(|path| !self.folders.iter().any(|f| path.starts_with(&f.path)))
+            .collect();
+        for path in outside {
+            if let Some(dir) = path.parent() {
+                scopes.push((dir.to_path_buf(), false, Settings::effective(loaded(path), base)));
+            }
+        }
+        scopes
+    }
+
+    /// The project settings of a file that isn't open: those of the innermost workspace folder
+    /// holding it, if its settings file is in use.
+    pub fn settings_for_path(&self, path: &std::path::Path) -> Option<&Settings> {
+        let folder = self
+            .folders
+            .iter()
+            .filter(|f| path.starts_with(&f.path))
+            .max_by_key(|f| f.path.components().count())?;
+        match &self.files.get(&folder.path.join(FILE_NAME))?.state {
+            State::Loaded(loaded) => loaded.file.settings.as_ref(),
+            State::Missing | State::Unreadable(_) => None,
+        }
     }
 
     /// The project settings of `document`: `None` when no file covers it, or the file has an
@@ -370,7 +424,7 @@ fn parent_uri(uri: &str) -> Option<&str> {
 }
 
 /// The local path of a `file:` URI, `None` for any other URI or a path that isn't UTF-8.
-fn uri_to_path(uri: &str) -> Option<PathBuf> {
+pub fn uri_to_path(uri: &str) -> Option<PathBuf> {
     let rest = uri.strip_prefix("file://")?;
     let (authority, path) = rest.split_at(rest.find('/')?);
     if !(authority.is_empty() || authority.eq_ignore_ascii_case("localhost")) {
@@ -386,6 +440,28 @@ fn uri_to_path(uri: &str) -> Option<PathBuf> {
         return Some(PathBuf::from(drive.unwrap_or(&decoded).replace('/', "\\")));
     }
     Some(PathBuf::from(decoded))
+}
+
+/// The `file:` URI of an absolute path, every byte but unreserved ones and `/` percent-encoded.
+pub fn path_to_uri(path: &std::path::Path) -> Option<Uri> {
+    let text = path.to_str()?;
+    let text = if cfg!(windows) {
+        format!("/{}", text.replace('\\', "/"))
+    } else {
+        text.to_owned()
+    };
+    let mut uri = String::from("file://");
+    for byte in text.bytes() {
+        if byte.is_ascii_alphanumeric()
+            || b"-._~/".contains(&byte)
+            || (cfg!(windows) && byte == b':')
+        {
+            uri.push(char::from(byte));
+        } else {
+            let _ = write!(uri, "%{byte:02X}");
+        }
+    }
+    uri.parse().ok()
 }
 
 /// `%XX` escapes decoded; `None` for a broken one.
@@ -421,6 +497,10 @@ mod tests {
         assert_eq!(uri_to_path("untitled:Untitled-1"), None);
         assert_eq!(uri_to_path("file://server/share/x"), None);
         assert_eq!(uri_to_path("file:///bad%zz"), None);
+        let path = std::path::Path::new("/etc/nginx/a b%.conf");
+        let uri = path_to_uri(path).unwrap();
+        assert_eq!(uri.as_str(), "file:///etc/nginx/a%20b%25.conf");
+        assert_eq!(uri_to_path(uri.as_str()).as_deref(), Some(path));
         assert_eq!(parent_uri("file:///etc/nginx/x.conf"), Some("file:///etc/nginx/"));
         assert_eq!(parent_uri("file:///etc/nginx/"), Some("file:///etc/"));
         assert_eq!(parent_uri("file:///etc/"), Some("file:///"));

@@ -124,6 +124,8 @@ the linked document, and the ones most worth a second look are repeated in
 | A87 | invalid settings in `fmt`        | the file's errors once, at their positions, then each file it covers as not formatted; warnings not shown (formatter.md, was D66)                                     |
 | A88 | blank lines in a Lua body        | only spaces, tabs and `\r`: blank for rule 38, not part of the common indentation, not moved (formatter.md, was D67, 2026-12-12)                                      |
 | A89 | editor defaults and `format.*`   | static `[nginx]` editor defaults (2 spaces, ruler 100); who sets `format.*` sets those too (nginx-conf-lang-vscode `docs/design.md`)                                  |
+| A90 | unmapped absolute includes       | one information-level `root-unmapped` hint per root; those includes get no `include-not-found` (workspace-model.md, 2026-12-12)                                       |
+| A91 | `nginx/status` workspace part    | `roots` (a list, empty for an orphan) and `context`: `{ source, contexts, table }` (language-server.md, 2026-12-12)                                                   |
 
 ### Default (overrule freely)
 
@@ -168,7 +170,7 @@ the linked document, and the ones most worth a second look are repeated in
 | D41 | template detection           | by file name only (the Docker image's default suffixes); the container's environment is unknown            | [workspace-model.md](workspace-model.md)         |
 | D42 | extracted include name       | next to the current file, named after the block, numeric suffix on clashes; rename to choose               | [language-server.md](language-server.md)         |
 | D43 | adopted lint codes           | gixy-ng names in kebab case, `try-files-without-cache` and `map-without-default` renamed for clarity       | [language-server.md](language-server.md)         |
-| D44 | file context before M4       | a file's top level: the contexts where all its top-level directives are allowed; any if nothing tells      | [language-server.md](language-server.md)         |
+| D44 | file context from the file   | contexts all top-level directives allow, any if none tells; since M4 orphan inference's last row           | [language-server.md](language-server.md)         |
 | D45 | formatting with errors       | the server returns no edits and no error for syntax errors; a formatter bug is an error response           | [language-server.md](language-server.md)         |
 | D46 | settings in the library      | `settings` module shared with the CLI; `null` is unset; an unreadable object is logged and ignored         | [language-server.md](language-server.md)         |
 | D48 | token types before M5        | `number`, `enumMember` (`on`/`off`) and `regexp` from the token's shape and position, not the database     | [language-server.md](language-server.md)         |
@@ -188,3 +190,11 @@ the linked document, and the ones most worth a second look are repeated in
 | D62 | `nginx-conf.json` parser     | `jsonc-parser` with only comments and trailing commas on; errors, type errors too, land on the token       | [language-server.md](language-server.md)         |
 | D63 | `nginx/status` shape         | one notification per open document, sent on change, `{ uri, settings: { file, health, message } }`         | [language-server.md](language-server.md)         |
 | D64 | which settings file, watched | innermost folder's, else walk up to `/`; relative-pattern watchers per directory, else `**/` glob          | [language-server.md](language-server.md)         |
+| D68 | `include` in a table block   | the included file holds that table's entries (`map`, `geo`, `types`), as nginx accepts                     | [workspace-model.md](workspace-model.md)         |
+| D69 | links in the include graph   | files known by their resolved path; the prefix from the root's path as nginx is given it                   | [workspace-model.md](workspace-model.md)         |
+| D70 | pragma context names         | the data files' names, and for http contexts the name without `http-` (`server`)                           | [workspace-model.md](workspace-model.md)         |
+| D71 | scan for roots               | `.gitignore` counts outside git too; hidden directories but `.git` scanned; disk code in the binary        | [workspace-model.md](workspace-model.md)         |
+| D72 | roots from the editor        | relative and `${workspaceFolder}` paths per folder; `[]` discovers; walk up stops at the folder            | [workspace-model.md](workspace-model.md)         |
+| D73 | orphan inference             | rows in order; stream markers `proxy_pass` without scheme, `listen ... udp`; D44 last, http first          | [workspace-model.md](workspace-model.md)         |
+| D74 | files that aren't open       | reached files get `syntax` and include diagnostics with their folder's settings, and are watched           | [workspace-model.md](workspace-model.md)         |
+| D75 | glob order                   | byte order, as musl sorts; a wildcard doesn't match a leading `.`; wildcards in any component              | [workspace-model.md](workspace-model.md)         |

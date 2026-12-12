@@ -16,6 +16,7 @@ mod server;
 mod symbols;
 #[cfg(test)]
 mod tests;
+mod workspace;
 
 use std::fs::File;
 use std::path::Path;
@@ -131,7 +132,10 @@ fn capabilities(encoding: Encoding) -> ServerCapabilities {
             file_operations:   None,
         }),
         // The custom notifications and requests, so a client can check for them (A16).
-        experimental: Some(serde_json::json!({ project::STATUS: true })),
+        experimental: Some(serde_json::json!({
+            project::STATUS: true,
+            server::RELOAD_WORKSPACE: true,
+        })),
         ..ServerCapabilities::default()
     }
 }

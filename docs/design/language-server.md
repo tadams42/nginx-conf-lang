@@ -46,13 +46,18 @@ Formatting a file with syntax errors returns no edits and no error: format-on-sa
 report an error on every save, and the `syntax` diagnostics already say what is wrong. A formatter
 bug (the safety net refusing its own output) is an error response, so it gets seen (D45).
 
-### Context without the workspace model
+### Context of a file
 
-Until the workspace model (M4) knows where a file is included, completion and hover take a block's
-context from the directive that opens it, and the top level of a file from the file itself: the
-contexts in which every directive at its top level is allowed (`server { }` and `upstream { }`:
-`http` or `stream`; `events { }`: `main`). A directive that would leave none is skipped, and a file
-with nothing to go by may be any context (D44). This is `analysis::context` in the library.
+Completion, hover and semantic tokens take a block's context from the directive that opens it, and
+the top level of a file from the workspace model ([workspace-model.md](workspace-model.md)): the
+places its include sites are in, `main` for a root, and for an orphan its pragma, its template
+suffix or what its contents suggest. A file included in a table block (`map $a $b { include
+m.conf; }`) holds that table's entries, not directives (D68). This is `workspace` and
+`analysis::context` in the library.
+
+The last step of the orphan inference is the old guess from before the workspace model (D44): the
+contexts in which every directive at the file's top level is allowed, a directive that would leave
+none skipped, and any context for a file with nothing to go by.
 
 ## Completion
 
@@ -142,7 +147,7 @@ Every diagnostic has a stable code (shown in the editor, used to disable it in s
 | `duplicate-location`      | error    | two `location` blocks with the same modifier and pattern                       | -                                  |
 | `unknown-variable`        | error    | variable not defined anywhere in the root's `ConfigTree`, but see (\*)         | did you mean                       |
 | `unknown-named-location`  | warning  | `@name` used but never defined                                                 | -                                  |
-| `include-not-found`       | warning  | non-glob include target missing                                                | -                                  |
+| `include-not-found`       | warning  | non-glob include target missing, a directory, or unreadable (but see A90)      | -                                  |
 | `include-cycle`           | error    | include forms a cycle                                                          | -                                  |
 | `regex`                   | error    | the regex fails to parse (see note below)                                      | -                                  |
 | `needs-quotes`            | error    | unquoted argument where nginx would split at `{` or `;` (a regex with `{2,3}`) | add quotes                         |
@@ -181,7 +186,7 @@ lookaround make it undecidable), so anything beyond these cases stays silent, as
 | `unused-variable`    | `map`/`set` variable defined but never read                                                                                                                                                                                                                                                      |
 | `unused-upstream`    | upstream never referenced                                                                                                                                                                                                                                                                        |
 | `not-an-upstream`    | `proxy_pass http://name` where `name` is no upstream. Fine for hostnames, so it is a hint: "resolved by DNS at startup"                                                                                                                                                                          |
-| `root-unmapped`      | absolute include unresolved, suggests `pathMappings` (once per root)                                                                                                                                                                                                                             |
+| `root-unmapped`      | absolute include (a path, or a glob matching nothing) no mapping covers resolves to nothing: suggests `pathMappings`, once per root, information severity. Such includes get no `include-not-found` (A90)                                                                                        |
 | `path-not-found`     | a path argument (`ssl_certificate`, `root`, `auth_basic_user_file`, ...) names a file that doesn't exist after path mappings. **Off unless `checkPaths` is set** (A34): repositories rarely hold certificates or web roots, while on a live server over Remote-SSH the check is worth turning on |
 | `unused-suppression` | an `allow(...)` comment suppressed nothing                                                                                                                                                                                                                                                       |
 
@@ -316,8 +321,8 @@ relying on matching versions.
 | `nginx/resolvedConfig`  | request      | `{ root }` → full text of the resolved config with `# --- from file:line ---` markers, plus a source map so the client can jump back |
 | `nginx/simulateRequest` | request      | see below                                                                                                                            |
 | `nginx/roots`           | request      | → roots, their include graphs, orphan files with inferred contexts                                                                   |
-| `nginx/status`          | notification | server → client, per open document: its settings file and that file's health; root and context from M4 (see below)                   |
-| `nginx/reloadWorkspace` | request      | rescan roots and re-read every file                                                                                                  |
+| `nginx/status`          | notification | server → client, per open document: its settings file and that file's health, its roots and context (see below)                      |
+| `nginx/reloadWorkspace` | request      | no params → `null`, once every folder is scanned again and every file read again                                                     |
 
 ### `nginx/status`
 
@@ -327,17 +332,26 @@ the last one per document and shows the active document's (D63).
 
 ```jsonc
 {
-  "uri": "file:///srv/site/conf/nginx.conf",
+  "uri": "file:///srv/site/conf/conf.d/site.conf",
   "settings": {
     "file": "file:///srv/site/nginx-conf.json", // null when no settings file covers the document
     "health": "error", // "ok", "warning" (keys ignored) or "error"
     "message": "nginx-conf.json has an error and is ignored: invalid type: string \"bom\", expected a sequence",
   },
+  // The roots reaching the document, empty for an orphan.
+  "roots": ["file:///srv/site/conf/nginx.conf"],
+  "context": {
+    // "root", "include", "pragma", "template", "inferred" or "unknown"
+    "source": "include",
+    // The contexts of its top level; empty when unknown, or for a file of table entries
+    "contexts": ["http"],
+    // "table": "map", only for a file included in a table block
+  },
 }
 ```
 
-`message` is there only when `health` isn't `ok`. The workspace model adds the document's root and
-context next to `settings`.
+`message` is there only when `health` isn't `ok`. An orphan shows `roots: []` and `source:
+"inferred"`, from which the editor can say "no root, context inferred: server" (A91).
 
 ### Request simulator
 

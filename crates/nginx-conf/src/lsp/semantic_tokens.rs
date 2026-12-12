@@ -15,7 +15,7 @@ use lsp_types::{
 use nginx_conf_lang::analysis::args::{
     self, IF_OPERATORS, IF_REGEX_OPERATORS, LOCATION_MODIFIERS, is_number,
 };
-use nginx_conf_lang::analysis::context::{Place, body_place, file_contexts, name};
+use nginx_conf_lang::analysis::context::{Place, body_place, name};
 use nginx_conf_lang::db::Database;
 use nginx_conf_lang::syntax::ast::{self, AstNode};
 use nginx_conf_lang::syntax::{SyntaxKind, SyntaxToken};
@@ -84,7 +84,7 @@ pub fn full(
 ) -> Result<Option<SemanticTokensResult>, ResponseError> {
     let document = ctx.document(&params.text_document.uri)?;
     let lines = WideLines::new(&document.text, ctx.encoding);
-    let mut found = classify(ctx.db, &document.parse.tree());
+    let mut found = classify(ctx.db, &document.parse.tree(), ctx.top);
     found.sort_by_key(|t| t.range.start);
     let data = encode(&found, &lines);
     Ok(Some(SemanticTokensResult::Tokens(SemanticTokens {
@@ -105,7 +105,7 @@ fn span(token: &SyntaxToken) -> Range<usize> {
     usize::from(token.text_range().start())..usize::from(token.text_range().end())
 }
 
-fn classify(db: &Database, file: &ast::SourceFile) -> Vec<Classified> {
+fn classify(db: &Database, file: &ast::SourceFile, top: Place) -> Vec<Classified> {
     let mut found = Vec::new();
     for element in file.syntax().descendants_with_tokens() {
         if let Some(token) = element
@@ -115,7 +115,6 @@ fn classify(db: &Database, file: &ast::SourceFile) -> Vec<Classified> {
             push(&mut found, span(token), Type::Comment, 0);
         }
     }
-    let top = Place::Directives(file_contexts(db, file));
     level(db, file.directives(), top, &mut found);
     found
 }
@@ -279,6 +278,7 @@ fn encode(found: &[Classified], lines: &WideLines<'_>) -> Vec<SemanticToken> {
 
 #[cfg(test)]
 mod tests {
+    use nginx_conf_lang::analysis::context::file_contexts;
     use nginx_conf_lang::db::database;
     use nginx_conf_lang::syntax::parse;
 
@@ -286,7 +286,9 @@ mod tests {
 
     /// Each classified range as `kind text`.
     fn tokens(text: &str) -> Vec<String> {
-        let mut found = classify(database(), &parse(text).tree());
+        let file = parse(text).tree();
+        let top = Place::Directives(file_contexts(database(), &file));
+        let mut found = classify(database(), &file, top);
         found.sort_by_key(|t| t.range.start);
         found
             .iter()
@@ -384,7 +386,9 @@ mod tests {
     fn tokens_spanning_lines_are_cut() {
         let text = "a \"x\r\n𝄞y\";";
         let lines = WideLines::new(text, nginx_conf_lang::text::Encoding::Utf16);
-        let mut found = classify(database(), &parse(text).tree());
+        let file = parse(text).tree();
+        let top = Place::Directives(file_contexts(database(), &file));
+        let mut found = classify(database(), &file, top);
         found.sort_by_key(|t| t.range.start);
         let data = encode(&found, &lines);
         let simple: Vec<(u32, u32, u32)> = data

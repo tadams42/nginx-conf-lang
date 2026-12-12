@@ -1,6 +1,7 @@
 //! Fixtures for the feature handlers, and tests of the ones that need no more than a document.
 
 use std::collections::HashMap;
+use std::path::Path;
 
 use lsp_types::{
     CompletionParams, DocumentFormattingParams, DocumentSymbolParams, DocumentSymbolResponse,
@@ -10,6 +11,7 @@ use lsp_types::{
 use nginx_conf_lang::db::database;
 use nginx_conf_lang::settings::Settings;
 use nginx_conf_lang::text::Encoding;
+use nginx_conf_lang::workspace::Workspace;
 
 use super::document::{Document, Positions};
 use super::server::{Ctx, guard};
@@ -58,6 +60,10 @@ impl Fixture {
                 relative_patterns:      true,
             },
             settings:  &self.settings,
+            // An orphan: the file's pragma, or what its contents suggest.
+            top:       Workspace::default()
+                .file_context(database(), Path::new(""), &self.documents[&self.uri].parse)
+                .top,
             db:        database(),
             documents: &self.documents,
         };
@@ -112,8 +118,10 @@ fn formatting_replaces_the_whole_text_or_nothing() {
 #[test]
 fn diagnostics_report_syntax_errors_and_the_bom() {
     let fixture = Fixture::new("\u{feff}http { a;\n");
-    let found = fixture
-        .with_ctx(|ctx| diagnostics::compute(ctx, &fixture.uri, &ctx.documents[&fixture.uri]));
+    let found = fixture.with_ctx(|ctx| {
+        let doc = &ctx.documents[&fixture.uri];
+        diagnostics::compute(ctx, &fixture.uri, &doc.text, &doc.parse, &[])
+    });
     let summary: Vec<String> = found
         .iter()
         .map(|d| {
@@ -135,8 +143,10 @@ fn diagnostics_report_syntax_errors_and_the_bom() {
     quiet.settings =
         serde_json::from_value(serde_json::json!({ "diagnostics": { "disabled": ["bom"] } }))
             .unwrap();
-    let found =
-        quiet.with_ctx(|ctx| diagnostics::compute(ctx, &quiet.uri, &ctx.documents[&quiet.uri]));
+    let found = quiet.with_ctx(|ctx| {
+        let doc = &ctx.documents[&quiet.uri];
+        diagnostics::compute(ctx, &quiet.uri, &doc.text, &doc.parse, &[])
+    });
     assert_eq!(found.len(), 1);
 }
 

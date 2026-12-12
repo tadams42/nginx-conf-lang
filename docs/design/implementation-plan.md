@@ -143,7 +143,7 @@ Update the status column at the end of each session.
 | S19 | project settings file: `nginx-conf.json` lookup, merge, reload    | M4      | S8         | done   |
 | S18 | formatter options: settings, `fmt` flags, Lua bodies shifted      | M4      | S19        | done   |
 | X2  | extension: formatter settings, pinned server bumped               | -       | S18        | done   |
-| S10 | workspace model: roots, include graph, contexts, `nginx/status`   | M4      | S19        | todo   |
+| S10 | workspace model: roots, include graph, contexts, `nginx/status`   | M4      | S19        | done   |
 | S11 | `ConfigTree`, correctness diagnostics, templates, benchmark       | M4      | S10        | todo   |
 | S20 | `--version` extras: nginx range, licence notices                  | M4      | -          | todo   |
 | S12 | symbol tables, goto, references, rename                           | M5      | S11        | todo   |
@@ -292,7 +292,9 @@ value, checked once per context of a file and naming the include site. `diagnost
 unknown variables, no value check. Every diagnostic with an nginx error message gets an oracle
 case. Run the diagnostics over the corpus: nginx runs every file in it, so each correctness error
 there is a bug in the check or the database, unless the file needs a module the database lacks.
-Last, the 20k-line benchmark from the roadmap, with the numbers in the commit message.
+Last, the 20k-line benchmark from the roadmap, with the numbers in the commit message. S10 left
+two pragma diagnostics for here: the hint when include sites contradict a pragma, and an error for
+a pragma naming no context (`analysis::context::pragma` returns it).
 
 **S20. `--version` extras.** Docs: `cli.md` ("Licence notice"), `language-server.md` ("Logging"),
 D57. Can run in a worktree alongside any other M4 session.

@@ -21,7 +21,7 @@ pub fn hover(ctx: &Ctx<'_>, params: &HoverParams) -> Result<Option<Hover>, Respo
         return Ok(None);
     };
     let start = name_range.start;
-    let mut entries = match place_at(ctx.db, &document.parse.tree(), start) {
+    let mut entries = match place_at(ctx.db, &document.parse.tree(), start, ctx.top) {
         Place::Directives(contexts) => resolve(ctx.db, &directive, contexts),
         Place::Table(_) | Place::Raw => return Ok(None),
     };
@@ -145,8 +145,8 @@ mod tests {
         let text = hover_text("stream { ser$0ver { } }").unwrap();
         assert!(text.contains("ngx_stream_core_module"), "{text}");
         assert!(!text.contains("ngx_http_core_module"), "{text}");
-        // Not knowing the context shows every candidate.
-        let text = hover_text("ser$0ver { }").unwrap();
+        // A top level of several contexts shows every candidate.
+        let text = hover_text("# nginx-conf: context=http,stream\nser$0ver { }").unwrap();
         assert!(text.contains("ngx_stream_core_module") && text.contains("ngx_http_core_module"));
     }
 

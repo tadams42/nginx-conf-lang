@@ -1,0 +1,249 @@
+//! The workspace model in the server (`workspace-model.md`): the library's [`Workspace`] over the
+//! real disk, with the editor's text for open documents.
+//!
+//! Every change marks the model stale ([`WorkspaceState::dirty`]); the server rebuilds it before
+//! the next request or diagnostics run. A rebuild re-walks the include graphs over cached trees:
+//! a file is read from disk once, and again only after a watched-file event names it. The scan
+//! of the workspace folders is cached too ([`Disk`]), until an `nginx.conf` appears or goes.
+
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::path::{Path, PathBuf};
+
+use lsp_types::{FileChangeType, Uri};
+use nginx_conf_lang::analysis::context::Place;
+use nginx_conf_lang::db::Database;
+use nginx_conf_lang::settings::Settings;
+use nginx_conf_lang::syntax::Parse;
+use nginx_conf_lang::workspace::fs::{FileSystem, ROOT_NAME};
+use nginx_conf_lang::workspace::{
+    Cache, ContextSource, FileContext, PathMappings, Problem, Scope, Workspace,
+};
+use serde::Serialize;
+
+use super::project::{path_to_uri, uri_to_path};
+use crate::disk::Disk;
+
+#[derive(Debug, Default)]
+pub struct WorkspaceState {
+    disk:      Disk,
+    cache:     Cache,
+    model:     Workspace,
+    /// Whether something changed since the last [`Self::rebuild`].
+    pub dirty: bool,
+    /// The canonical path of each open document that is a local file.
+    paths:     HashMap<Uri, PathBuf>,
+    /// Directories with a watcher already.
+    watched:   HashSet<PathBuf>,
+}
+
+/// The workspace part of `nginx/status`: the roots reaching a document and its top-level
+/// context.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ContextStatus {
+    /// Where the context came from.
+    pub source:   ContextSource,
+    /// The contexts its top level is in; empty for a file of table entries or `unknown`.
+    pub contexts: Vec<&'static str>,
+    /// The table block whose entries the file holds (`map`, `types`, ...), if it is one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub table:    Option<&'static str>,
+}
+
+impl WorkspaceState {
+    /// A document opened, or its text changed: the editor's tree replaces the disk's.
+    pub fn set_text(&mut self, uri: &Uri, parse: &Parse) {
+        let path = if let Some(path) = self.paths.get(uri) {
+            path.clone()
+        } else {
+            let Some(path) = uri_to_path(uri.as_str()) else {
+                return;
+            };
+            let path = self.disk.canonicalize(&path);
+            self.paths.insert(uri.clone(), path.clone());
+            path
+        };
+        self.cache.open(path, parse.clone());
+        self.dirty = true;
+    }
+
+    /// A document closed: the disk's text counts again.
+    pub fn close(&mut self, uri: &Uri) {
+        if let Some(path) = self.paths.remove(uri) {
+            self.cache.close(&path);
+            self.cache.forget(&path);
+        }
+        self.dirty = true;
+    }
+
+    /// A watched file changed on disk.
+    pub fn file_changed(&mut self, uri: &Uri, kind: FileChangeType) {
+        let Some(path) = uri_to_path(uri.as_str()) else {
+            return;
+        };
+        self.cache.forget(&path);
+        self.cache.forget(&self.disk.canonicalize(&path));
+        if kind != FileChangeType::CHANGED && path.file_name().is_some_and(|n| n == ROOT_NAME) {
+            self.disk.forget_scans();
+        }
+        self.dirty = true;
+    }
+
+    /// `nginx/reloadWorkspace`: every file read again, every folder scanned again.
+    pub fn reload(&mut self) {
+        self.cache.forget_all();
+        self.disk.forget_scans();
+        self.dirty = true;
+    }
+
+    /// Finds the roots and builds their graphs again.
+    pub fn rebuild(&mut self, db: &Database, scopes: &[Scope]) {
+        let mut open: Vec<PathBuf> = self.paths.values().cloned().collect();
+        open.sort();
+        self.model =
+            Workspace::build(&self.disk, &mut self.cache.sources(&self.disk), db, scopes, &open);
+        for missing in self.model.missing_roots() {
+            tracing::warn!("`roots` lists {}, which is no file", missing.display());
+        }
+        tracing::debug!(
+            "workspace: {} root(s), {} file(s)",
+            self.model.graphs().len(),
+            self.model.reachable().len()
+        );
+        self.dirty = false;
+    }
+
+    /// The top level of the open document `uri`, whose tree is `parse`.
+    pub fn context(&self, db: &Database, uri: &Uri, parse: &Parse) -> FileContext {
+        let path = self.paths.get(uri).cloned().unwrap_or_default();
+        self.model.file_context(db, &path, parse)
+    }
+
+    /// What `nginx/status` says about the open document `uri`.
+    pub fn status(&self, db: &Database, uri: &Uri, parse: &Parse) -> (Vec<Uri>, ContextStatus) {
+        let context = self.context(db, uri, parse);
+        let roots = context
+            .roots
+            .iter()
+            .filter_map(|r| path_to_uri(r))
+            .collect();
+        let (contexts, table) = match context.top {
+            Place::Directives(set) if set.is_any() => (Vec::new(), None),
+            Place::Directives(set) => {
+                (set.iter().map(nginx_conf_lang::db::Context::name).collect(), None)
+            }
+            Place::Table(kind) => (Vec::new(), Some(kind.name())),
+            Place::Raw => (Vec::new(), None),
+        };
+        (
+            roots,
+            ContextStatus {
+                source: context.source,
+                contexts,
+                table,
+            },
+        )
+    }
+
+    /// The graph's problems in the file at canonical path `path`.
+    pub fn problems_in(&self, path: &Path) -> Vec<&Problem> {
+        self.model
+            .graphs()
+            .iter()
+            .flat_map(|g| &g.problems)
+            .filter(|p| p.file == path)
+            .collect()
+    }
+
+    /// The canonical path of the open document `uri`.
+    pub fn path_of(&self, uri: &Uri) -> Option<&Path> { self.paths.get(uri).map(PathBuf::as_path) }
+
+    /// Every file a root reaches that isn't open, with its tree.
+    pub fn closed_files(&self) -> Vec<(&Path, &Parse)> {
+        let open: HashSet<&PathBuf> = self.paths.values().collect();
+        self.model
+            .reachable()
+            .into_iter()
+            .filter(|p| !open.contains(&p.to_path_buf()))
+            .filter_map(|p| Some((p, self.cache.get(p)?)))
+            .collect()
+    }
+
+    /// Directories holding watched paths that have no watcher yet. Watching a directory's
+    /// children covers a file in it changing, appearing or going.
+    pub fn new_watch_dirs(&mut self) -> Vec<PathBuf> {
+        let dirs: BTreeSet<PathBuf> = self
+            .model
+            .watched()
+            .into_iter()
+            .filter_map(|p| {
+                if self.disk.kind(p) == Some(nginx_conf_lang::workspace::fs::Kind::Dir) {
+                    Some(p.to_path_buf())
+                } else {
+                    p.parent().map(Path::to_path_buf)
+                }
+            })
+            .collect();
+        dirs.into_iter()
+            .filter(|d| self.watched.insert(d.clone()))
+            .collect()
+    }
+}
+
+/// The library's scope for a directory and its settings: relative `roots` and `pathMappings`
+/// values resolve against `dir`, and a leading `${workspaceFolder}` is `dir` too.
+/// (`nginx-conf.json` already resolved its own against its directory.)
+pub fn scope(dir: &Path, folder: bool, settings: &Settings) -> Scope {
+    let resolve = |path: &str| {
+        let path = path.strip_prefix("${workspaceFolder}").map_or_else(
+            || PathBuf::from(path),
+            |rest| dir.join(rest.trim_start_matches(['/', '\\'])),
+        );
+        dir.join(path)
+    };
+    Scope {
+        dir: dir.to_path_buf(),
+        roots: settings
+            .roots
+            .as_ref()
+            .filter(|r| !r.is_empty())
+            .map(|r| r.iter().map(|p| resolve(p)).collect()),
+        mappings: PathMappings::new(
+            settings
+                .path_mappings
+                .iter()
+                .flatten()
+                .map(|(deployed, local)| (PathBuf::from(deployed), resolve(local))),
+        ),
+        folder,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn editor_paths_resolve_against_the_folder() {
+        let settings: Settings = serde_json::from_value(serde_json::json!({
+            "roots": ["deploy/nginx.conf", "${workspaceFolder}/b/nginx.conf", "/abs/nginx.conf"],
+            "pathMappings": { "/etc/nginx": "${workspaceFolder}/deploy" },
+        }))
+        .unwrap();
+        let scope = scope(Path::new("/w"), true, &settings);
+        assert_eq!(
+            scope.roots.unwrap(),
+            [
+                PathBuf::from("/w/deploy/nginx.conf"),
+                PathBuf::from("/w/b/nginx.conf"),
+                PathBuf::from("/abs/nginx.conf"),
+            ]
+        );
+        assert_eq!(
+            scope.mappings.apply(Path::new("/etc/nginx/a.conf")),
+            (PathBuf::from("/w/deploy/a.conf"), true)
+        );
+        // An empty list discovers, like an unset one.
+        let empty: Settings = serde_json::from_value(serde_json::json!({ "roots": [] })).unwrap();
+        assert!(super::scope(Path::new("/w"), true, &empty).roots.is_none());
+    }
+}
