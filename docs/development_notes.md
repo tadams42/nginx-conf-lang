@@ -223,10 +223,13 @@ licence isn't listed in `accepted` (read the licence before adding it to the lis
 dependencies (`Cargo.lock`), regenerate it:
 
 ```sh
-cargo binstall cargo-about  # once
+cargo binstall cargo-about@0.9.3  # once
 cargo about generate --locked -m crates/nginx-conf/Cargo.toml crates/nginx-conf/about.hbs \
   -o THIRD_PARTY_CRATES.md
 ```
+
+Its output depends on the cargo-about version, which CI pins (`.github/workflows/ci.yml`). Bump the
+pin there and here together, and regenerate the file in the same commit.
 
 Linux binaries are static musl builds, both cross-built on x86_64. `aarch64` links with `rust-lld`,
 which works because nothing in the dependency tree compiles C. A dependency that does would need a
