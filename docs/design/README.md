@@ -138,6 +138,7 @@ the linked document, and the ones most worth a second look are repeated in
 | A101 | a site several includes deep         | named and told apart by its whole chain of `include`s, `nginx.conf:3 → a.conf:2`, each hop as related information (language-server.md, 2026-12-12)                    |
 | A102 | a wrong key in the editor's settings | logged and dropped alone, the rest of the object kept; a value that isn't an object is still ignored whole (language-server.md, 2026-12-12)                           |
 | A103 | `nginx/reloadWorkspace`              | reads every `nginx-conf.json` again too, a full start over (language-server.md, 2026-12-12)                                                                           |
+| A104 | a linked `nginx.conf` in the scan    | a root when it leads to a file, with the link's directory as the prefix; directory links not followed (workspace-model.md, 2026-12-12)                                |
 
 ### Default (overrule freely)
 

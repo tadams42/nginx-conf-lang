@@ -27,7 +27,9 @@ Discovery, in order:
    against each workspace folder, as does a leading `${workspaceFolder}` (D72).
 2. **Workspace scan.** Every file named `nginx.conf` in a workspace folder is a root. `.gitignore`
    files are respected whether or not the folder is a git repository, and `node_modules`, `target`
-   and `.git` are skipped; other hidden directories (`.devcontainer`) are scanned (D71).
+   and `.git` are skipped; other hidden directories (`.devcontainer`) are scanned (D71). A link
+   named `nginx.conf` that leads to a file is a root, its directory the prefix; links to
+   directories are not followed, so the scan can't loop (A104).
 3. **Walk-up.** For an open file no root found so far reaches, walk up its ancestor directories
    looking for `nginx.conf`. This covers opening `/etc/nginx/sites-enabled/foo` directly, without a
    workspace, for example over Remote-SSH. Inside a workspace folder the walk stops at the folder's

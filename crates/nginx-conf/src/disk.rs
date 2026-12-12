@@ -47,7 +47,8 @@ impl FileSystem for Disk {
     }
 
     /// `.gitignore` files count whether or not the folder is a git repository; hidden files and
-    /// directories are looked in, except `.git`.
+    /// directories are looked in, except `.git`. A link to a file counts, a link to a directory is
+    /// not followed.
     fn scan(&self, folder: &Path) -> Vec<PathBuf> {
         if let Some(found) = self.scans.borrow().get(folder) {
             return found.clone();
@@ -63,7 +64,13 @@ impl FileSystem for Disk {
             .build();
         let mut found: Vec<PathBuf> = walk
             .filter_map(Result::ok)
-            .filter(|e| e.file_type().is_some_and(|t| t.is_file()))
+            // A link named `nginx.conf` counts when it leads to a file (D69 knows the file by
+            // its resolved path, the prefix by the link's); links to directories aren't
+            // followed, so the walk can't loop.
+            .filter(|e| {
+                e.file_type()
+                    .is_some_and(|t| t.is_file() || (t.is_symlink() && e.path().is_file()))
+            })
             .filter(|e| e.file_name() == ROOT_NAME)
             .map(ignore::DirEntry::into_path)
             .collect();
@@ -109,6 +116,37 @@ mod tests {
                 PathBuf::from(".devcontainer/nginx.conf"),
                 PathBuf::from("deploy/nginx.conf"),
                 PathBuf::from("nginx.conf"),
+            ]
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_scan_counts_links_to_files_but_follows_no_directory_links() {
+        use std::os::unix::fs::symlink;
+
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::create_dir_all(root.join("deploy")).unwrap();
+        fs::write(root.join("deploy/main.conf"), "events {}\n").unwrap();
+        fs::create_dir_all(root.join("linked")).unwrap();
+        symlink(root.join("deploy/main.conf"), root.join("linked/nginx.conf")).unwrap();
+        fs::create_dir_all(root.join("broken")).unwrap();
+        symlink(root.join("missing.conf"), root.join("broken/nginx.conf")).unwrap();
+        fs::create_dir_all(root.join("real")).unwrap();
+        fs::write(root.join("real/nginx.conf"), "events {}\n").unwrap();
+        symlink(root.join("real"), root.join("dirlink")).unwrap();
+        let found: Vec<PathBuf> = Disk::default()
+            .scan(root)
+            .into_iter()
+            .map(|p| p.strip_prefix(root).unwrap().to_path_buf())
+            .collect();
+        // The root keeps the link's path: its directory is the prefix.
+        assert_eq!(
+            found,
+            [
+                PathBuf::from("linked/nginx.conf"),
+                PathBuf::from("real/nginx.conf")
             ]
         );
     }
