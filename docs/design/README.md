@@ -135,6 +135,7 @@ the linked document, and the ones most worth a second look are repeated in
 | A98  | library layering                 | `analysis` (one file) under `workspace` under a new `config` (`ConfigTree`, checks): no module cycle (architecture.md, 2026-12-12)                                    |
 | A99  | diagnostics in the library       | a file's diagnostics put together by `config::diagnostics`, the codes and severities one `Code` enum; the server maps to LSP (architecture.md, 2026-12-12)            |
 | A100 | no related information           | the related places' text folded into the message (syntax hint, first duplicate); include sites are named already (language-server.md, 2026-12-12)                     |
+| A101 | a site several includes deep     | named and told apart by its whole chain of `include`s, `nginx.conf:3 → a.conf:2`, each hop as related information (language-server.md, 2026-12-12)                    |
 
 ### Default (overrule freely)
 

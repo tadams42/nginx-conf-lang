@@ -307,6 +307,28 @@ fn a_finding_in_some_contexts_names_the_include_site() {
 }
 
 #[test]
+fn a_site_several_includes_deep_is_named_by_its_chain() {
+    let mut fs = MemoryFs::new();
+    let listen = "listen 127.0.0.1:8081;\n";
+    fs.file(
+        "/w/nginx.conf",
+        "events {}\nhttp {\n  include a.conf;\n  server {\n    include a.conf;\n  }\n}\n",
+    )
+    .file("/w/a.conf", "# a\ninclude b.conf;\n")
+    .file("/w/b.conf", listen);
+    let found = check_fs(&fs);
+    // Both copies of b.conf come through the same `include b.conf`, but not the same chain.
+    assert_eq!(
+        render(&found, &[("/w/b.conf", listen)]),
+        [
+            "/w/b.conf:1: wrong-context: \"listen\" directive is not allowed here, only in \
+             http-server, stream-server, mail-server (when included from nginx.conf:3 → a.conf:2) \
+             [/w/nginx.conf: included here] [/w/a.conf: included here]",
+        ]
+    );
+}
+
+#[test]
 fn edit_distances() {
     assert_eq!(edit_distance("gzipp", "gzip", 2), Some(1));
     assert_eq!(edit_distance("lsiten", "listen", 2), Some(2));

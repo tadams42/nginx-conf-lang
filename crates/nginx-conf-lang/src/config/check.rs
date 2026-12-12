@@ -49,22 +49,28 @@ pub struct Related {
     pub inline:  Option<String>,
 }
 
-/// Where one copy of a file sits in a configuration: as a root, or included by an `include`.
+/// Where one copy of a file sits in a configuration: as a root, or at the end of a chain of
+/// `include`s from the root, outermost first. Two copies brought in by the same `include` are
+/// still two sites when they got there through different chains.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 enum Site {
     Root(PathBuf),
-    Include {
-        file:  PathBuf,
-        start: usize,
-        end:   usize,
-    },
+    Include(Vec<Hop>),
 }
 
-/// How a [`Site`] is named in messages: `conf.d/a.conf:3`, and where it is.
+/// One `include` of a [`Site`]'s chain: its file and byte range.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+struct Hop {
+    file:  PathBuf,
+    start: usize,
+    end:   usize,
+}
+
+/// How a [`Site`] is named in messages, `nginx.conf:3 → a.conf:2`, and where its `include`s are.
 #[derive(Debug, Clone)]
 struct Label {
     text:    String,
-    related: Option<Related>,
+    related: Vec<Related>,
 }
 
 /// The diagnostics of one or more [`ConfigTree`]s, gathered per file.
@@ -109,7 +115,7 @@ impl Checks {
             .or_insert_with(|| {
                 Label {
                     text:    "as the root".to_owned(),
-                    related: None,
+                    related: Vec::new(),
                 }
             });
         walk.level(tree.top(), SiteId(0));
@@ -140,14 +146,14 @@ impl Checks {
                 let labels: Vec<&Label> = sites.iter().filter_map(|s| self.labels.get(s)).collect();
                 let names: Vec<&str> = labels.iter().map(|l| l.text.as_str()).collect();
                 let names = names.join(", ");
-                if sites.iter().all(|s| matches!(s, Site::Include { .. })) {
+                if sites.iter().all(|s| matches!(s, Site::Include(_))) {
                     finding.message = format!("{} (when included from {names})", finding.message);
                 } else {
                     finding.message = format!("{} ({names})", finding.message);
                 }
                 finding
                     .related
-                    .extend(labels.into_iter().filter_map(|l| l.related.clone()));
+                    .extend(labels.into_iter().flat_map(|l| l.related.iter().cloned()));
             }
             out.entry(finding.file.clone()).or_default().push(finding);
         }
@@ -169,7 +175,8 @@ struct Walk<'a> {
     base:     PathBuf,
     /// Every directive name, sorted, for "did you mean".
     names:    Option<Vec<&'a str>>,
-    /// The sites met so far, by [`SiteId`], and the site of each `include` met.
+    /// The sites met so far, by [`SiteId`], and the site of the files each `include` met brings
+    /// in.
     sites:    Vec<Site>,
     includes: HashMap<NodeId, SiteId>,
     /// Which files appear at which sites.
@@ -253,8 +260,13 @@ impl<'a> Walk<'a> {
         let mut seen: HashMap<&'a str, NodeId> = HashMap::new();
         let tree = self.tree;
         for (id, via) in tree.level(ids, None) {
-            let site = via.map_or(site, |include| self.site_of(include));
+            // An `include` comes before the directives it brings in, so its site is known.
+            let site =
+                via.map_or(site, |include| self.includes.get(&include).copied().unwrap_or(site));
             let node = tree.node(id);
+            if node.is_include() {
+                self.site_of(id, site);
+            }
             self.met.insert((node.file, site));
             let descend = self.directive(id, node, site, &mut seen);
             if descend && !node.is_include() && !node.children.is_empty() {
@@ -263,44 +275,56 @@ impl<'a> Walk<'a> {
         }
     }
 
-    /// The site of the files `include` brings in.
-    fn site_of(&mut self, include: NodeId) -> SiteId {
-        if let Some(id) = self.includes.get(&include) {
-            return *id;
+    /// Registers the site of the files `include` brings in: the chain of `within`, the site of
+    /// the file the `include` is in, and the `include` itself.
+    fn site_of(&mut self, include: NodeId, within: SiteId) {
+        if self.includes.contains_key(&include) {
+            return;
         }
-        let id = SiteId(self.sites.len());
-        let site = self.make_site(include);
-        self.sites.push(site);
-        self.includes.insert(include, id);
-        id
-    }
-
-    fn make_site(&mut self, include: NodeId) -> Site {
         let node = self.tree.node(include);
         let file = self.tree.path(node.file).to_path_buf();
         let range = node.range();
-        let site = Site::Include {
+        let hop = Hop {
             file:  file.clone(),
             start: range.start,
             end:   range.end,
         };
+        let outer = self.sites.get(within.0).cloned();
+        let mut hops = match &outer {
+            Some(Site::Include(hops)) => hops.clone(),
+            _ => Vec::new(),
+        };
+        hops.push(hop);
+        let site = Site::Include(hops);
         if !self.checks.labels.contains_key(&site) {
+            // A chain continues its outer site's label; the root's starts none.
+            let mut label = match &outer {
+                Some(outer @ Site::Include(_)) => self.checks.labels.get(outer).cloned(),
+                _ => None,
+            }
+            .unwrap_or_else(|| {
+                Label {
+                    text:    String::new(),
+                    related: Vec::new(),
+                }
+            });
             let text = self.shown(&file, node);
-            let related = Related {
+            label.text = if label.text.is_empty() {
+                text
+            } else {
+                format!("{} → {text}", label.text)
+            };
+            label.related.push(Related {
                 file,
                 range: node.name_range(),
                 message: "included here".to_owned(),
                 inline: None,
-            };
-            self.checks.labels.insert(
-                site.clone(),
-                Label {
-                    text,
-                    related: Some(related),
-                },
-            );
+            });
+            self.checks.labels.insert(site.clone(), label);
         }
-        site
+        let id = SiteId(self.sites.len());
+        self.sites.push(site);
+        self.includes.insert(include, id);
     }
 
     /// Where `node`, in `file`, is, as messages show it: `conf.d/a.conf:3`, relative to the root's

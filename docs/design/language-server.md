@@ -170,7 +170,9 @@ How the checks run (M4: `unknown-directive`, `plus-only`, `wrong-context`, `bloc
 - **Once per place.** They read the root's `ConfigTree`, so a file included in two places is
   checked in both, and `duplicate` sees one level across the files included into it, as nginx
   does. A diagnostic found in only some places names the include sites it comes from ("when
-  included from nginx.conf:6"), as related information too (D78). A file no root reaches is
+  included from nginx.conf:6"), as related information too (D78). A site several includes deep
+  is its whole chain ("nginx.conf:3 → a.conf:2"), so two copies of a file that one `include`
+  brings into different places are told apart (A101). A file no root reaches is
   checked alone in its own context (pragma, template suffix or inference), its includes not
   followed; a directive allowed in any of the contexts it may be in is allowed (D81).
 - **nginx's order, one per directive.** A directive gets at most one: unknown name, context,
