@@ -214,15 +214,18 @@ uploads the archives as workflow artifacts and publishes nothing:
 gh workflow run release.yml --ref main
 ```
 
-The release also writes `THIRD_PARTY_CRATES.md`, the licences of the Rust crates in the binary,
-with [`cargo-about`](https://github.com/EmbarkStudios/cargo-about) and the settings in
-`crates/nginx-conf/about.toml`. CI runs the same command, so a new dependency under a licence not
-listed in `accepted` fails there. Read the licence before adding it to the list. Locally:
+`THIRD_PARTY_CRATES.md`, the licences of the Rust crates in the binary, is committed at the
+repository root and embedded in the binary for `nginx-conf --version --verbose`. It is written by
+[`cargo-about`](https://github.com/EmbarkStudios/cargo-about) from the settings in
+`crates/nginx-conf/about.toml` and the template `about.hbs`, and never edited by hand. CI runs the
+same command and fails when the result differs from the committed file, or when a new dependency's
+licence isn't listed in `accepted` (read the licence before adding it to the list). After changing
+dependencies (`Cargo.lock`), regenerate it:
 
 ```sh
 cargo binstall cargo-about  # once
 cargo about generate --locked -m crates/nginx-conf/Cargo.toml crates/nginx-conf/about.hbs \
-  -o target/THIRD_PARTY_CRATES.md
+  -o THIRD_PARTY_CRATES.md
 ```
 
 Linux binaries are static musl builds, both cross-built on x86_64. `aarch64` links with `rust-lld`,

@@ -541,5 +541,6 @@ through `nginx-conf check` and `nginx-conf simulate`. See [cli.md](cli.md).
 
 - Logs go to stderr (the editor shows them in an output channel), level set by `NGINX_CONF_LOG`
   (`tracing` with an env filter).
-- `nginx-conf --version` prints the version, the git commit and the nginx version range of the
-  embedded database.
+- `nginx-conf --version` prints the version and the git commit on its first line, and the nginx
+  version range of the embedded database on a second, `nginx 0.1.0 to 1.31.11` (A97). `--verbose`
+  adds the licence notices ([cli.md](cli.md), "Licence notice").

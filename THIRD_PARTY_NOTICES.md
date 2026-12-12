@@ -5,8 +5,9 @@ completion. Their licences require these notices to be reproduced with every bin
 distribution. The data files under `crates/nginx-conf-lang/data/` say where each text comes from.
 
 The Rust crates linked into the executable are listed with their licences in
-`THIRD_PARTY_CRATES.md`, which release archives carry next to this file. It is generated for each
-release by `cargo about` (`crates/nginx-conf/about.toml`).
+`THIRD_PARTY_CRATES.md`, next to this file, which `cargo about` generates from
+`crates/nginx-conf/about.toml`. Release archives carry both files, and
+`nginx-conf --version --verbose` prints both.
 
 ## nginx documentation (nginx.org)
 

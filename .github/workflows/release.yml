@@ -21,8 +21,7 @@ env:
 
 jobs:
   # A tag that doesn't match the Cargo version would ship binaries whose `--version` and
-  # `serverInfo` disagree with the release. Checked first, before the (slow) builds. The crate
-  # licences are collected once here, for every target (`crates/nginx-conf/about.toml`).
+  # `serverInfo` disagree with the release. Checked first, before the (slow) builds.
   prepare:
     runs-on: ubuntu-latest
     outputs:
@@ -53,21 +52,6 @@ jobs:
             echo "::error::tag $GITHUB_REF_NAME doesn't match the Cargo version $version"
             exit 1
           fi
-
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-about
-
-      - name: Collect the crate licences
-        run: |
-          cargo about generate --locked -m crates/nginx-conf/Cargo.toml \
-            crates/nginx-conf/about.hbs -o THIRD_PARTY_CRATES.md
-
-      - uses: actions/upload-artifact@v7
-        with:
-          name: third-party-crates
-          path: THIRD_PARTY_CRATES.md
-          if-no-files-found: error
 
   build:
     needs: prepare
@@ -163,10 +147,6 @@ jobs:
               exit 1
             fi
           fi
-
-      - uses: actions/download-artifact@v8
-        with:
-          name: third-party-crates
 
       - name: Package
         run: |

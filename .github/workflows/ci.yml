@@ -53,11 +53,17 @@ jobs:
       - run: cargo +stable tests --doc
       - run: cargo +stable docs
 
-      # The release collects the licences of the crates in the binary (`release.yml`). A new
-      # dependency under a licence `about.toml` doesn't accept fails here, not at release time.
+      # The licences of the crates in the binary are committed (`THIRD_PARTY_CRATES.md`), so a build
+      # needs no `cargo about`. A dependency under a licence `about.toml` doesn't accept, or a
+      # committed file a fresh run disagrees with, fails here.
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-about
-      - run: >-
-          cargo about generate --locked -m crates/nginx-conf/Cargo.toml
-          crates/nginx-conf/about.hbs -o /dev/null
+      - name: Check the crate licences
+        run: |
+          cargo about generate --locked -m crates/nginx-conf/Cargo.toml \
+            crates/nginx-conf/about.hbs -o THIRD_PARTY_CRATES.md
+          if ! git diff --exit-code --stat -- THIRD_PARTY_CRATES.md; then
+            echo "::error::THIRD_PARTY_CRATES.md is out of date; regenerate it (docs/development_notes.md, \"Releasing\")"
+            exit 1
+          fi

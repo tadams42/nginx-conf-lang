@@ -92,6 +92,18 @@ form must reproduce the copyright notice. Release archives and the VSIX therefor
 third-party module docs (lua-nginx-module, headers-more, ...) get entries there when they are added.
 
 The binary also links Rust crates under MIT, Apache-2.0 and Unicode-3.0, whose licences ask for the
-same. Release archives and the VSIX include `THIRD_PARTY_CRATES.md`, which `cargo about` generates
-for each release from `crates/nginx-conf/about.toml` (A73). A dependency under a licence that file
-doesn't accept fails CI.
+same. They are listed in `THIRD_PARTY_CRATES.md`, which `cargo about` generates from
+`crates/nginx-conf/about.toml` (A73). The file is committed at the repository root and embedded in
+the binary, so `cargo build` needs neither `cargo about` nor the network (A96). Release archives
+and the VSIX include it next to `THIRD_PARTY_NOTICES.md`. CI regenerates it and fails when the
+committed file differs, or when a dependency's licence isn't one `about.toml` accepts.
+
+```text
+$ nginx-conf --version
+nginx-conf 0.1.0 (1e14a266164e)
+nginx 0.1.0 to 1.31.11
+```
+
+The second line is the range of nginx releases the embedded directive database covers (A97).
+`--version --verbose` prints the same two lines, then `THIRD_PARTY_NOTICES.md`, then
+`THIRD_PARTY_CRATES.md`. `--verbose` without `--version` is a usage error.
