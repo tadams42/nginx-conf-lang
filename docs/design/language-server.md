@@ -447,8 +447,9 @@ One JSON object. The server accepts it in `initializationOptions` and also pulls
 `workspace/didChangeConfiguration`. Editors that only support one of the two mechanisms still work.
 A client without `workspace/configuration` may push the object in `didChangeConfiguration`, under
 `nginx-conf-lang` or bare. The editor's object is laid over `initializationOptions` with the merge
-rules below. An object that doesn't parse is logged and ignored, keeping the settings in effect
-(D46).
+rules below. A key whose value is wrong (a number out of range, a misspelt severity) is logged
+and dropped, and the rest of the object is used (A102). A value that isn't an object at all is
+logged and ignored, keeping the settings in effect (D46).
 
 | key                          | type     | default                  | meaning                                                      |
 | ---------------------------- | -------- | ------------------------ | ------------------------------------------------------------ |
@@ -472,8 +473,7 @@ The `format.*` keys are the formatter's only options (A76, [formatter.md](format
 `textDocument/formatting` ignores the editor's `FormattingOptions` (`tabSize`, `insertSpaces`), so
 the output depends on these settings alone. `format.indentWidth` accepts 1 to 8 and
 `format.lineWidth` 40 to 320. In `nginx-conf.json` a number out of range is an error on the number;
-in the editor's object it makes the object unreadable, which is logged and ignored like any other
-(D46).
+in the editor's object that one key is logged and dropped (A102).
 
 ### Project settings file (A38)
 

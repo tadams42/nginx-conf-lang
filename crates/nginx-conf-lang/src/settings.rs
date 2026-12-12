@@ -288,6 +288,48 @@ fn merge_map<V>(
     }
 }
 
+/// `value` at `path` in the settings object, without the keys under it whose values are wrong:
+/// `None` when nothing of it is valid. Each dropped key is added to `dropped`.
+fn prune(
+    path: &mut Vec<String>, value: &serde_json::Value, dropped: &mut Vec<String>,
+) -> Option<serde_json::Value> {
+    let error = match check_at(path, value) {
+        Ok(()) => return Some(value.clone()),
+        Err(error) => error,
+    };
+    if let serde_json::Value::Object(map) = value {
+        let before = dropped.len();
+        let mut kept = serde_json::Map::new();
+        for (key, item) in map {
+            path.push(key.clone());
+            if let Some(item) = prune(path, item, dropped) {
+                kept.insert(key.clone(), item);
+            }
+            path.pop();
+        }
+        let kept = serde_json::Value::Object(kept);
+        // An object where none belongs (`"roots": {}`) is wrong as a whole.
+        if path.is_empty() || check_at(path, &kept).is_ok() {
+            return Some(kept);
+        }
+        dropped.truncate(before);
+    }
+    dropped.push(format!("{}: {error}", path.join(".")));
+    None
+}
+
+/// Whether `value`, put at `path` in an otherwise empty settings object, reads.
+fn check_at(path: &[String], value: &serde_json::Value) -> Result<(), String> {
+    let nested = path.iter().rev().fold(value.clone(), |inner, key| {
+        let mut map = serde_json::Map::new();
+        map.insert(key.clone(), inner);
+        serde_json::Value::Object(map)
+    });
+    serde_json::from_value::<Settings>(nested)
+        .map(drop)
+        .map_err(|error| error.to_string())
+}
+
 impl Settings {
     /// The settings in effect: built-in defaults, then the project file, then the editor's
     /// settings (`initializationOptions` with `workspace/configuration` laid over them), later
@@ -336,6 +378,27 @@ impl Settings {
             check_paths:      pick(self.check_paths, over.check_paths),
             format:           self.format.merge(over.format),
         }
+    }
+
+    /// The settings in an editor's JSON object, every valid key kept: a key whose value is wrong
+    /// is dropped, with a message naming it (`format.indentWidth: 9 is out of range ...`), so one
+    /// typo doesn't cost the rest of the object.
+    ///
+    /// # Errors
+    ///
+    /// When `value` is neither an object nor `null`.
+    pub fn read_per_key(value: &serde_json::Value) -> Result<(Self, Vec<String>), String> {
+        if value.is_null() {
+            return Ok((Self::default(), Vec::new()));
+        }
+        if !value.is_object() {
+            return Err(format!("settings must be an object, not {value}"));
+        }
+        let mut dropped = Vec::new();
+        let kept = prune(&mut Vec::new(), value, &mut dropped).unwrap_or_default();
+        serde_json::from_value(kept)
+            .map(|settings| (settings, dropped))
+            .map_err(|error| error.to_string())
     }
 
     /// Whether diagnostics with `code` are reported.
@@ -528,6 +591,37 @@ mod tests {
         assert_eq!(edges.format.options().indent_width, 8);
         let nulls = settings(json!({ "format": { "indentWidth": null, "lineWidth": null } }));
         assert_eq!(nulls.format, FormatSettings::default());
+    }
+
+    #[test]
+    fn an_editor_object_drops_only_its_wrong_keys() {
+        let (read, dropped) = Settings::read_per_key(&json!({
+            "format": { "indentWidth": 9_i32, "lineWidth": 80_i32 },
+            "diagnostics": { "disabled": ["bom"], "severity": { "syntax": "loud" } },
+            "roots": { "a": 1_i32 },
+            "version": "1.26",
+        }))
+        .unwrap();
+        assert_eq!(read.format.line_width, Some(80));
+        assert_eq!(read.format.indent_width, None);
+        assert!(!read.is_enabled("bom"));
+        assert_eq!(read.severity("syntax"), None);
+        assert_eq!(read.roots, None);
+        assert_eq!(read.version, Some(Version::new(1, 26, 0)));
+        let keys: Vec<&str> = dropped
+            .iter()
+            .map(|d| d.split(':').next().unwrap())
+            .collect();
+        assert_eq!(keys, ["diagnostics.severity.syntax", "format.indentWidth", "roots"]);
+        assert!(dropped[1].contains("9 is out of range"), "{}", dropped[1]);
+
+        let all_good = json!({ "version": "1.24" });
+        assert_eq!(
+            Settings::read_per_key(&all_good).unwrap(),
+            (settings(all_good), Vec::new())
+        );
+        assert_eq!(Settings::read_per_key(&json!(null)).unwrap().0, Settings::default());
+        assert!(Settings::read_per_key(&json!("on")).is_err());
     }
 
     #[test]

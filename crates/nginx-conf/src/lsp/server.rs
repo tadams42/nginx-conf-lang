@@ -73,14 +73,21 @@ impl Ctx<'_> {
     }
 }
 
-/// The settings in a JSON value, or `None` (logged) if it doesn't hold valid ones.
-pub fn read_settings(value: serde_json::Value) -> Option<Settings> {
-    if value.is_null() {
-        return Some(Settings::default());
+/// The settings in the editor's JSON value, each wrong key dropped and logged, or `None` (logged)
+/// if it isn't an object at all.
+pub fn read_settings(value: &serde_json::Value) -> Option<Settings> {
+    match Settings::read_per_key(value) {
+        Ok((settings, dropped)) => {
+            for why in dropped {
+                tracing::warn!("invalid setting, ignored: {why}");
+            }
+            Some(settings)
+        }
+        Err(error) => {
+            tracing::warn!("invalid settings, ignored: {error}");
+            None
+        }
     }
-    serde_json::from_value(value)
-        .inspect_err(|error| tracing::warn!("invalid settings, ignored: {error}"))
-        .ok()
 }
 
 /// Runs `f`, turning a panic into an error message, so a bug costs one request, not the session.
@@ -441,7 +448,7 @@ impl Server {
                     if let Some(section) = value.get_mut(SECTION) {
                         value = section.take();
                     }
-                    if let Some(settings) = read_settings(value) {
+                    if let Some(settings) = read_settings(&value) {
                         self.editor_settings = settings;
                         self.apply_settings();
                     }
@@ -754,7 +761,7 @@ impl Server {
             serde_json::Value::Array(mut items) if !items.is_empty() => items.swap_remove(0),
             other => other,
         };
-        if let Some(settings) = read_settings(value) {
+        if let Some(settings) = read_settings(&value) {
             self.editor_settings = settings;
             self.apply_settings();
         }

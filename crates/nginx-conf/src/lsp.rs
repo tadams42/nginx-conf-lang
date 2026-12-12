@@ -212,7 +212,7 @@ fn serve(connection: &Connection) -> Result<ExitCode, Box<dyn std::error::Error>
     let settings = params
         .initialization_options
         .map_or_else(Settings::default, |options| {
-            server::read_settings(options).unwrap_or_default()
+            server::read_settings(&options).unwrap_or_default()
         });
     tracing::info!("initialized: {encoding:?} positions, {client:?}, folders {folders:?}");
     let mut server =
