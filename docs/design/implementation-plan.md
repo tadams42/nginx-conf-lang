@@ -117,7 +117,7 @@ Update the status column at the end of each session.
 | S6  | formatter: layout, alignment, wrapping, safety net, `fmt` CLI      | M1      | S3         | done   |
 | S7  | formatter: comments and reflow                                     | M1      | S6         | done   |
 | S8  | server skeleton                                                    | M3      | S3, S5, S7 | done   |
-| S9  | release workflow                                                   | M3      | S8         | todo   |
+| S9  | release workflow                                                   | M3      | S8         | done   |
 | X1  | extension repo: skeleton (own repository)                          | -       | S9         | todo   |
 | S10 | workspace model: roots, include graph, contexts, `nginx-conf.json` | M4      | S8         | todo   |
 | S11 | `ConfigTree` and correctness diagnostics                           | M4      | S10        | todo   |

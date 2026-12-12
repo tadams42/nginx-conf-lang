@@ -162,20 +162,21 @@ cargo bench -p nginx-conf-lang --bench db_load
 
 The release is cut from `main` - there is no release branch.
 
-1. Bump, commit and tag, with [`cargo-release`](https://github.com/crate-ci/cargo-release):
+1. Bump, commit and tag by hand. All crates share one version, inherited from
+   `[workspace.package]` in the root `Cargo.toml`.
 
    ```sh
-   cargo release version 0.2.0            # dry run, shows what would change
-   cargo release version 0.2.0 --execute  # bumps `[workspace.package].version`
-   cargo release commit --execute         # "build: bumped version to v0.2.0"
-   cargo release tag --execute            # unannotated tag `v0.2.0`
+   sed -i '0,/^version = ".*"$/s//version = "0.2.0"/' Cargo.toml  # the [workspace.package] one
+   cargo update -w                                                   # Cargo.lock
+   cargo update -p nginx-conf-lang --manifest-path fuzz/Cargo.toml   # fuzz/Cargo.lock
+   git commit -am "build: bumped version to v0.2.0"
+   git tag v0.2.0                                                    # unannotated
    ```
 
-   All crates share one version, inherited from `[workspace.package]` in the root `Cargo.toml`.
-
-   `[workspace.metadata.release]` in the root `Cargo.toml` sets `publish = false` and `push =
-false`, so `cargo release` never uploads anything and never pushes. Pushing remains a
-   deliberate manual step.
+   [`cargo-release`](https://github.com/crate-ci/cargo-release) can't do this here: its libgit2
+   fails with "unknown object format 'sha256'" on this repository (checked with 1.1.7). Its
+   settings stay in `[workspace.metadata.release]` (`publish = false`, `push = false`) for the day
+   it can.
 
 2. Push the commit and the tag:
 
@@ -184,9 +185,9 @@ false`, so `cargo release` never uploads anything and never pushes. Pushing rema
    git push origin v0.2.0
    ```
 
-   **Not `--follow-tags`.** That pushes annotated tags only, and `tag-message = ""` makes
-   `cargo release` produce a _lightweight_ tag - so `--follow-tags` silently pushes the commit
-   and leaves the tag behind, and the GitHub release then has no tag to be created from. Check
+   **Not `--follow-tags`.** That pushes annotated tags only, and the tag is a _lightweight_ one -
+   so `--follow-tags` silently pushes the commit and leaves the tag behind, and the GitHub
+   release then has no tag to be created from. Check
    with `git ls-remote --tags origin`.
 
 3. The tag starts `.github/workflows/release.yml`. It checks that the tag is `v` plus the Cargo
