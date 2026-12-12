@@ -52,6 +52,8 @@ The formatter is useful on its own, so this can be released before the server ex
 - context per include site, orphan inference, `nginx/status`
 - `ConfigTree`
 - context, arity, unknown-directive, duplicate and value diagnostics
+- Docker templates (`*.template`, `*.stream-template`): envsubst placeholders are not unknown
+  variables, default context from the suffix ([workspace-model.md](workspace-model.md), A67)
 - 20k-line benchmark
 
 ## M5. Cross-references
@@ -61,6 +63,8 @@ The formatter is useful on its own, so this can be released before the server ex
 - goto definition, references, rename, workspace symbols
 - argument completion (all rows of the completion table)
 - document links, signature help, code actions for the M4 diagnostics
+- include refactorings: extract a block to an include file, inline an include, rewrite `include`
+  paths when a file is renamed or moved (`workspace/willRenameFiles`) (A70)
 - `nginx-conf check`
 
 ## M6. Depth
@@ -77,11 +81,13 @@ The formatter is useful on its own, so this can be released before the server ex
   tests checked against real nginx
 - `nginx/simulateRequest` and `nginx-conf simulate`
 - version 2: following `rewrite ... last` and `try_files` to named locations
+- `unreachable-location` diagnostic, built on the location-selection code (A69)
 
 ## M8. Pitfall lints (A8)
 
 - lint framework (per-lint enable and severity)
-- the first set from [language-server.md](language-server.md)
+- the first set from [language-server.md](language-server.md), including the gixy-ng checks
+  adopted in A68 and `inherit-dropped` for every array-replace directive
 
 ## M9. More modules
 

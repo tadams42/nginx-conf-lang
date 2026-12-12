@@ -261,6 +261,7 @@ is a word character, as it is for nginx.
 ## Templates
 
 The official nginx Docker image runs `envsubst` on `/etc/nginx/templates/*.template`. `${VAR}` is
-also valid nginx variable syntax, so those files parse fine. Template languages with their own
-syntax (Jinja `{{ }}`, `{% %}`, ERB) are out of scope: they produce syntax errors, and the
-formatter refuses such files.
+also valid nginx variable syntax, so those files parse fine. How the server treats their
+placeholders is in [workspace-model.md](workspace-model.md#docker-templates-a67). Template
+languages with their own syntax (Jinja `{{ }}`, `{% %}`, ERB) are out of scope: they produce syntax
+errors, and the formatter refuses such files.

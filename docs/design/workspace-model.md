@@ -115,6 +115,30 @@ directive. An orphan file shows a status bar note ("no root, context inferred: s
 Stream and mail contexts are inferred the same way, from `proxy_pass` without a scheme, `listen ...
 udp`, and similar markers. When a file could be either http or stream, `Http` wins.
 
+## Docker templates (A67)
+
+The official nginx Docker image runs `envsubst` over the files in `/etc/nginx/templates` before
+nginx starts (`entrypoint/20-envsubst-on-templates.sh` in `nginx/docker-nginx`):
+
+- `*.template` files are written to `/etc/nginx/conf.d` with the suffix stripped. The image's
+  `nginx.conf` includes `conf.d/*.conf` inside `http`.
+- `*.stream-template` files are written to `/etc/nginx/stream-conf.d`, which the entrypoint
+  includes inside a `stream` block it appends to `nginx.conf`.
+- Only variables defined in the container's environment are substituted (optionally narrowed by
+  `NGINX_ENVSUBST_FILTER`), so nginx's own `$host` or `$uri` pass through untouched.
+
+The server can't know the container's environment, so it treats a file as a template by its name
+alone (the suffixes above, the image's defaults), and changes three things for it:
+
+- **Placeholders.** A variable that is neither known to the directive database nor defined in the
+  `ConfigTree` is an envsubst placeholder, not an `unknown-variable` error. It is coloured as a
+  placeholder, and hover says it is replaced from the environment when the container starts.
+- **Values.** An argument containing a placeholder gets no `invalid-value` check, since its real
+  value is only known at start-up (`listen ${NGINX_PORT};`). Arity is still checked.
+- **Context.** A template no root includes gets `Http` (`*.template`) or `Stream`
+  (`*.stream-template`) as its default context instead of an inferred one. A
+  `# nginx-conf: context=...` pragma still wins, and so does a real include site.
+
 ## The resolved configuration
 
 For each root the analysis layer builds a `ConfigTree`: the root's directives with every `include`

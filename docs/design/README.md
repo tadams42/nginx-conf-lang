@@ -20,6 +20,7 @@ that later changes can be argued against the original reasoning instead of guess
 | [roadmap.md](roadmap.md)                         | milestones in implementation order                             |
 | [implementation-plan.md](implementation-plan.md) | sessions, order, verification, opening prompt for each session |
 | [open-questions.md](open-questions.md)           | defaults picked without asking, still open to change           |
+| [landscape.md](landscape.md)                     | existing nginx tooling compared, what was adopted from it      |
 
 ## Decision log
 
@@ -100,6 +101,11 @@ the linked document, and the ones most worth a second look are repeated in
 | A64 | marker of inline comments        | trailing comments and comments between arguments get `#text` to `# text` like own-line ones (formatter.md rule 30, 2026-12-12)                                        |
 | A65 | errors without a position        | a file that can't be read or written, or isn't UTF-8, is reported as `PATH: error: message` (formatter.md, 2026-12-12)                                                |
 | A66 | carriage return ending a file    | a `\r` ending a comment at the end of a file is dropped, even in a `fmt off` region, so the `\n` added doesn't form a CRLF (formatter.md rule 23, 2026-12-12)         |
+| A67 | Docker templates                 | `*.template` files: an unknown variable is an envsubst placeholder with no value checks; the suffix sets the context (workspace-model.md, 2026-12-12)                 |
+| A68 | more pitfall lints               | six gixy-ng checks adopted; `add-header-dropped` becomes `inherit-dropped` for all array-replace directives (language-server.md, 2026-12-12)                          |
+| A69 | unreachable locations            | `unreachable-location` warning from the simulator's location selection, provable cases only (language-server.md, M7, 2026-12-12)                                      |
+| A70 | include refactorings             | extract to include, inline include, `include` paths rewritten on file renames (`willRenameFiles`) (language-server.md, M5, 2026-12-12)                                |
+| A71 | not planned                      | `codeDescription` links (a website to maintain), `check --fix` (unattended edits too risky), ReDoS check, CVE advisor (upkeep) (2026-12-12)                           |
 
 ### Default (overrule freely)
 
@@ -141,3 +147,6 @@ the linked document, and the ones most worth a second look are repeated in
 | D38 | more preformatted comments   | `#` followed by punctuation or a tab, or any tab in the line, is kept verbatim, not reflowed               | [formatter.md](formatter.md)                     |
 | D39 | idempotent comment breaks    | no break that a second run would classify differently; a line overflows when no other break is allowed     | [formatter.md](formatter.md)                     |
 | D40 | link loop in `fmt` search    | reported as an error (exit code 2); the files around it are still formatted                                | [formatter.md](formatter.md)                     |
+| D41 | template detection           | by file name only (the Docker image's default suffixes); the container's environment is unknown            | [workspace-model.md](workspace-model.md)         |
+| D42 | extracted include name       | next to the current file, named after the block, numeric suffix on clashes; rename to choose               | [language-server.md](language-server.md)         |
+| D43 | adopted lint codes           | gixy-ng names in kebab case, `try-files-without-cache` and `map-without-default` renamed for clarity       | [language-server.md](language-server.md)         |

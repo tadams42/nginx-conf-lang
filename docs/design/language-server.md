@@ -23,10 +23,11 @@ comes later. Milestones are in [roadmap.md](roadmap.md).
 | `textDocument/rename`, `prepareRename` | P1       | variables, upstreams, named locations, zones, `log_format` names                                                               |
 | `textDocument/documentLink`            | P1       | `include` and other path arguments open the file                                                                               |
 | `textDocument/signatureHelp`           | P1       | directive syntax with the current argument highlighted. Triggers on space after the name                                       |
-| `textDocument/codeAction`              | P1       | quick fixes listed in the diagnostic catalogue                                                                                 |
+| `textDocument/codeAction`              | P1       | quick fixes listed in the diagnostic catalogue, and the include refactorings (see "Refactorings")                              |
 | `textDocument/selectionRange`          | P1       | word → argument → directive → block → parent block                                                                             |
 | `textDocument/inlayHint`               | P1       | closing-brace hints (`} server example.com`), off by default: effective values                                                 |
 | `workspace/symbol`                     | P1       | servers, upstreams, named locations across every root                                                                          |
+| `workspace/willRenameFiles`            | P1       | rewrites `include` lines when a file they name is renamed or moved (see "Refactorings")                                        |
 | `textDocument/rangeFormatting`         | P2       | formats the smallest run of whole statements covering the range, aligned with its run                                          |
 | `textDocument/codeLens`                | P2       | "N references" on upstreams. "Simulate request" on `server` blocks                                                             |
 | `textDocument/diagnostic` (pull)       | no       | push is universal (D10). Revisit if an editor needs pull                                                                       |
@@ -71,7 +72,7 @@ sorted last.
 | target               | content                                                                                                               |
 | -------------------- | --------------------------------------------------------------------------------------------------------------------- |
 | directive name       | syntax lines, default, contexts, module, "since 1.x" (target-version mismatch marked), the prose, a link to nginx.org |
-| variable use         | embedded: its docs. User-defined: the defining line(s) as a code block                                                |
+| variable use         | embedded: its docs. User-defined: the defining line(s) as a code block. Template placeholder: a note on envsubst      |
 | size / time argument | the value in bytes or seconds (`1h30m` → 5400 s)                                                                      |
 | enum value           | its description                                                                                                       |
 | `location` modifier  | what it means and where it falls in matching order                                                                    |
@@ -114,12 +115,13 @@ Every diagnostic has a stable code (shown in the editor, used to disable it in s
 | `invalid-value`           | error    | bad flag, enum, size, time or number                                           | nearest valid enum value           |
 | `duplicate`               | error    | a second non-repeatable directive at the same level                            | remove                             |
 | `duplicate-location`      | error    | two `location` blocks with the same modifier and pattern                       | -                                  |
-| `unknown-variable`        | error    | variable not defined anywhere in the root's `ConfigTree`                       | did you mean                       |
+| `unknown-variable`        | error    | variable not defined anywhere in the root's `ConfigTree`, but see (\*)         | did you mean                       |
 | `unknown-named-location`  | warning  | `@name` used but never defined                                                 | -                                  |
 | `include-not-found`       | warning  | non-glob include target missing                                                | -                                  |
 | `include-cycle`           | error    | include forms a cycle                                                          | -                                  |
 | `regex`                   | error    | the regex fails to parse (see note below)                                      | -                                  |
 | `needs-quotes`            | error    | unquoted argument where nginx would split at `{` or `;` (a regex with `{2,3}`) | add quotes                         |
+| `unreachable-location`    | warning  | a `location` nginx can never select. See below                                 | -                                  |
 | `default-server-conflict` | error    | two `default_server` for the same address:port                                 | -                                  |
 | `server-name-conflict`    | warning  | same `server_name` on the same address:port twice (nginx warns too)            | -                                  |
 | `version`                 | warning  | directive newer than, or removed before, the target version                    | -                                  |
@@ -127,11 +129,25 @@ Every diagnostic has a stable code (shown in the editor, used to disable it in s
 | `bom`                     | error    | UTF-8 byte order mark: nginx reads it into the first word (A39)                | remove BOM                         |
 | `encoding`                | warning  | non-UTF-8 content                                                              | -                                  |
 
+(\*) In a Docker template such a variable is an envsubst placeholder, see
+[workspace-model.md](workspace-model.md#docker-templates-a67).
+
 PCRE note: nginx uses PCRE2, Rust's `regex` crate is a different dialect. Validation should accept
 the PCRE features nginx configs use (lookaround, backreferences, possessive quantifiers, named
 groups `(?<name>)` and `(?P<name>)`). A crate that parses PCRE-compatible syntax (`fancy-regex`'s
 parser, or a small dedicated parser) is needed. When unsure, the check stays silent: a false
 `regex` error is worse than a missed one.
+
+`unreachable-location` (A69) reuses the request simulator's location selection, and reports only
+what it can prove, at one nesting level:
+
+- a regex location after an earlier regex location with the same modifier and pattern, or after a
+  catch-all regex (one that matches every URI: `~ /`, `~ .`, `~ ^/`, `~* .*`);
+- a prefix location without `^~` while that level has a catch-all regex, since the regex wins for
+  every URI the prefix matches (`=` and `^~` locations are still reachable).
+
+Proving that one PCRE pattern matches everything another does is impractical (backreferences and
+lookaround make it undecidable), so anything beyond these cases stays silent, as for `regex`.
 
 ### Hints (on by default, low severity)
 
@@ -178,8 +194,11 @@ a code, default severity and optional fix. Each one can be turned off and given 
 severity in settings. Planned first set, inspired by gixy:
 
 - `alias-traversal`: `location /files { alias /data/; }` (missing trailing slash on the location)
-- `add-header-dropped`: an inner `add_header` silently discards outer ones (the effective-value
-  machinery already computes this)
+- `inherit-dropped`: an inner occurrence of an array-replace directive (`add_header`,
+  `proxy_set_header`, `fastcgi_param`, ... : every directive whose `inherit` is `ArrayReplace`)
+  silently discards the outer ones. Not when `add_header_inherit`/`add_trailer_inherit` asks for
+  `merge` (1.29.3). The effective-value machinery already computes this. gixy-ng covers only
+  `add_header` (`add_header_redefinition`)
 - `if-in-location`: `if` used with anything other than `return`/`rewrite ... last`
 - `proxy-pass-uri-in-regex`: `proxy_pass` with a URI part inside a regex location (a config error in
   nginx too)
@@ -187,6 +206,20 @@ severity in settings. Planned first set, inspired by gixy:
 - `ssrf-proxy-pass-variable`: `proxy_pass` built from a request-controlled variable
 - `resolver-missing`: variables in `proxy_pass` without a `resolver`
 - `weak-ssl`: `ssl_protocols` including SSLv3/TLSv1/TLSv1.1
+
+Adopted from gixy-ng (A68), with gixy-ng's check name in brackets:
+
+- `ssl-stapling-without-resolver`: `ssl_stapling on` in effect for a server with `ssl` listens
+  and no `resolver` in effect there (`ssl_stapling_without_resolver`)
+- `version-disclosure`: `server_tokens on` or `build` in effect for a server, set explicitly or
+  by default when the root's `http` never turns it off (`version_disclosure`)
+- `unanchored-regex`: a regex `location` whose pattern has neither `^` at the start nor `$` at
+  the end (`unanchored_regex`)
+- `try-files-without-cache`: `try_files` with no `open_file_cache` (or `open_file_cache off`) in
+  effect, so each request stats files (`try_files_is_evil_too`)
+- `map-without-default`: a `map` or `geo` block with no `default` entry (`hash_without_default`)
+- `return-bypasses-allow-deny`: `return` in the same block as `allow`/`deny`, which runs before
+  the access phase and so ignores them (`return_bypasses_allow_deny`)
 
 ## Semantic tokens
 
@@ -203,12 +236,35 @@ Legend (standard types where they fit, custom ones declared in the legend):
 | `operator`         | `location` modifiers, `if` operators (`=`, `!=`, `~`, `~*`, `-f`, ...) |                                            |
 | `enumMember`       | flag and enum values                                                   |                                            |
 | `function`         | upstream and named-location references                                 | `declaration` at definition                |
+| `macro`            | envsubst placeholders in Docker templates (A67)                        |                                            |
 | `comment`          | comments                                                               |                                            |
 | `unknownDirective` | names not in the db (custom type, rendered like an error by default)   |                                            |
 
 The TextMate grammar in the extension gives immediate colouring before the server starts. Semantic
 tokens then refine it (known vs unknown names, variables inside strings, regexes). Lua bodies get
 no semantic tokens; the grammar embeds the Lua grammar there.
+
+## Refactorings (A70)
+
+Code actions of kind `refactor`, plus file-rename handling. All of them produce one
+`WorkspaceEdit`, so a single undo reverts them.
+
+- **Extract to include file.** On a block directive, or on a selection of whole statements: move
+  the statements into a new file and leave `include <path>;` in their place. The new file goes
+  next to the current one, named after the block (`api.example.com.conf` for a `server` by its
+  first `server_name`, `location-api.conf` for `location /api/`), with a numeric suffix when the
+  name is taken. The `include` path is written the way nginx resolves it: relative to the root's
+  prefix, or absolute when the current file's includes are absolute (mapped back through
+  `pathMappings`). A code action can't ask for a name, so renaming the file afterwards is the way
+  to choose one, and `willRenameFiles` keeps the `include` in step.
+- **Inline include.** On a non-glob `include`: replace it with the included file's statements,
+  re-indented to the include site. The file itself is kept, since other sites may include it.
+  Glob includes are not offered.
+- **`workspace/willRenameFiles`.** Registered for every file (includes are followed whatever the
+  extension). When a file or directory reached by a non-glob `include` moves, the `include` lines
+  naming it are rewritten, in every root that reaches it, keeping each one's style (relative to
+  the prefix or absolute, mapped back through `pathMappings`). Globs are never rewritten. Files
+  moved outside the editor aren't covered: the next scan just reports `include-not-found`.
 
 ## Custom requests and notifications (A16)
 
