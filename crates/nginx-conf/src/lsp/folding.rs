@@ -13,7 +13,7 @@ pub fn ranges(
     ctx: &Ctx<'_>, params: &FoldingRangeParams,
 ) -> Result<Option<Vec<FoldingRange>>, ResponseError> {
     let document = ctx.document(&params.text_document.uri)?;
-    let lines = document.lines();
+    let lines = Lines::new(&document.text);
     let line = |offset: rowan::TextSize| line_of(&lines, offset);
     let mut found = Vec::new();
 

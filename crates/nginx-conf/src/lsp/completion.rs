@@ -13,7 +13,6 @@ use nginx_conf_lang::db::{ContextSet, Database, Directive, Source, Version};
 use nginx_conf_lang::settings::Settings;
 use nginx_conf_lang::syntax::{SyntaxKind, SyntaxNode, SyntaxToken, ast};
 
-use super::document::{offset, range};
 use super::server::Ctx;
 
 pub fn complete(
@@ -21,8 +20,8 @@ pub fn complete(
 ) -> Result<Option<CompletionResponse>, ResponseError> {
     let position = &params.text_document_position;
     let document = ctx.document(&position.text_document.uri)?;
-    let lines = document.lines();
-    let at = offset(&lines, position.position, ctx.encoding);
+    let lines = document.lines(ctx.encoding);
+    let at = lines.offset(position.position);
     let root = document.parse.syntax();
     let Some(replace) = statement_start(&root, at) else {
         return Ok(None);
@@ -42,7 +41,7 @@ pub fn complete(
         .trim();
     let has_args = !rest_of_line.is_empty() && !rest_of_line.starts_with('#');
     let used = modules_used(ctx.db, &root);
-    let edit_range = range(&lines, replace, ctx.encoding);
+    let edit_range = lines.range(replace);
     let items = directive_items(ctx, contexts, prefix, &used)
         .into_iter()
         .map(|mut item| {

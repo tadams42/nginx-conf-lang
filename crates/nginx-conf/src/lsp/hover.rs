@@ -11,14 +11,13 @@ use nginx_conf_lang::syntax::SyntaxKind;
 use nginx_conf_lang::syntax::ast::{self, AstNode};
 
 use super::completion::target_version;
-use super::document::{offset, range};
 use super::server::Ctx;
 
 pub fn hover(ctx: &Ctx<'_>, params: &HoverParams) -> Result<Option<Hover>, ResponseError> {
     let position = &params.text_document_position_params;
     let document = ctx.document(&position.text_document.uri)?;
-    let lines = document.lines();
-    let at = offset(&lines, position.position, ctx.encoding);
+    let lines = document.lines(ctx.encoding);
+    let at = lines.offset(position.position);
     let root = document.parse.syntax();
     let Ok(text_offset) = rowan::TextSize::try_from(at) else {
         return Ok(None);
@@ -61,7 +60,7 @@ pub fn hover(ctx: &Ctx<'_>, params: &HoverParams) -> Result<Option<Hover>, Respo
             kind: MarkupKind::Markdown,
             value,
         }),
-        range:    Some(range(&lines, start..end, ctx.encoding)),
+        range:    Some(lines.range(start..end)),
     }))
 }
 

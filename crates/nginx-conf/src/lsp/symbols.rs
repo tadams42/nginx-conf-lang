@@ -4,33 +4,30 @@ use lsp_server::ResponseError;
 use lsp_types::{DocumentSymbol, DocumentSymbolParams, DocumentSymbolResponse, SymbolKind};
 use nginx_conf_lang::analysis::context::name;
 use nginx_conf_lang::syntax::ast::{self, AstNode};
-use nginx_conf_lang::text::{Encoding, Lines};
 
-use super::document::range;
+use super::document::Positions;
 use super::server::Ctx;
 
 pub fn symbols(
     ctx: &Ctx<'_>, params: &DocumentSymbolParams,
 ) -> Result<Option<DocumentSymbolResponse>, ResponseError> {
     let document = ctx.document(&params.text_document.uri)?;
-    let lines = document.lines();
-    let found = level(document.parse.tree().directives(), &lines, ctx.encoding);
+    let lines = document.lines(ctx.encoding);
+    let found = level(document.parse.tree().directives(), &lines);
     Ok(Some(DocumentSymbolResponse::Nested(found)))
 }
 
 fn level(
-    directives: impl Iterator<Item = ast::Directive>, lines: &Lines<'_>, encoding: Encoding,
+    directives: impl Iterator<Item = ast::Directive>, lines: &Positions<'_>,
 ) -> Vec<DocumentSymbol> {
     directives
-        .filter_map(|directive| symbol(&directive, lines, encoding))
+        .filter_map(|directive| symbol(&directive, lines))
         .collect()
 }
 
 /// The symbol of a block directive: `server` named by its `server_name`, with its `listen`
 /// addresses as detail; `location` and the rest by their name and arguments.
-fn symbol(
-    directive: &ast::Directive, lines: &Lines<'_>, encoding: Encoding,
-) -> Option<DocumentSymbol> {
+fn symbol(directive: &ast::Directive, lines: &Positions<'_>) -> Option<DocumentSymbol> {
     let block = directive.block();
     if block.is_none() && directive.raw_block().is_none() {
         return None;
@@ -67,9 +64,8 @@ fn symbol(
 
     let node = directive.syntax().text_range();
     let name_token = directive.name()?.token().text_range();
-    let to_range =
-        |r: rowan::TextRange| range(lines, usize::from(r.start())..usize::from(r.end()), encoding);
-    let nested = level(children.into_iter(), lines, encoding);
+    let to_range = |r: rowan::TextRange| lines.range(usize::from(r.start())..usize::from(r.end()));
+    let nested = level(children.into_iter(), lines);
     #[expect(deprecated, reason = "`deprecated` has no default, `tags` replaces it")]
     Some(DocumentSymbol {
         name: label,

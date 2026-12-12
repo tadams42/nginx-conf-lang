@@ -9,9 +9,9 @@ use lsp_types::{
 };
 use nginx_conf_lang::db::database;
 use nginx_conf_lang::settings::Settings;
-use nginx_conf_lang::text::{Encoding, Lines};
+use nginx_conf_lang::text::Encoding;
 
-use super::document::{Document, position};
+use super::document::{Document, Positions};
 use super::server::{Ctx, guard};
 use super::{Client, diagnostics, folding, formatting, symbols};
 
@@ -65,11 +65,8 @@ impl Fixture {
     fn document(&self) -> TextDocumentIdentifier { TextDocumentIdentifier::new(self.uri.clone()) }
 
     fn position(&self) -> TextDocumentPositionParams {
-        let lines = Lines::new(&self.text);
-        TextDocumentPositionParams::new(
-            self.document(),
-            position(&lines, self.cursor, Encoding::Utf16),
-        )
+        let lines = Positions::new(&self.text, Encoding::Utf16);
+        TextDocumentPositionParams::new(self.document(), lines.position(self.cursor))
     }
 
     pub fn completion_params(&self) -> CompletionParams {

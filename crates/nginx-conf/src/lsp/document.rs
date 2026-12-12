@@ -2,7 +2,7 @@
 
 use lsp_types::{Position, Range, TextDocumentContentChangeEvent};
 use nginx_conf_lang::syntax::{Parse, parse};
-use nginx_conf_lang::text::{Encoding, Lines, WidePosition};
+use nginx_conf_lang::text::{Encoding, WideLines, WidePosition};
 
 /// The text of an open document as the editor last sent it, and its tree.
 pub struct Document {
@@ -21,7 +21,10 @@ impl Document {
         }
     }
 
-    pub fn lines(&self) -> Lines<'_> { Lines::new(&self.text) }
+    /// The text's lines, for converting positions counted in `encoding`.
+    pub fn lines(&self, encoding: Encoding) -> Positions<'_> {
+        Positions::new(&self.text, encoding)
+    }
 
     /// The document after `changes`, applied in order: each change's range is a range of the text
     /// the change before it left. A change without a range replaces the whole text.
@@ -32,9 +35,9 @@ impl Document {
         for change in changes {
             match change.range {
                 Some(range) => {
-                    let lines = Lines::new(&text);
-                    let start = lines.offset(wide(range.start), encoding);
-                    let end = lines.offset(wide(range.end), encoding).max(start);
+                    let lines = WideLines::new(&text, encoding);
+                    let start = lines.offset(wide(range.start));
+                    let end = lines.offset(wide(range.end)).max(start);
                     text.replace_range(start..end, &change.text);
                 }
                 None => text = change.text,
@@ -51,23 +54,27 @@ fn wide(position: Position) -> WidePosition {
     }
 }
 
-/// The protocol position of byte `offset`.
-pub fn position(lines: &Lines<'_>, offset: usize, encoding: Encoding) -> Position {
-    let WidePosition { line, column } = lines.wide_position(offset, encoding);
-    Position::new(line, column)
+/// [`WideLines`] with `lsp-types` positions and ranges.
+pub struct Positions<'a>(WideLines<'a>);
+
+impl<'a> Positions<'a> {
+    pub fn new(text: &'a str, encoding: Encoding) -> Self { Self(WideLines::new(text, encoding)) }
 }
 
-/// The protocol range of the bytes `range`.
-pub fn range(lines: &Lines<'_>, range: std::ops::Range<usize>, encoding: Encoding) -> Range {
-    Range::new(
-        position(lines, range.start, encoding),
-        position(lines, range.end, encoding),
-    )
-}
+impl Positions<'_> {
+    /// The protocol position of byte `offset`.
+    pub fn position(&self, offset: usize) -> Position {
+        let WidePosition { line, column } = self.0.position(offset);
+        Position::new(line, column)
+    }
 
-/// The byte offset of a protocol position, clamped into the text.
-pub fn offset(lines: &Lines<'_>, position: Position, encoding: Encoding) -> usize {
-    lines.offset(wide(position), encoding)
+    /// The protocol range of the bytes `range`.
+    pub fn range(&self, range: std::ops::Range<usize>) -> Range {
+        Range::new(self.position(range.start), self.position(range.end))
+    }
+
+    /// The byte offset of a protocol position, clamped into the text.
+    pub fn offset(&self, position: Position) -> usize { self.0.offset(wide(position)) }
 }
 
 #[cfg(test)]

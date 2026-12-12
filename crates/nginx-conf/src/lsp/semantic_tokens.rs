@@ -16,7 +16,7 @@ use nginx_conf_lang::analysis::context::{Place, body_place, file_contexts, name}
 use nginx_conf_lang::db::Database;
 use nginx_conf_lang::syntax::ast::{self, AstNode};
 use nginx_conf_lang::syntax::{SyntaxKind, SyntaxToken};
-use nginx_conf_lang::text::{Encoding, Lines};
+use nginx_conf_lang::text::WideLines;
 
 use super::server::Ctx;
 
@@ -110,10 +110,10 @@ pub fn full(
     ctx: &Ctx<'_>, params: &SemanticTokensParams,
 ) -> Result<Option<SemanticTokensResult>, ResponseError> {
     let document = ctx.document(&params.text_document.uri)?;
-    let lines = document.lines();
+    let lines = WideLines::new(&document.text, ctx.encoding);
     let mut found = classify(ctx.db, &document.parse.tree());
     found.sort_by_key(|t| t.range.start);
-    let data = encode(&found, &lines, ctx.encoding);
+    let data = encode(&found, &lines);
     Ok(Some(SemanticTokensResult::Tokens(SemanticTokens {
         result_id: None,
         data,
@@ -305,7 +305,7 @@ fn is_number(text: &str) -> bool {
 
 /// The tokens in the protocol's relative encoding. Each is cut at line breaks, since clients
 /// need not support tokens that span lines.
-fn encode(found: &[Classified], lines: &Lines<'_>, encoding: Encoding) -> Vec<SemanticToken> {
+fn encode(found: &[Classified], lines: &WideLines<'_>) -> Vec<SemanticToken> {
     let text = lines.text();
     let mut data = Vec::new();
     let (mut previous_line, mut previous_start) = (0, 0);
@@ -316,12 +316,9 @@ fn encode(found: &[Classified], lines: &Lines<'_>, encoding: Encoding) -> Vec<Se
             let piece_end = rest.find('\n').map_or(token.range.end, |n| start + n);
             let piece = text.get(start..piece_end).unwrap_or_default();
             let piece = piece.strip_suffix('\r').unwrap_or(piece);
-            let length = match encoding {
-                Encoding::Utf8 => piece.len(),
-                Encoding::Utf16 => piece.encode_utf16().count(),
-            };
+            let length = lines.encoding().width(piece);
             if length > 0 {
-                let position = lines.wide_position(start, encoding);
+                let position = lines.position(start);
                 let delta_line = position.line - previous_line;
                 let delta_start = if delta_line == 0 {
                     position.column - previous_start
@@ -456,10 +453,10 @@ mod tests {
     #[test]
     fn tokens_spanning_lines_are_cut() {
         let text = "a \"x\r\n𝄞y\";";
-        let lines = Lines::new(text);
+        let lines = WideLines::new(text, nginx_conf_lang::text::Encoding::Utf16);
         let mut found = classify(database(), &parse(text).tree());
         found.sort_by_key(|t| t.range.start);
-        let data = encode(&found, &lines, Encoding::Utf16);
+        let data = encode(&found, &lines);
         let simple: Vec<(u32, u32, u32)> = data
             .iter()
             .map(|t| (t.delta_line, t.delta_start, t.length))

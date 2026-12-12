@@ -4,7 +4,6 @@ use lsp_server::{ErrorCode, ResponseError};
 use lsp_types::{DocumentFormattingParams, TextEdit};
 use nginx_conf_lang::fmt::{FormatError, format as format_text};
 
-use super::document::range;
 use super::server::{self, Ctx};
 
 /// One edit replacing the whole text, or none when it is formatted already. The editor's
@@ -20,8 +19,7 @@ pub fn format(
     match format_text(&document.text) {
         Ok(formatted) if formatted == document.text => Ok(Some(Vec::new())),
         Ok(formatted) => {
-            let lines = document.lines();
-            let whole = range(&lines, 0..document.text.len(), ctx.encoding);
+            let whole = document.lines(ctx.encoding).range(0..document.text.len());
             Ok(Some(vec![TextEdit::new(whole, formatted)]))
         }
         Err(FormatError::Syntax(_)) => Ok(None),

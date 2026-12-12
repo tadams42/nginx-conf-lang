@@ -7,7 +7,7 @@ use lsp_types::{
 use nginx_conf_lang::settings::Severity;
 use nginx_conf_lang::syntax::SyntaxKind;
 
-use super::document::{Document, range};
+use super::document::Document;
 use super::server::Ctx;
 
 /// What the editor shows as the source of every diagnostic.
@@ -16,7 +16,7 @@ const SOURCE: &str = "nginx-conf";
 /// The diagnostics of `document`, in text order, without the codes the settings turn off and
 /// with the severities they choose.
 pub fn compute(ctx: &Ctx<'_>, uri: &Uri, document: &Document) -> Vec<Diagnostic> {
-    let lines = document.lines();
+    let lines = document.lines(ctx.encoding);
     let mut found = Vec::new();
     let mut add = |code: &str, default: DiagnosticSeverity, at, message: String, related| {
         if !ctx.settings.is_enabled(code) {
@@ -31,7 +31,7 @@ pub fn compute(ctx: &Ctx<'_>, uri: &Uri, document: &Document) -> Vec<Diagnostic>
             }
         });
         found.push(Diagnostic {
-            range: range(&lines, at, ctx.encoding),
+            range: lines.range(at),
             severity: Some(severity),
             code: Some(NumberOrString::String(code.to_owned())),
             source: Some(SOURCE.to_owned()),
@@ -54,10 +54,7 @@ pub fn compute(ctx: &Ctx<'_>, uri: &Uri, document: &Document) -> Vec<Diagnostic>
             .filter(|_| ctx.client.related_information)
             .map(|hint| {
                 vec![DiagnosticRelatedInformation {
-                    location: Location::new(
-                        uri.clone(),
-                        range(&lines, hint.range.clone(), ctx.encoding),
-                    ),
+                    location: Location::new(uri.clone(), lines.range(hint.range.clone())),
                     message:  hint.message.clone(),
                 }]
             });
