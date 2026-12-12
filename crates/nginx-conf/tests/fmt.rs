@@ -373,7 +373,7 @@ fn an_invalid_settings_file_fails_the_files_it_covers() {
 
 #[test]
 fn a_link_gets_the_settings_of_the_file_it_leads_to() {
-    // D65: `sites-enabled/x` is formatted with the settings that cover `sites-available/x`.
+    // A86: `sites-enabled/x` is formatted with the settings that cover `sites-available/x`.
     let dir = tempfile::tempdir().unwrap();
     write(dir.path(), ".git/HEAD", "");
     write(

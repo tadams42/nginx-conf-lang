@@ -120,6 +120,9 @@ the linked document, and the ones most worth a second look are repeated in
 | A83 | lone `\r` in positions           | not a line break, as for nginx; editors normalise line endings (language-server.md, was D47, 2026-12-12)                                                              |
 | A84 | extension publishing             | VSIX files go to GitHub releases and CI artifacts only; Marketplace and Open VSX later (nginx-conf-lang-vscode `docs/design.md`, 2026-12-12)                          |
 | A85 | which files the extension claims | the filename patterns only, no content heuristics; other files get the language through "Change Language Mode" (nginx-conf-lang-vscode `docs/design.md`, 2026-12-12)  |
+| A86 | `fmt` lookup for a link          | from the directory of the file the link leads to, so a file formats the same under any name (formatter.md, was D65, 2026-12-12)                                       |
+| A87 | invalid settings in `fmt`        | the file's errors once, at their positions, then each file it covers as not formatted; warnings not shown (formatter.md, was D66)                                     |
+| A88 | blank lines in a Lua body        | only spaces, tabs and `\r`: blank for rule 38, not part of the common indentation, not moved (formatter.md, was D67, 2026-12-12)                                      |
 
 ### Default (overrule freely)
 
@@ -184,6 +187,3 @@ the linked document, and the ones most worth a second look are repeated in
 | D62 | `nginx-conf.json` parser     | `jsonc-parser` with only comments and trailing commas on; errors, type errors too, land on the token       | [language-server.md](language-server.md)         |
 | D63 | `nginx/status` shape         | one notification per open document, sent on change, `{ uri, settings: { file, health, message } }`         | [language-server.md](language-server.md)         |
 | D64 | which settings file, watched | innermost folder's, else walk up to `/`; relative-pattern watchers per directory, else `**/` glob          | [language-server.md](language-server.md)         |
-| D65 | `fmt` lookup for a link      | from the directory of the file the link leads to, so a file formats the same under any name                | [formatter.md](formatter.md)                     |
-| D66 | invalid settings in `fmt`    | the file's errors once, at their positions, then each file it covers as not formatted; warnings not shown  | [formatter.md](formatter.md)                     |
-| D67 | blank lines in a Lua body    | a line of only spaces, tabs and `\r` is blank for rule 38: not part of the common indentation, not moved   | [formatter.md](formatter.md)                     |

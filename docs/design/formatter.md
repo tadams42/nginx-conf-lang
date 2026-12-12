@@ -279,7 +279,7 @@ none is, it takes words past the width until one is.
     indentation of the block's contents, one level deeper than the directive. The rest of each
     line, the indentation of lines relative to each other, and blank lines are kept byte for byte.
     A line holding only spaces and tabs (and the `\r` of a CRLF) counts as blank, so it neither
-    takes part in the common indentation nor moves (D67).
+    takes part in the common indentation nor moves (A88).
     Only lines after the body's first line break count, so text on the `{` line never moves. A body
     on one line is unchanged.
     - A body containing `[[`, `[=`, `\z` or a backslash right before a line break is kept byte for
@@ -374,12 +374,12 @@ touch and how to report.
 Each file's settings come from the nearest `nginx-conf.json` found by walking up from the file's
 directory to the enclosing git repository root or the filesystem root, whichever comes first (D56).
 For a symbolic link that is the directory of the file it leads to, so `sites-enabled/example`
-formats like the file in `sites-available/` it points at (D65). Stdin is looked up from the
+formats like the file in `sites-available/` it points at (A86). Stdin is looked up from the
 `--stdin-filepath` directory, or the current directory without it. Only the `format` keys are
 used, and warnings about the file (editor-only keys) aren't shown. A file that can't be read or
 has errors is an error for the files it covers (exit code 2): its errors are reported once, as
 `nginx-conf.json:LINE:COLUMN: error: message`, then each file it covers as
-`PATH: error: not formatted, ... has errors` (D66).
+`PATH: error: not formatted, ... has errors` (A87).
 
 Directory search picks up `nginx.conf`, `*.conf`, `*.nginx`, `*.conf.template` and the files of
 standard nginx layouts (`sites-available/*`, `sites-enabled/*`, `conf.d/*`, `snippets/*`).
