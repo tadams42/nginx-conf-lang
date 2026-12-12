@@ -1,6 +1,6 @@
 //! The main loop: messages in, responses and notifications out, one at a time on this thread.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, VecDeque};
 use std::panic::{self, AssertUnwindSafe};
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
@@ -111,10 +111,9 @@ pub struct Server {
     documents:       HashMap<Uri, Document>,
     /// The diagnostics last published for each document.
     published:       HashMap<Uri, Vec<Diagnostic>>,
-    /// Documents whose diagnostics are due.
-    dirty:           HashSet<Uri>,
-    /// When to compute them.
-    deadline:        Option<Instant>,
+    /// Documents whose diagnostics are due, and when: each document has its own time, so edits
+    /// to one don't hold back another's.
+    due:             HashMap<Uri, Instant>,
     /// Messages received and not yet handled.
     queue:           VecDeque<Message>,
     next_id:         i32,
@@ -136,8 +135,7 @@ impl Server {
             settings,
             documents: HashMap::new(),
             published: HashMap::new(),
-            dirty: HashSet::new(),
-            deadline: None,
+            due: HashMap::new(),
             queue: VecDeque::new(),
             next_id: 0,
             config_request: None,
@@ -152,7 +150,7 @@ impl Server {
         self.on_initialized();
         loop {
             if self.queue.is_empty() {
-                let received = match self.deadline {
+                let received = match self.deadline() {
                     Some(deadline) => receiver.recv_deadline(deadline),
                     None => {
                         receiver
@@ -192,7 +190,7 @@ impl Server {
                 Message::Response(response) => self.on_response(response),
             }
             if self
-                .deadline
+                .deadline()
                 .is_some_and(|deadline| deadline <= Instant::now())
             {
                 self.publish_diagnostics();
@@ -317,7 +315,7 @@ impl Server {
                 };
                 let uri = p.text_document.uri;
                 self.documents.remove(&uri);
-                self.dirty.remove(&uri);
+                self.due.remove(&uri);
                 if self.published.remove(&uri).is_some() {
                     self.send_diagnostics(uri, Vec::new(), None);
                 }
@@ -415,22 +413,29 @@ impl Server {
     }
 
     /// Marks `uri`'s diagnostics as due: at once for [`Duration::ZERO`] (a document opened,
-    /// settings changed), otherwise `delay` after the last edit, so typing postpones them until
-    /// the edits settle.
+    /// settings changed), otherwise `delay` after the document's last edit, so typing postpones
+    /// them until the edits settle. Other documents keep their times.
     fn schedule(&mut self, uri: Uri, delay: Duration) {
-        self.dirty.insert(uri);
         let at = Instant::now() + delay;
-        self.deadline = Some(if delay.is_zero() {
-            self.deadline.map_or(at, |deadline| deadline.min(at))
-        } else {
-            at
-        });
+        let due = self.due.entry(uri).or_insert(at);
+        *due = if delay.is_zero() { (*due).min(at) } else { at };
     }
 
+    /// When the next document's diagnostics are due.
+    fn deadline(&self) -> Option<Instant> { self.due.values().min().copied() }
+
+    /// Publishes the diagnostics of the documents that are due.
     fn publish_diagnostics(&mut self) {
-        self.deadline = None;
-        let dirty: Vec<Uri> = self.dirty.drain().collect();
-        for uri in dirty {
+        let now = Instant::now();
+        let mut ready = Vec::new();
+        self.due.retain(|uri, at| {
+            let is_due = *at <= now;
+            if is_due {
+                ready.push(uri.clone());
+            }
+            !is_due
+        });
+        for uri in ready {
             let Some(document) = self.documents.get(&uri) else {
                 continue;
             };

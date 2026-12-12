@@ -105,9 +105,10 @@ framework.
 - Requests that only read (hover, completion, goto, ...) run on the main thread against the
   current state. They take microseconds to low milliseconds, so the complexity of a worker pool
   and snapshots (rust-analyzer's approach) is not justified at the start.
-- Diagnostics are computed after edits settle: a 150 ms debounce timer that each edit restarts,
-  then one pass, then `publishDiagnostics` for files whose diagnostics changed. Opening a file or
-  changing the settings computes them at once.
+- Diagnostics are computed after edits settle: a 150 ms debounce timer per file that each edit to
+  that file restarts, then one pass, then `publishDiagnostics` if the file's diagnostics changed.
+  Typing in one file doesn't hold back another's. Opening a file or changing the settings computes
+  them at once.
 - `$/cancelRequest` is accepted and answered with `RequestCancelled` if the request has not
   started. Since requests finish quickly, nothing cancels mid-flight.
 - If profiling later shows a slow request (likely candidates: workspace symbols over many roots,

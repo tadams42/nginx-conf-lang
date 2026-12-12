@@ -137,13 +137,46 @@ impl Session {
         }
     }
 
-    fn open(&mut self, text: &str) {
+    fn open(&mut self, text: &str) { self.open_uri(URI, text); }
+
+    fn open_uri(&mut self, uri: &str, text: &str) {
         self.notify(
             "textDocument/didOpen",
             json!({ "textDocument": {
-                "uri": URI, "languageId": "nginx", "version": 1_i32, "text": text,
+                "uri": uri, "languageId": "nginx", "version": 1_i32, "text": text,
             }}),
         );
+    }
+
+    /// Replaces the whole text of `uri`.
+    fn replace(&mut self, uri: &str, version: i32, text: &str) {
+        self.notify(
+            "textDocument/didChange",
+            json!({
+                "textDocument": { "uri": uri, "version": version },
+                "contentChanges": [{ "text": text }],
+            }),
+        );
+    }
+
+    /// Keeps what the server has sent so far, without waiting.
+    fn poll(&mut self) {
+        while let Ok(message) = self.incoming.try_recv() {
+            match message {
+                Message::Notification(notification) => self.notified.push(notification),
+                Message::Request(request) => self.answer(&request),
+                Message::Response(other) => panic!("unexpected response {other:?}"),
+            }
+        }
+    }
+
+    /// Whether a `publishDiagnostics` for `uri` at `version` has arrived.
+    fn has_diagnostics(&self, uri: &str, version: i32) -> bool {
+        self.notified.iter().any(|n| {
+            n.method == "textDocument/publishDiagnostics"
+                && n.params["uri"] == json!(uri)
+                && n.params["version"] == json!(version)
+        })
     }
 
     /// Ends the session the way the protocol asks, and returns the exit code.
@@ -196,6 +229,32 @@ fn diagnostics_follow_edits_and_formatting_works() {
 
     session.notify("textDocument/didClose", json!({ "textDocument": { "uri": URI } }));
     assert_eq!(session.diagnostics(URI)["diagnostics"], json!([]));
+    assert_eq!(session.shut_down(), 0_i32);
+}
+
+#[test]
+fn typing_in_one_file_does_not_hold_back_another() {
+    const OTHER: &str = "file:///etc/nginx/conf.d/other.conf";
+    let mut session = Session::start(&json!({}), &Value::Null, Value::Null);
+    session.open("events {}\n");
+    session.open_uri(OTHER, "events {}\n");
+    session.diagnostics(URI);
+    session.diagnostics(OTHER);
+
+    // An edit to `URI`, then steady typing in `OTHER`, an edit every 30 ms for over a second.
+    // `URI`'s diagnostics are due 150 ms after its edit, while the typing goes on.
+    session.replace(URI, 2_i32, "events {\n");
+    let mut arrived = false;
+    for version in 2_i32..40_i32 {
+        session.replace(OTHER, version, "events {}\n# typing\n");
+        thread::sleep(Duration::from_millis(30));
+        session.poll();
+        if session.has_diagnostics(URI, 2_i32) {
+            arrived = true;
+            break;
+        }
+    }
+    assert!(arrived, "diagnostics held back until the typing stopped");
     assert_eq!(session.shut_down(), 0_i32);
 }
 
