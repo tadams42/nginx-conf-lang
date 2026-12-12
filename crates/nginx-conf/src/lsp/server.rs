@@ -324,7 +324,8 @@ impl Server {
         if request.method == RELOAD_WORKSPACE {
             tracing::info!("reloading the workspace");
             self.ws.reload();
-            let result = guard(RELOAD_WORKSPACE, || self.ensure_workspace())
+            // The `nginx-conf.json` files too: a full start over.
+            let result = guard(RELOAD_WORKSPACE, || self.refresh_projects())
                 .map(|()| serde_json::Value::Null)
                 .map_err(|message| error(ErrorCode::InternalError, message));
             self.send(response(id, result));

@@ -495,6 +495,53 @@ fn the_project_settings_file_is_read_and_reloaded() {
     });
     let status = session.wait_for("nginx/status", &document, |_| true);
     assert_eq!(status["settings"], json!({ "file": null, "health": "ok" }));
+
+    assert_eq!(session.shut_down(), 0_i32);
+}
+
+#[test]
+fn a_settings_file_created_later_or_changed_unannounced_is_read() {
+    let folder = tempfile::tempdir().unwrap();
+    let folder_uri = format!("file://{}", folder.path().display());
+    let settings_path = folder.path().join("nginx-conf.json");
+    let settings_uri = format!("{folder_uri}/nginx-conf.json");
+    let document = format!("{folder_uri}/conf/nginx.conf");
+    let capabilities = json!({ "workspace": { "didChangeWatchedFiles": {
+        "dynamicRegistration": true, "relativePatternSupport": true,
+    }}});
+    let (mut session, _) =
+        Session::start_in(&json!([folder_uri]), &capabilities, &Value::Null, Value::Null);
+    session.open_uri(&document, "\u{feff}http {");
+    session.wait_for("textDocument/publishDiagnostics", &document, |p| {
+        codes(p) == [("bom".to_owned(), 1), ("syntax".to_owned(), 1)]
+    });
+    let changed = |session: &mut Session, kind: i32| {
+        session.notify(
+            "workspace/didChangeWatchedFiles",
+            json!({ "changes": [{ "uri": settings_uri, "type": kind }] }),
+        );
+    };
+
+    // Created after startup: read when the watcher reports it.
+    std::fs::write(&settings_path, r#"{ "diagnostics": { "disabled": ["bom"] } }"#).unwrap();
+    changed(&mut session, 1_i32);
+    session.wait_for("textDocument/publishDiagnostics", &document, |p| {
+        codes(p) == [("syntax".to_owned(), 1)]
+    });
+    session.wait_for("nginx/status", &document, |s| {
+        s["settings"] == json!({ "file": settings_uri, "health": "ok" })
+    });
+
+    // Changed with no event (a client that missed it): `nginx/reloadWorkspace` reads it again.
+    std::fs::write(
+        &settings_path,
+        r#"{ "diagnostics": { "disabled": ["bom"], "severity": { "syntax": "hint" } } }"#,
+    )
+    .unwrap();
+    assert_eq!(session.request("nginx/reloadWorkspace", Value::Null), Value::Null);
+    session.wait_for("textDocument/publishDiagnostics", &document, |p| {
+        codes(p) == [("syntax".to_owned(), 4)]
+    });
     assert_eq!(session.shut_down(), 0_i32);
 }
 

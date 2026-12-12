@@ -369,7 +369,7 @@ relying on matching versions.
 | `nginx/simulateRequest` | request      | see below                                                                                                                            |
 | `nginx/roots`           | request      | → roots, their include graphs, orphan files with inferred contexts                                                                   |
 | `nginx/status`          | notification | server → client, per open document: its settings file and that file's health, its roots and context (see below)                      |
-| `nginx/reloadWorkspace` | request      | no params → `null`, once every folder is scanned again and every file read again                                                     |
+| `nginx/reloadWorkspace` | request      | no params → `null`, once every folder is scanned again and every file, `nginx-conf.json` files included, read again (A103)           |
 
 ### `nginx/status`
 
