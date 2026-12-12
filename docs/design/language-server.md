@@ -36,7 +36,7 @@ comes later. Milestones are in [roadmap.md](roadmap.md).
 Position encoding: the server offers UTF-8 through `general.positionEncodings` when the client lists
 it, and falls back to UTF-16 (which VS Code uses). Conversions go through `line-index`, in the
 library's `text` module. Only `\n` ends a line there, as for nginx: the protocol also counts a lone
-`\r`, but editors normalise line endings, so it doesn't occur (D47). Positions past the end of a
+`\r`, but editors normalise line endings, so it doesn't occur (A83). Positions past the end of a
 line or of the text are clamped, never an error.
 
 Text sync: incremental. Edits are applied to the stored text in order, each to the text the one

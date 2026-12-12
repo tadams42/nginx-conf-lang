@@ -61,7 +61,7 @@ The formatter is useful on its own, so this can be released before the server ex
 - left over from M3: `nginx-conf --version` also prints the nginx version range of the embedded
   database ([language-server.md](language-server.md), "Logging"), and `--version --verbose` prints
   the licence notices ([cli.md](cli.md), "Licence notice"). The crate licences are generated only
-  at release time (A73), so printing them means generating them at build time
+  at release time (A73), so printing them means generating them at build time (D57)
 
 ## M5. Cross-references
 

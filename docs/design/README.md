@@ -117,6 +117,7 @@ the linked document, and the ones most worth a second look are repeated in
 | A80 | when formatter options land      | session S18, after S10 builds `nginx-conf.json` loading, in M4 (implementation-plan.md, 2026-12-12)                                                                   |
 | A81 | nginx facts in handlers          | in the library's `analysis`, not the binary: target version and modules, argument words, what a position points at (architecture.md, 2026-12-12)                      |
 | A82 | optional release target          | a failed `win32-arm64` build is left out of the release and named in its notes; any other failure stops it (vscode-integration.md, 2026-12-12)                        |
+| A83 | lone `\r` in positions           | not a line break, as for nginx; editors normalise line endings (language-server.md, was D47, 2026-12-12)                                                              |
 
 ### Default (overrule freely)
 
@@ -164,7 +165,6 @@ the linked document, and the ones most worth a second look are repeated in
 | D44 | file context before M4       | a file's top level: the contexts where all its top-level directives are allowed; any if nothing tells      | [language-server.md](language-server.md)         |
 | D45 | formatting with errors       | the server returns no edits and no error for syntax errors; a formatter bug is an error response           | [language-server.md](language-server.md)         |
 | D46 | settings in the library      | `settings` module shared with the CLI; `null` is unset; an unreadable object is logged and ignored         | [language-server.md](language-server.md)         |
-| D47 | lone `\r` in positions       | not a line break, as for nginx; editors normalise line endings                                             | [language-server.md](language-server.md)         |
 | D48 | token types before M5        | `number`, `enumMember` (`on`/`off`) and `regexp` from the token's shape and position, not the database     | [language-server.md](language-server.md)         |
 | D49 | default target version       | the newest stable release known (even minor); a removed directive is offered while the target predates it  | [language-server.md](language-server.md)         |
 | D50 | settings schema dialect      | JSON Schema draft 7; no `"default": null`, which completion would insert                                   | [language-server.md](language-server.md)         |
@@ -174,3 +174,5 @@ the linked document, and the ones most worth a second look are repeated in
 | D54 | tabs and width               | a level counts `indentWidth` columns, tab or not; alignment padding is always spaces                       | [formatter.md](formatter.md)                     |
 | D55 | Lua shift guard              | a body with `[[`, `[=`, `\z` or `\` before a line break keeps its indentation                              | [formatter.md](formatter.md)                     |
 | D56 | `fmt` settings lookup        | per file, walking up to the git or filesystem root; stdin from `--stdin-filepath`                          | [formatter.md](formatter.md)                     |
+| D57 | `--version` extras           | the nginx range and `--verbose` notices wait for M4: crate licences are generated at release only          | [roadmap.md](roadmap.md)                         |
+| D58 | `schemars` in the library    | a normal dependency, since `Settings` derives the schema; unused code is dropped from the binary           | [language-server.md](language-server.md)         |
