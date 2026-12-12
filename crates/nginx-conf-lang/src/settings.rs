@@ -1,12 +1,14 @@
 //! The settings of the language server and the checks (`language-server.md`, "Settings").
 //!
 //! One JSON object, from the editor (`initializationOptions`, `workspace/configuration`) and later
-//! from `nginx-conf.json`. Every key is optional and `null` means "not set", because VS Code
-//! reports a declared default for every key the user never set. [`Settings::merge`] lays one
-//! source over another, so built-in defaults apply only where no source sets a key.
+//! from `nginx-conf.json` ([`project`]). Every key is optional and `null` means "not set", because
+//! VS Code reports a declared default for every key the user never set. [`Settings::merge`] lays
+//! one source over another, so built-in defaults apply only where no source sets a key.
 //!
 //! [`json_schema`] derives the schema of `nginx-conf.json` from these types. It is committed at the
 //! repository root as `nginx-conf.schema.json`, and a test fails when that file is out of date.
+
+pub mod project;
 
 use std::collections::BTreeMap;
 
@@ -175,6 +177,14 @@ fn merge_map<V>(
 }
 
 impl Settings {
+    /// The settings in effect: built-in defaults, then the project file, then the editor's
+    /// settings (`initializationOptions` with `workspace/configuration` laid over them), later
+    /// sources winning per key (`language-server.md`, "Precedence").
+    #[must_use]
+    pub fn effective(project: Option<&Self>, editor: &Self) -> Self {
+        project.cloned().unwrap_or_default().merge(editor.clone())
+    }
+
     /// `over` laid over `self`: each key `over` sets wins, lists replace as a whole, and objects
     /// (`pathMappings`, `diagnostics.severity`) merge per entry.
     #[must_use]
@@ -294,6 +304,50 @@ mod tests {
         assert_eq!(mappings["/etc/nginx"], "deploy");
         assert_eq!(mappings["/srv"], "web");
         assert!(!merged.is_enabled("bom"));
+    }
+
+    /// Each key on its own: set in the project file only, in the editor only, and in both.
+    #[test]
+    fn editor_settings_win_over_the_project_file_per_key() {
+        let keys = [
+            ("roots", json!(["project.conf"]), json!(["editor.conf"])),
+            ("pathMappings", json!({ "/a": "project" }), json!({ "/a": "editor" })),
+            ("version", json!("1.24"), json!("1.26")),
+            ("modules", json!(["lua"]), json!(["headers-more"])),
+            ("extraDirectives", json!(["p.toml"]), json!(["e.toml"])),
+            ("checkPaths", json!(false), json!(true)),
+            (
+                "diagnostics",
+                json!({ "disabled": ["bom"] }),
+                json!({ "disabled": ["syntax"] }),
+            ),
+            (
+                "diagnostics",
+                json!({ "severity": { "bom": "hint" } }),
+                json!({ "severity": { "bom": "info" } }),
+            ),
+            ("lints", json!({ "enable": false }), json!({ "enable": true })),
+        ];
+        for (key, in_project, in_editor) in keys {
+            let project = settings(json!({ key: in_project }));
+            let editor = settings(json!({ key: in_editor }));
+            assert_eq!(
+                Settings::effective(Some(&project), &Settings::default()),
+                project,
+                "{key} from the project file"
+            );
+            assert_eq!(Settings::effective(None, &editor), editor, "{key} from the editor");
+            assert_eq!(
+                Settings::effective(Some(&project), &editor),
+                editor,
+                "{key} from both: the editor's"
+            );
+            assert_eq!(
+                Settings::effective(Some(&project), &settings(json!({ key: null }))),
+                project,
+                "{key} null in the editor is not set"
+            );
+        }
     }
 
     #[test]

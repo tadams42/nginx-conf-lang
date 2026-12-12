@@ -10,6 +10,7 @@ mod document;
 mod folding;
 mod formatting;
 mod hover;
+mod project;
 mod semantic_tokens;
 mod server;
 mod symbols;
@@ -26,7 +27,8 @@ use lsp_types::{
     ClientCapabilities, CompletionOptions, HoverProviderCapability, InitializeParams,
     InitializeResult, OneOf, PositionEncodingKind, SemanticTokensFullOptions,
     SemanticTokensOptions, SemanticTokensServerCapabilities, ServerCapabilities, ServerInfo,
-    TextDocumentSyncCapability, TextDocumentSyncKind, TextDocumentSyncOptions,
+    TextDocumentSyncCapability, TextDocumentSyncKind, TextDocumentSyncOptions, Uri,
+    WorkspaceFoldersServerCapabilities, WorkspaceServerCapabilities,
 };
 use nginx_conf_lang::settings::Settings;
 use nginx_conf_lang::text::Encoding;
@@ -52,12 +54,17 @@ pub struct Client {
     pub related_information:    bool,
     /// `labelDetails` in completion items.
     pub label_details:          bool,
+    /// Registering for `workspace/didChangeWatchedFiles` at run time.
+    pub watch_files:            bool,
+    /// Relative patterns in file watchers, which can watch outside the workspace folders.
+    pub relative_patterns:      bool,
 }
 
 impl Client {
     fn new(caps: &ClientCapabilities) -> Self {
         let workspace = caps.workspace.as_ref();
         let text = caps.text_document.as_ref();
+        let watched = workspace.and_then(|w| w.did_change_watched_files.as_ref());
         let completion_item = text
             .and_then(|t| t.completion.as_ref())
             .and_then(|c| c.completion_item.as_ref());
@@ -74,6 +81,8 @@ impl Client {
                 == Some(true),
             label_details:          completion_item.and_then(|c| c.label_details_support)
                 == Some(true),
+            watch_files:            watched.and_then(|w| w.dynamic_registration) == Some(true),
+            relative_patterns:      watched.and_then(|w| w.relative_pattern_support) == Some(true),
         }
     }
 }
@@ -114,6 +123,15 @@ fn capabilities(encoding: Encoding) -> ServerCapabilities {
         )),
         completion_provider: Some(CompletionOptions::default()),
         hover_provider: Some(HoverProviderCapability::Simple(true)),
+        workspace: Some(WorkspaceServerCapabilities {
+            workspace_folders: Some(WorkspaceFoldersServerCapabilities {
+                supported:            Some(true),
+                change_notifications: Some(OneOf::Left(true)),
+            }),
+            file_operations:   None,
+        }),
+        // The custom notifications and requests, so a client can check for them (A16).
+        experimental: Some(serde_json::json!({ project::STATUS: true })),
         ..ServerCapabilities::default()
     }
 }
@@ -134,6 +152,18 @@ fn init_logging(log_file: Option<&Path>) -> Result<(), String> {
         None => builder.with_writer(std::io::stderr).try_init(),
     };
     result.map_err(|error| error.to_string())
+}
+
+/// The workspace folders, or the root of an editor that only knows one.
+fn workspace_folders(params: &InitializeParams) -> Vec<Uri> {
+    if let Some(folders) = &params.workspace_folders {
+        return folders.iter().map(|f| f.uri.clone()).collect();
+    }
+    #[expect(
+        deprecated,
+        reason = "the fallback for editors without workspace folders"
+    )]
+    params.root_uri.iter().cloned().collect()
 }
 
 /// Runs the server until the editor ends the session.
@@ -174,12 +204,14 @@ fn serve(connection: &Connection) -> Result<ExitCode, Box<dyn std::error::Error>
         }),
     };
     connection.initialize_finish(id, serde_json::to_value(result)?)?;
+    let folders = workspace_folders(&params);
     let settings = params
         .initialization_options
         .map_or_else(Settings::default, |options| {
             server::read_settings(options).unwrap_or_default()
         });
-    tracing::info!("initialized: {encoding:?} positions, {client:?}");
-    let mut server = server::Server::new(connection.sender.clone(), encoding, client, settings);
+    tracing::info!("initialized: {encoding:?} positions, {client:?}, folders {folders:?}");
+    let mut server =
+        server::Server::new(connection.sender.clone(), encoding, client, settings, &folders);
     Ok(server.run(&connection.receiver))
 }

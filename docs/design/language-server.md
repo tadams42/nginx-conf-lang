@@ -316,8 +316,28 @@ relying on matching versions.
 | `nginx/resolvedConfig`  | request      | `{ root }` → full text of the resolved config with `# --- from file:line ---` markers, plus a source map so the client can jump back |
 | `nginx/simulateRequest` | request      | see below                                                                                                                            |
 | `nginx/roots`           | request      | → roots, their include graphs, orphan files with inferred contexts                                                                   |
-| `nginx/status`          | notification | server → client: current file's root and context, loading/health state                                                               |
+| `nginx/status`          | notification | server → client, per open document: its settings file and that file's health; root and context from M4 (see below)                   |
 | `nginx/reloadWorkspace` | request      | rescan roots and re-read every file                                                                                                  |
+
+### `nginx/status`
+
+The server can't know which document the editor shows, so it describes each open document in its
+own notification, sent when the document opens and whenever what it says changes. The editor keeps
+the last one per document and shows the active document's (D63).
+
+```jsonc
+{
+  "uri": "file:///srv/site/conf/nginx.conf",
+  "settings": {
+    "file": "file:///srv/site/nginx-conf.json", // null when no settings file covers the document
+    "health": "error", // "ok", "warning" (keys ignored) or "error"
+    "message": "nginx-conf.json has an error and is ignored: invalid type: string \"bom\", expected a sequence",
+  },
+}
+```
+
+`message` is there only when `health` isn't `ok`. The workspace model adds the document's root and
+context next to `settings`.
 
 ### Request simulator
 
@@ -409,14 +429,17 @@ editor. The server and the CLI therefore also read `nginx-conf.json`:
 }
 ```
 
-**Where it is found.** At the top of each workspace folder. For files opened outside any workspace
-folder (`/etc/nginx` over Remote-SSH), the nearest `nginx-conf.json` walking up from the file's
-directory, so `/etc/nginx/nginx-conf.json` works. Nested files inside a workspace folder are not
-read. A monorepo with several nginx setups lists all of them under `roots` in the one file.
+**Where it is found.** At the top of each workspace folder. A document in nested folders uses the
+innermost folder's file, and no other, even when that file doesn't exist. For files opened outside
+any workspace folder (`/etc/nginx` over Remote-SSH), the nearest `nginx-conf.json` walking up from
+the file's directory to the filesystem root, so `/etc/nginx/nginx-conf.json` works (D64). Nested
+files inside a workspace folder are not read. A monorepo with several nginx setups lists all of them under `roots` in the one file.
 Per-root overrides (a different `version` for one root) are not supported yet.
 
 **Format.** JSON with comments and trailing commas allowed, since people want to note why a
-diagnostic is disabled. Relative paths (`roots`, `pathMappings` values, `extraDirectives`) resolve
+diagnostic is disabled. Nothing else from JSON5 (single quotes, unquoted keys, hex numbers): the
+server accepts the files VS Code's `jsonc` mode and the schema accept (D62). A file holding no
+value (empty, or only comments) sets nothing. Relative paths (`roots`, `pathMappings` values, `extraDirectives`) resolve
 against the directory holding the file.
 
 **Which keys.** The project keys: `roots`, `pathMappings`, `version`, `modules`,
@@ -432,10 +455,15 @@ declared defaults for unset keys, so the extension declares every project key wi
 default, and the server treats `null` as "not set". Objects (`pathMappings`,
 `diagnostics.severity`) merge per entry. Lists replace as a whole.
 
-**Reloading.** The server watches the file through `workspace/didChangeWatchedFiles` and re-reads
-it on change. A file that fails to parse or validate gets diagnostics on itself and a warning in
-`nginx/status`, and the server carries on as if the file didn't exist. The status notification
-also names the settings file in effect, so "why is this diagnostic off?" has a visible answer.
+**Reloading.** The server watches the file through `workspace/didChangeWatchedFiles`, registered
+dynamically, and re-reads it on change. With relative patterns it watches `nginx-conf.json` in each
+workspace folder and each directory a walk up looked in. Without them it watches
+`**/nginx-conf.json`, which editors apply inside the workspace folders only, so a file outside them
+is read again only when a document opens or closes (D64). A file that fails to parse or validate
+gets an error on itself, at the offending token, and `health: "error"` in `nginx/status`, and the
+server carries on as if the file didn't exist. An editor-only key gets a warning on itself and
+`health: "warning"`, and the rest of the file applies. The status notification also names the
+settings file in effect, so "why is this diagnostic off?" has a visible answer.
 
 **Schema.** The Rust settings struct derives a JSON Schema (`schemars`, draft 7). The schema is
 committed as `nginx-conf.schema.json` at the repository root, attached to releases, and contributed

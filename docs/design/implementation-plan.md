@@ -140,7 +140,7 @@ Update the status column at the end of each session.
 | S8  | server skeleton                                                   | M3      | S3, S5, S7 | done   |
 | S9  | release workflow                                                  | M3      | S8         | done   |
 | X1  | extension repo: skeleton (own repository)                         | -       | S9         | done   |
-| S19 | project settings file: `nginx-conf.json` lookup, merge, reload    | M4      | S8         | todo   |
+| S19 | project settings file: `nginx-conf.json` lookup, merge, reload    | M4      | S8         | done   |
 | S18 | formatter options: settings, `fmt` flags, Lua bodies shifted      | M4      | S19        | todo   |
 | X2  | extension: formatter settings, pinned server bumped               | -       | S18        | todo   |
 | S10 | workspace model: roots, include graph, contexts, `nginx/status`   | M4      | S19        | todo   |
@@ -258,7 +258,7 @@ to `format`, replacing `INDENT` and `WIDTH`. The safety net's rule for shifted L
 test and fuzz target with random options, corpus under tabs and width 80. The `format` keys in
 `Settings`, with the reversed precedence, and the regenerated schema. `textDocument/formatting`
 resolves the options per document. `fmt`'s flags, `--config`, `--no-config` and per-file settings
-lookup. Then tell the extension: its `null`-default declarations need the three new keys (X2).
+lookup (S19 left `project::Lookup` in the binary for it, unused so far). Then tell the extension: its `null`-default declarations need the three new keys (X2).
 Last, offer to cut a release candidate for the extension to pin.
 
 **X2. Extension formatter settings** (run in the extension's own repository). Docs: its

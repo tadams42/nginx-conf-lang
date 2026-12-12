@@ -54,6 +54,8 @@ impl Fixture {
                 snippets:               true,
                 related_information:    true,
                 label_details:          true,
+                watch_files:            true,
+                relative_patterns:      true,
             },
             settings:  &self.settings,
             db:        database(),

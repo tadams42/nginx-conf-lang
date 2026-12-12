@@ -181,3 +181,6 @@ the linked document, and the ones most worth a second look are repeated in
 | D59 | extension id                 | `tadams42.nginx-conf-lang`: the publisher of the author's other extension, the repository's name           | [vscode-integration.md](vscode-integration.md)   |
 | D60 | schema in the extension      | the pinned release's `nginx-conf.schema.json` is bundled in the VSIX, not fetched by URL                   | [vscode-integration.md](vscode-integration.md)   |
 | D61 | VS Code version floor        | `^1.91.0`, the floor of `vscode-languageclient` 12                                                         | [vscode-integration.md](vscode-integration.md)   |
+| D62 | `nginx-conf.json` parser     | `jsonc-parser` with only comments and trailing commas on; errors, type errors too, land on the token       | [language-server.md](language-server.md)         |
+| D63 | `nginx/status` shape         | one notification per open document, sent on change, `{ uri, settings: { file, health, message } }`         | [language-server.md](language-server.md)         |
+| D64 | which settings file, watched | innermost folder's, else walk up to `/`; relative-pattern watchers per directory, else `**/` glob          | [language-server.md](language-server.md)         |

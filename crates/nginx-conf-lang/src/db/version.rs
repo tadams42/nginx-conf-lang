@@ -60,8 +60,23 @@ impl FromStr for Version {
 
 impl<'de> serde::Deserialize<'de> for Version {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let text = <std::borrow::Cow<'de, str>>::deserialize(deserializer)?;
-        text.parse().map_err(serde::de::Error::custom)
+        deserializer.deserialize_str(VersionVisitor)
+    }
+}
+
+/// Parses inside `visit_str`, so a deserializer that tracks positions (`jsonc-parser`) puts the
+/// error on the string itself.
+struct VersionVisitor;
+
+impl serde::de::Visitor<'_> for VersionVisitor {
+    type Value = Version;
+
+    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("a version such as \"1.26\"")
+    }
+
+    fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Version, E> {
+        v.parse().map_err(E::custom)
     }
 }
 

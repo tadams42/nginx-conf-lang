@@ -4,6 +4,7 @@
 
 mod fmt;
 mod lsp;
+mod project;
 
 use std::path::PathBuf;
 use std::process::ExitCode;

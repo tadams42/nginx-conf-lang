@@ -31,10 +31,20 @@ struct Session {
     notified: Vec<Notification>,
     /// The settings to answer `workspace/configuration` with.
     settings: Value,
+    /// Requests from the server, in order.
+    requests: Vec<Request>,
 }
 
 impl Session {
     fn start(capabilities: &Value, options: &Value, settings: Value) -> Self {
+        Self::start_in(&Value::Null, capabilities, options, settings).0
+    }
+
+    /// Starts a server with workspace folders `folders` (a list of URIs, or `null`), and returns
+    /// it with the `initialize` result.
+    fn start_in(
+        folders: &Value, capabilities: &Value, options: &Value, settings: Value,
+    ) -> (Self, Value) {
         let mut child = Command::new(env!("CARGO_BIN_EXE_nginx-conf"))
             .arg("lsp")
             .env("NGINX_CONF_LOG", "debug")
@@ -61,17 +71,23 @@ impl Session {
             next_id: 0,
             notified: Vec::new(),
             settings,
+            requests: Vec::new(),
         };
+        let folders = folders.as_array().map(|uris| {
+            uris.iter()
+                .map(|uri| json!({ "uri": uri, "name": "folder" }))
+                .collect::<Vec<_>>()
+        });
         let result = session.request(
             "initialize",
             json!({
                 "capabilities": capabilities, "processId": null, "rootUri": null,
-                "initializationOptions": options,
+                "initializationOptions": options, "workspaceFolders": folders,
             }),
         );
         assert!(result["capabilities"]["documentFormattingProvider"] == json!(true));
         session.notify("initialized", json!({}));
-        session
+        (session, result)
     }
 
     fn send(&mut self, message: &Message) {
@@ -96,6 +112,7 @@ impl Session {
             _ => Value::Null,
         };
         self.send(&Response::new_ok(request.id.clone(), result).into());
+        self.requests.push(request.clone());
     }
 
     /// Sends a request and waits for its response, answering the server's own requests and
@@ -128,6 +145,28 @@ impl Session {
             });
             if let Some(index) = kept {
                 return self.notified.remove(index).params;
+            }
+            match self.receive() {
+                Message::Notification(notification) => self.notified.push(notification),
+                Message::Request(request) => self.answer(&request),
+                Message::Response(other) => panic!("unexpected response {other:?}"),
+            }
+        }
+    }
+
+    /// The next `method` notification about `uri` for which `wanted` holds. Earlier ones about
+    /// `uri` are dropped.
+    fn wait_for(&mut self, method: &str, uri: &str, wanted: impl Fn(&Value) -> bool) -> Value {
+        loop {
+            while let Some(index) = self
+                .notified
+                .iter()
+                .position(|n| n.method == method && n.params["uri"] == json!(uri))
+            {
+                let params = self.notified.remove(index).params;
+                if wanted(&params) {
+                    return params;
+                }
             }
             match self.receive() {
                 Message::Notification(notification) => self.notified.push(notification),
@@ -343,4 +382,141 @@ fn utf8_positions_when_offered() {
         .write(&mut stdin)
         .unwrap();
     assert_eq!(child.wait().unwrap().code(), Some(1_i32));
+}
+
+/// The codes and severities of a `publishDiagnostics`.
+fn codes(published: &Value) -> Vec<(String, i64)> {
+    published["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| {
+            (
+                d["code"].as_str().unwrap_or_default().to_owned(),
+                d["severity"].as_i64().unwrap(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn the_project_settings_file_is_read_and_reloaded() {
+    let folder = tempfile::tempdir().unwrap();
+    let folder_uri = format!("file://{}", folder.path().display());
+    let settings_path = folder.path().join("nginx-conf.json");
+    let settings_uri = format!("{folder_uri}/nginx-conf.json");
+    let document = format!("{folder_uri}/conf/nginx.conf");
+    std::fs::write(
+        &settings_path,
+        "{\n  // the BOM is fine here\n  \"diagnostics\": { \"disabled\": [\"bom\"] },\n}\n",
+    )
+    .unwrap();
+
+    let capabilities = json!({ "workspace": { "didChangeWatchedFiles": {
+        "dynamicRegistration": true, "relativePatternSupport": true,
+    }}});
+    let (mut session, result) =
+        Session::start_in(&json!([folder_uri]), &capabilities, &Value::Null, Value::Null);
+    assert_eq!(result["capabilities"]["experimental"]["nginx/status"], json!(true));
+
+    session.open_uri(&document, "\u{feff}http {");
+    let published = session.diagnostics(&document);
+    assert_eq!(codes(&published), [("syntax".to_owned(), 1)], "bom off");
+    let status = session.wait_for("nginx/status", &document, |_| true);
+    assert_eq!(status["settings"], json!({ "file": settings_uri, "health": "ok" }));
+    // The folder's file is watched.
+    let watchers: Vec<Value> = session
+        .requests
+        .iter()
+        .filter(|r| r.method == "client/registerCapability")
+        .flat_map(|r| r.params["registrations"].as_array().unwrap().clone())
+        .filter(|r| r["method"] == json!("workspace/didChangeWatchedFiles"))
+        .flat_map(|r| r["registerOptions"]["watchers"].as_array().unwrap().clone())
+        .collect();
+    assert_eq!(
+        watchers,
+        [
+            json!({ "globPattern": { "baseUri": format!("{folder_uri}/"), "pattern": "nginx-conf.json" } })
+        ]
+    );
+
+    let changed = |session: &mut Session, kind: i32| {
+        session.notify(
+            "workspace/didChangeWatchedFiles",
+            json!({ "changes": [{ "uri": settings_uri, "type": kind }] }),
+        );
+    };
+
+    // An invalid file: an error on the file, and the document as if there were no file.
+    let invalid = r#"{ "diagnostics": { "disabled": "bom" } }"#;
+    std::fs::write(&settings_path, invalid).unwrap();
+    changed(&mut session, 2_i32);
+    let on_file = session.diagnostics(&settings_uri);
+    let errors = on_file["diagnostics"].as_array().unwrap();
+    assert_eq!(errors.len(), 1, "{on_file}");
+    assert_eq!(errors[0]["severity"], json!(1_i32));
+    let at = i64::try_from(invalid.find("\"bom\"").unwrap()).unwrap();
+    assert_eq!(errors[0]["range"]["start"]["character"], json!(at), "on the value");
+    session.wait_for("textDocument/publishDiagnostics", &document, |p| codes(p).len() == 2);
+    let status = session.wait_for("nginx/status", &document, |_| true);
+    assert_eq!(status["settings"]["health"], json!("error"));
+    assert!(
+        status["settings"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("ignored"),
+        "{status}"
+    );
+
+    // Valid, with an editor-only key: a warning, and the rest applies.
+    std::fs::write(
+        &settings_path,
+        r#"{ "inlayHints": {}, "diagnostics": { "severity": { "syntax": "hint" } } }"#,
+    )
+    .unwrap();
+    changed(&mut session, 2_i32);
+    let on_file = session.diagnostics(&settings_uri);
+    let warnings = on_file["diagnostics"].as_array().unwrap();
+    assert_eq!(warnings.len(), 1, "{on_file}");
+    assert_eq!(warnings[0]["severity"], json!(2_i32));
+    session.wait_for("textDocument/publishDiagnostics", &document, |p| {
+        codes(p) == [("bom".to_owned(), 1), ("syntax".to_owned(), 4)]
+    });
+    let status = session.wait_for("nginx/status", &document, |_| true);
+    assert_eq!(status["settings"]["health"], json!("warning"));
+
+    // Deleted: the diagnostics on it are cleared, and the document has no settings file.
+    std::fs::remove_file(&settings_path).unwrap();
+    changed(&mut session, 3_i32);
+    assert_eq!(session.diagnostics(&settings_uri)["diagnostics"], json!([]));
+    session.wait_for("textDocument/publishDiagnostics", &document, |p| {
+        codes(p) == [("bom".to_owned(), 1), ("syntax".to_owned(), 1)]
+    });
+    let status = session.wait_for("nginx/status", &document, |_| true);
+    assert_eq!(status["settings"], json!({ "file": null, "health": "ok" }));
+    assert_eq!(session.shut_down(), 0_i32);
+}
+
+#[test]
+fn editor_settings_win_over_the_project_file() {
+    // The file makes `syntax` a hint and turns `bom` off. The editor makes `syntax` a warning
+    // and leaves `diagnostics.disabled` unset, so the file's value stays.
+    let folder = tempfile::tempdir().unwrap();
+    let folder_uri = format!("file://{}", folder.path().display());
+    std::fs::write(
+        folder.path().join("nginx-conf.json"),
+        r#"{ "diagnostics": { "disabled": ["bom"], "severity": { "syntax": "hint" } } }"#,
+    )
+    .unwrap();
+    let document = format!("{folder_uri}/nginx.conf");
+    let capabilities = json!({ "workspace": { "configuration": true } });
+    let editor =
+        json!({ "diagnostics": { "disabled": null, "severity": { "syntax": "warning" } } });
+    let (mut session, _) =
+        Session::start_in(&json!([folder_uri]), &capabilities, &Value::Null, editor);
+    session.open_uri(&document, "\u{feff}http {");
+    session.wait_for("textDocument/publishDiagnostics", &document, |p| {
+        codes(p) == [("syntax".to_owned(), 2)]
+    });
+    assert_eq!(session.shut_down(), 0_i32);
 }

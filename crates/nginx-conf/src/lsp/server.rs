@@ -8,24 +8,28 @@ use std::time::{Duration, Instant};
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
 use lsp_server::{ErrorCode, Message, Notification, Request, RequestId, Response, ResponseError};
 use lsp_types::notification::{
-    Cancel, DidChangeConfiguration, DidChangeTextDocument, DidCloseTextDocument,
-    DidOpenTextDocument, Exit, Notification as _, PublishDiagnostics,
+    Cancel, DidChangeConfiguration, DidChangeTextDocument, DidChangeWatchedFiles,
+    DidChangeWorkspaceFolders, DidCloseTextDocument, DidOpenTextDocument, Exit, Notification as _,
+    PublishDiagnostics,
 };
 use lsp_types::request::{
     Completion, DocumentSymbolRequest, FoldingRangeRequest, Formatting, HoverRequest,
     RegisterCapability, Request as _, SemanticTokensFullRequest, Shutdown, WorkspaceConfiguration,
 };
 use lsp_types::{
-    ConfigurationItem, ConfigurationParams, Diagnostic, NumberOrString, PublishDiagnosticsParams,
-    Registration, RegistrationParams, Uri,
+    ConfigurationItem, ConfigurationParams, Diagnostic, DidChangeWatchedFilesRegistrationOptions,
+    FileSystemWatcher, GlobPattern, NumberOrString, OneOf, PublishDiagnosticsParams, Registration,
+    RegistrationParams, RelativePattern, Uri,
 };
 use nginx_conf_lang::db::{Database, database};
 use nginx_conf_lang::settings::Settings;
+use nginx_conf_lang::settings::project::FILE_NAME;
 use nginx_conf_lang::text::Encoding;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use super::document::Document;
+use super::project::{Projects, STATUS, StatusParams};
 use super::{
     Client, completion, diagnostics, folding, formatting, hover, semantic_tokens, symbols,
 };
@@ -106,8 +110,17 @@ pub struct Server {
     init_settings:   Settings,
     /// From `workspace/configuration` or `workspace/didChangeConfiguration`.
     editor_settings: Settings,
-    /// The two merged, the editor's winning.
+    /// The two merged, the editor's winning: the settings of a document no `nginx-conf.json`
+    /// covers.
     settings:        Settings,
+    /// The `nginx-conf.json` files.
+    projects:        Projects,
+    /// The settings in effect for each open document: its project file's, under `settings`.
+    effective:       HashMap<Uri, Settings>,
+    /// The `nginx/status` last sent for each open document.
+    statuses:        HashMap<Uri, StatusParams>,
+    /// Whether `**/nginx-conf.json` is watched, for editors without relative patterns.
+    glob_watched:    bool,
     documents:       HashMap<Uri, Document>,
     /// The diagnostics last published for each document.
     published:       HashMap<Uri, Vec<Diagnostic>>,
@@ -125,6 +138,7 @@ pub struct Server {
 impl Server {
     pub fn new(
         sender: Sender<Message>, encoding: Encoding, client: Client, settings: Settings,
+        folders: &[Uri],
     ) -> Self {
         Self {
             sender,
@@ -133,6 +147,10 @@ impl Server {
             init_settings: settings.clone(),
             editor_settings: Settings::default(),
             settings,
+            projects: Projects::new(folders),
+            effective: HashMap::new(),
+            statuses: HashMap::new(),
+            glob_watched: false,
             documents: HashMap::new(),
             published: HashMap::new(),
             due: HashMap::new(),
@@ -233,12 +251,16 @@ impl Server {
         }
     }
 
-    fn ctx(&self) -> Ctx<'_> {
+    /// The context of a request about `document`, with its settings.
+    fn ctx(&self, document: Option<&Uri>) -> Ctx<'_> {
+        let settings = document
+            .and_then(|uri| self.effective.get(uri))
+            .unwrap_or(&self.settings);
         Ctx {
-            encoding:  self.encoding,
-            client:    self.client,
-            settings:  &self.settings,
-            db:        database(),
+            encoding: self.encoding,
+            client: self.client,
+            settings,
+            db: database(),
             documents: &self.documents,
         }
     }
@@ -262,7 +284,13 @@ impl Server {
     }
 
     fn handle_request(&self, request: Request) -> Result<serde_json::Value, ResponseError> {
-        let ctx = self.ctx();
+        // Every request so far is about one document.
+        let document = request
+            .params
+            .pointer("/textDocument/uri")
+            .and_then(serde_json::Value::as_str)
+            .and_then(|uri| uri.parse::<Uri>().ok());
+        let ctx = self.ctx(document.as_ref());
         match request.method.as_str() {
             Formatting::METHOD => answer(request, |p| formatting::format(&ctx, &p)),
             DocumentSymbolRequest::METHOD => answer(request, |p| symbols::symbols(&ctx, &p)),
@@ -293,6 +321,7 @@ impl Server {
                 let document = Document::new(p.text_document.version, p.text_document.text);
                 self.documents.insert(p.text_document.uri.clone(), document);
                 self.schedule(p.text_document.uri, Duration::ZERO);
+                self.refresh_projects();
             }
             DidChangeTextDocument::METHOD => {
                 let Some(p) = parse::<lsp_types::DidChangeTextDocumentParams>(params) else {
@@ -315,9 +344,32 @@ impl Server {
                 let uri = p.text_document.uri;
                 self.documents.remove(&uri);
                 self.due.remove(&uri);
+                self.effective.remove(&uri);
+                self.statuses.remove(&uri);
                 if self.published.remove(&uri).is_some() {
                     self.send_diagnostics(uri, Vec::new(), None);
                 }
+                self.refresh_projects();
+            }
+            DidChangeWatchedFiles::METHOD => {
+                let Some(p) = parse::<lsp_types::DidChangeWatchedFilesParams>(params) else {
+                    return;
+                };
+                let suffix = format!("/{FILE_NAME}");
+                if p.changes.iter().any(|c| c.uri.as_str().ends_with(&suffix)) {
+                    self.refresh_projects();
+                }
+            }
+            DidChangeWorkspaceFolders::METHOD => {
+                let Some(p) = parse::<lsp_types::DidChangeWorkspaceFoldersParams>(params) else {
+                    return;
+                };
+                let uris = |folders: &[lsp_types::WorkspaceFolder]| {
+                    folders.iter().map(|f| f.uri.clone()).collect::<Vec<_>>()
+                };
+                self.projects
+                    .change_folders(&uris(&p.event.added), &uris(&p.event.removed));
+                self.refresh_projects();
             }
             DidChangeConfiguration::METHOD => {
                 if self.client.configuration {
@@ -350,6 +402,80 @@ impl Server {
         }
         if self.client.configuration {
             self.request_configuration();
+        }
+        self.refresh_projects();
+    }
+
+    /// Reads the `nginx-conf.json` files again, publishes their diagnostics, watches the
+    /// directories not watched yet, and updates the open documents.
+    fn refresh_projects(&mut self) {
+        let refreshed = self.projects.refresh(self.documents.keys(), self.encoding);
+        for params in refreshed.diagnostics {
+            self.send(Notification::new(PublishDiagnostics::METHOD.to_owned(), params));
+        }
+        self.watch(refreshed.watch);
+        self.update_documents();
+    }
+
+    /// Asks the editor to report changes to `nginx-conf.json` in `dirs` (URIs ending in `/`).
+    /// Without relative patterns, the editor watches `**/nginx-conf.json` in the workspace
+    /// folders instead, and files outside them are read again only when a document opens.
+    fn watch(&mut self, dirs: Vec<String>) {
+        if !self.client.watch_files || dirs.is_empty() {
+            return;
+        }
+        let watchers: Vec<FileSystemWatcher> = if self.client.relative_patterns {
+            dirs.into_iter()
+                .filter_map(|dir| dir.parse::<Uri>().ok())
+                .map(|base| {
+                    FileSystemWatcher {
+                        glob_pattern: GlobPattern::Relative(RelativePattern {
+                            base_uri: OneOf::Right(base),
+                            pattern:  FILE_NAME.to_owned(),
+                        }),
+                        kind:         None,
+                    }
+                })
+                .collect()
+        } else if self.glob_watched {
+            return;
+        } else {
+            self.glob_watched = true;
+            vec![FileSystemWatcher {
+                glob_pattern: GlobPattern::String(format!("**/{FILE_NAME}")),
+                kind:         None,
+            }]
+        };
+        let options = DidChangeWatchedFilesRegistrationOptions { watchers };
+        self.next_id += 1_i32;
+        let registration = Registration {
+            id:               format!("nginx-conf/watch/{}", self.next_id),
+            method:           DidChangeWatchedFiles::METHOD.to_owned(),
+            register_options: serde_json::to_value(options).ok(),
+        };
+        self.request::<RegisterCapability>(&RegistrationParams {
+            registrations: vec![registration],
+        });
+    }
+
+    /// Works out each open document's settings and status again. Documents whose settings
+    /// changed get their diagnostics again, and ones whose status changed a new `nginx/status`.
+    fn update_documents(&mut self) {
+        let open: Vec<Uri> = self.documents.keys().cloned().collect();
+        for uri in open {
+            let settings = Settings::effective(self.projects.settings(&uri), &self.settings);
+            if self.effective.get(&uri) != Some(&settings) {
+                self.effective.insert(uri.clone(), settings);
+                self.schedule(uri.clone(), Duration::ZERO);
+            }
+            let status = StatusParams {
+                uri:      uri.clone(),
+                settings: self.projects.status(&uri),
+            };
+            if self.statuses.get(&uri) != Some(&status) {
+                self.send(Notification::new(STATUS.to_owned(), &status));
+                self.statuses.insert(uri, status);
+            }
         }
     }
 
@@ -405,10 +531,7 @@ impl Server {
             .clone()
             .merge(self.editor_settings.clone());
         tracing::info!("settings: {:?}", self.settings);
-        let open: Vec<Uri> = self.documents.keys().cloned().collect();
-        for uri in open {
-            self.schedule(uri, Duration::ZERO);
-        }
+        self.update_documents();
     }
 
     /// Marks `uri`'s diagnostics as due: at once for [`Duration::ZERO`] (a document opened,
@@ -438,7 +561,7 @@ impl Server {
             let Some(document) = self.documents.get(&uri) else {
                 continue;
             };
-            let ctx = self.ctx();
+            let ctx = self.ctx(Some(&uri));
             let Ok(found) = guard("diagnostics", || diagnostics::compute(&ctx, &uri, document))
             else {
                 continue;
