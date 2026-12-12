@@ -13,7 +13,7 @@ use lsp_types::{
     SemanticTokensParams, SemanticTokensResult,
 };
 use nginx_conf_lang::analysis::args::{
-    self, IF_OPERATORS, IF_REGEX_OPERATORS, LOCATION_MODIFIERS, is_number,
+    self, IF_OPERATORS, IF_REGEX_OPERATORS, LOCATION_MODIFIERS, looks_numeric,
 };
 use nginx_conf_lang::analysis::context::{Place, body_place, name};
 use nginx_conf_lang::db::Database;
@@ -206,7 +206,7 @@ fn classify_directive(
             SyntaxKind::Word if matches!(text, "on" | "off") => {
                 push(range, Type::EnumMember, 0);
             }
-            SyntaxKind::Word if is_number(text) => push(range, Type::Number, 0),
+            SyntaxKind::Word if looks_numeric(text) => push(range, Type::Number, 0),
             SyntaxKind::Word => {
                 let defines = matches!(directive_name.as_str(), "set" | "map") && {
                     let definition = if directive_name == "set" { 0 } else { 1 };

@@ -561,7 +561,7 @@ impl<'a> Walk<'a> {
                          units from y down to ms (30s, 1h30m, 500ms)"
                     )
                 }
-                ArgKind::Number if !is_number(&value) => {
+                ArgKind::Number if !is_digits(&value) => {
                     format!("\"{name}\" directive invalid number \"{value}\"")
                 }
                 _ => continue,
@@ -700,7 +700,7 @@ fn defined_variables(tree: &ConfigTree, db: &Database) -> HashSet<String> {
 }
 
 /// `ngx_atoi`: digits only.
-fn is_number(value: &str) -> bool { !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit()) }
+fn is_digits(value: &str) -> bool { !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit()) }
 
 /// `ngx_parse_size` and `ngx_parse_offset`: digits and an optional `k`, `m` or `g`. Only an
 /// offset takes `g`, but the database doesn't tell the two apart, so both accept it.
@@ -708,7 +708,7 @@ fn is_size(value: &str) -> bool {
     let digits = value
         .strip_suffix(['k', 'K', 'm', 'M', 'g', 'G'])
         .unwrap_or(value);
-    is_number(digits)
+    is_digits(digits)
 }
 
 /// `ngx_parse_time`: numbers followed by units in strictly falling order (`y`, `M`, `w`, `d`,

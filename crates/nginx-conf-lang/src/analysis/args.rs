@@ -17,10 +17,11 @@ pub const IF_OPERATORS: [&str; 18] = [
 /// The `if` operators whose right side is a regex.
 pub const IF_REGEX_OPERATORS: [&str; 4] = ["~", "~*", "!~", "!~*"];
 
-/// A number, size or time: digits first, then digits, unit letters and at most one `.` (`80`,
-/// `10m`, `1h30m`, `1.5`), so an address such as `127.0.0.1` is none.
+/// Whether `text` looks like a number, size or time, for colouring: digits first, then digits, unit
+/// letters and at most one `.` (`80`, `10m`, `1h30m`, `1.5`), so an address such as `127.0.0.1` is
+/// none.
 #[must_use]
-pub fn is_number(text: &str) -> bool {
+pub fn looks_numeric(text: &str) -> bool {
     text.starts_with(|c: char| c.is_ascii_digit())
         && text
             .chars()
@@ -114,8 +115,8 @@ mod tests {
 
     #[test]
     fn numbers_are_not_addresses() {
-        assert!(is_number("80") && is_number("1h30m") && is_number("1.5"));
-        assert!(!is_number("127.0.0.1") && !is_number("80/tcp") && !is_number("off"));
+        assert!(looks_numeric("80") && looks_numeric("1h30m") && looks_numeric("1.5"));
+        assert!(!looks_numeric("127.0.0.1") && !looks_numeric("80/tcp") && !looks_numeric("off"));
     }
 
     #[test]
