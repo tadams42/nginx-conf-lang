@@ -123,6 +123,7 @@ the linked document, and the ones most worth a second look are repeated in
 | A86 | `fmt` lookup for a link          | from the directory of the file the link leads to, so a file formats the same under any name (formatter.md, was D65, 2026-12-12)                                       |
 | A87 | invalid settings in `fmt`        | the file's errors once, at their positions, then each file it covers as not formatted; warnings not shown (formatter.md, was D66)                                     |
 | A88 | blank lines in a Lua body        | only spaces, tabs and `\r`: blank for rule 38, not part of the common indentation, not moved (formatter.md, was D67, 2026-12-12)                                      |
+| A89 | editor defaults and `format.*`   | static `[nginx]` editor defaults (2 spaces, ruler 100); who sets `format.*` sets those too (nginx-conf-lang-vscode `docs/design.md`)                                  |
 
 ### Default (overrule freely)
 
