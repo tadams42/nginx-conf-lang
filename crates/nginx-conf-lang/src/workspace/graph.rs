@@ -14,6 +14,7 @@ use super::fs::{FileSystem, Kind};
 use super::{Root, glob};
 use crate::analysis::args::unquote;
 use crate::analysis::context::{Place, Step, name, step};
+use crate::code::Code;
 use crate::db::{Context, ContextSet, Database};
 use crate::syntax::Parse;
 use crate::syntax::ast::{self, AstNode};
@@ -69,11 +70,13 @@ pub enum ProblemKind {
 impl ProblemKind {
     /// The diagnostic code (`language-server.md`, "Diagnostics catalogue").
     #[must_use]
-    pub const fn code(&self) -> &'static str {
+    pub const fn code(&self) -> Code {
         match self {
-            Self::NotFound(_) | Self::Directory(_) | Self::Unreadable { .. } => "include-not-found",
-            Self::Cycle(_) => "include-cycle",
-            Self::Unmapped(_) => "root-unmapped",
+            Self::NotFound(_) | Self::Directory(_) | Self::Unreadable { .. } => {
+                Code::IncludeNotFound
+            }
+            Self::Cycle(_) => Code::IncludeCycle,
+            Self::Unmapped(_) => Code::RootUnmapped,
         }
     }
 
@@ -186,7 +189,7 @@ struct Walk<'a> {
     /// The (file, place) pairs walked already.
     walked:            HashSet<(PathBuf, PlaceKey)>,
     unmapped_reported: bool,
-    seen_problems:     HashSet<(PathBuf, Range<usize>, String)>,
+    seen_problems:     HashSet<(PathBuf, Range<usize>, Code)>,
 }
 
 /// [`Place`] as a hash key.
@@ -209,7 +212,7 @@ impl From<Place> for PlaceKey {
 
 impl Walk<'_> {
     fn problem(&mut self, file: &Path, range: Range<usize>, kind: ProblemKind) {
-        let key = (file.to_path_buf(), range.clone(), kind.code().to_owned());
+        let key = (file.to_path_buf(), range.clone(), kind.code());
         if self.seen_problems.insert(key) {
             self.graph.problems.push(Problem {
                 file: file.to_path_buf(),

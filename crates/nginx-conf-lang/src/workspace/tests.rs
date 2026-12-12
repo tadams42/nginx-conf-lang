@@ -31,7 +31,7 @@ fn problems(workspace: &Workspace) -> Vec<(String, &'static str)> {
         .graphs()
         .iter()
         .flat_map(|g| &g.problems)
-        .map(|p| (p.file.display().to_string(), p.kind.code()))
+        .map(|p| (p.file.display().to_string(), p.kind.code().name()))
         .collect()
 }
 
@@ -369,7 +369,11 @@ fn the_graph_agrees_with_the_oracle() {
         }
         let workspace = build(&fs, &[folder("/o")], &[]);
         let graph = &workspace.graphs()[0];
-        let codes: Vec<&str> = graph.problems.iter().map(|p| p.kind.code()).collect();
+        let codes: Vec<&str> = graph
+            .problems
+            .iter()
+            .map(|p| p.kind.code().name())
+            .collect();
         let message = case.recorded.messages.first().map_or("", String::as_str);
         let expected: &[&str] =
             if message.contains("(2: No such file") || message.contains("(21: Is a directory)") {

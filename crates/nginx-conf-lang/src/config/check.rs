@@ -17,36 +17,25 @@ use std::path::{Path, PathBuf};
 use super::tree::{ConfigTree, FileId, Node, NodeId};
 use crate::analysis::args::{unquote, variables};
 use crate::analysis::context::{self, Place, template};
+use crate::code::Code;
 use crate::db::{ArgKind, Arity, Context, ContextSet, Database, Directive, Source};
-use crate::settings::{Settings, Severity};
+use crate::settings::Settings;
 use crate::syntax::SyntaxKind;
 use crate::syntax::ast::{self, AstNode};
 use crate::workspace::{ContextSource, FileContext};
-
-/// The codes [`Checks`] reports.
-pub const CODES: [&str; 7] = [
-    "unknown-directive",
-    "plus-only",
-    "wrong-context",
-    "block-shape",
-    "arity",
-    "duplicate",
-    "invalid-value",
-];
 
 /// A diagnostic in a file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Finding {
     /// The file, by canonical path.
-    pub file:     PathBuf,
-    pub range:    Range<usize>,
-    pub code:     &'static str,
-    /// The default severity; settings may change it.
-    pub severity: Severity,
-    pub message:  String,
+    pub file:    PathBuf,
+    pub range:   Range<usize>,
+    /// What it is, and so its default severity.
+    pub code:    Code,
+    pub message: String,
     /// Other places that explain it: the first of two duplicates, the include sites it is
     /// found under.
-    pub related:  Vec<Related>,
+    pub related: Vec<Related>,
 }
 
 /// A place in a file that explains a [`Finding`].
@@ -55,6 +44,9 @@ pub struct Related {
     pub file:    PathBuf,
     pub range:   Range<usize>,
     pub message: String,
+    /// What to add to the diagnostic's message when the editor can't show related information,
+    /// with where it is; `None` when the message says it already.
+    pub inline:  Option<String>,
 }
 
 /// Where one copy of a file sits in a configuration: as a root, or included by an `include`.
@@ -233,19 +225,17 @@ impl Shape {
 
 /// A diagnostic before it knows its file and site.
 struct Issue {
-    range:    Range<usize>,
-    code:     &'static str,
-    severity: Severity,
-    message:  String,
-    related:  Vec<Related>,
+    range:   Range<usize>,
+    code:    Code,
+    message: String,
+    related: Vec<Related>,
 }
 
 impl Issue {
-    const fn error(range: Range<usize>, code: &'static str, message: String) -> Self {
+    const fn new(range: Range<usize>, code: Code, message: String) -> Self {
         Self {
             range,
             code,
-            severity: Severity::Error,
             message,
             related: Vec::new(),
         }
@@ -253,7 +243,7 @@ impl Issue {
 }
 
 /// A finding by file, range, code and message, which a file in several places finds once.
-type FindingKey = (PathBuf, usize, usize, &'static str, String);
+type FindingKey = (PathBuf, usize, usize, Code, String);
 
 impl<'a> Walk<'a> {
     /// Checks one level: `ids` and what their includes bring in. `site` is where the file of
@@ -295,19 +285,12 @@ impl<'a> Walk<'a> {
             end:   range.end,
         };
         if !self.checks.labels.contains_key(&site) {
-            let root = node.directive.syntax().ancestors().last();
-            let line = root.map_or(1, |root| {
-                let text = root.text().to_string();
-                text.get(..range.start)
-                    .map_or(0, |before| before.matches('\n').count())
-                    + 1
-            });
-            let shown = file.strip_prefix(&self.base).unwrap_or(&file);
-            let text = format!("{}:{line}", shown.display());
+            let text = self.shown(&file, node);
             let related = Related {
                 file,
                 range: node.name_range(),
                 message: "included here".to_owned(),
+                inline: None,
             };
             self.checks.labels.insert(
                 site.clone(),
@@ -318,6 +301,21 @@ impl<'a> Walk<'a> {
             );
         }
         site
+    }
+
+    /// Where `node`, in `file`, is, as messages show it: `conf.d/a.conf:3`, relative to the root's
+    /// directory.
+    fn shown(&self, file: &Path, node: &Node) -> String {
+        let start = node.range().start;
+        let root = node.directive.syntax().ancestors().last();
+        let line = root.map_or(1, |root| {
+            let text = root.text().to_string();
+            text.get(..start)
+                .map_or(0, |before| before.matches('\n').count())
+                + 1
+        });
+        let shown = file.strip_prefix(&self.base).unwrap_or(file);
+        format!("{}:{line}", shown.display())
     }
 
     fn report(&mut self, node: &Node, issue: Issue, site: SiteId) {
@@ -340,7 +338,6 @@ impl<'a> Walk<'a> {
                     file,
                     range: issue.range,
                     code: issue.code,
-                    severity: issue.severity,
                     message: issue.message,
                     related: issue.related,
                 },
@@ -400,15 +397,11 @@ impl<'a> Walk<'a> {
                 Some(close) => format!("unknown directive \"{name}\", did you mean \"{close}\"?"),
                 None => format!("unknown directive \"{name}\""),
             };
-            return Err((Some(Issue::error(at, "unknown-directive", message)), false));
+            return Err((Some(Issue::new(at, Code::UnknownDirective, message)), false));
         }
         if entries.iter().all(|e| e.source == Source::NginxPlus) {
             let message = format!("\"{name}\" is an NGINX Plus directive, not in nginx");
-            let issue = Issue {
-                severity: Severity::Warning,
-                ..Issue::error(at, "plus-only", message)
-            };
-            return Err((Some(issue), true));
+            return Err((Some(Issue::new(at, Code::PlusOnly, message)), true));
         }
         let enabled = |e: &&Directive| {
             match &e.source {
@@ -431,7 +424,7 @@ impl<'a> Walk<'a> {
                 "unknown directive \"{name}\": it is from {project}, which the `modules` setting \
                  doesn't enable"
             );
-            return Err((Some(Issue::error(at, "unknown-directive", message)), false));
+            return Err((Some(Issue::new(at, Code::UnknownDirective, message)), false));
         }
         Ok(found)
     }
@@ -459,7 +452,7 @@ impl<'a> Walk<'a> {
                 "\"{name}\" directive is not allowed here, only in {}",
                 names.join(", ")
             );
-            return Err(Issue::error(at, "wrong-context", message));
+            return Err(Issue::new(at, Code::WrongContext, message));
         }
         let block = shape.block;
         let agreeing: Vec<&Directive> = here
@@ -473,26 +466,29 @@ impl<'a> Walk<'a> {
             } else {
                 format!("directive \"{name}\" has no opening \"{{\": it takes a block")
             };
-            return Err(Issue::error(at, "block-shape", message));
+            return Err(Issue::new(at, Code::BlockShape, message));
         }
         let count = shape.args.len();
         let arities: Vec<&Arity> = agreeing.iter().filter_map(|e| e.arity.as_ref()).collect();
         if arities.len() == agreeing.len() && !arities.iter().any(|a| a.allows(count)) {
             let takes = arities.first().map_or_default(|a| takes(a));
             let message = format!("invalid number of arguments in \"{name}\" directive: {takes}");
-            return Err(Issue::error(at, "arity", message));
+            return Err(Issue::new(at, Code::Arity, message));
         }
         if agreeing.iter().all(|e| e.repeatable == Some(false)) {
             if let Some(first) = seen.get(name) {
                 let first = self.tree.node(*first);
+                let file = self.tree.path(first.file).to_path_buf();
                 let message = format!("\"{name}\" directive is duplicate");
+                let inline = format!("the first is at {}", self.shown(&file, first));
                 return Err(Issue {
                     related: vec![Related {
-                        file:    self.tree.path(first.file).to_path_buf(),
-                        range:   first.name_range(),
+                        file,
+                        range: first.name_range(),
                         message: format!("the first \"{name}\""),
+                        inline: Some(inline),
                     }],
-                    ..Issue::error(at, "duplicate", message)
+                    ..Issue::new(at, Code::Duplicate, message)
                 });
             }
             seen.insert(name, id);
@@ -548,7 +544,7 @@ impl<'a> Walk<'a> {
             };
             let range = arg.syntax().text_range();
             let range = usize::from(range.start())..usize::from(range.end());
-            return Some(Issue::error(range, "invalid-value", message));
+            return Some(Issue::new(range, Code::InvalidValue, message));
         }
         None
     }
@@ -593,12 +589,11 @@ pub fn pragma(path: &Path, file: &ast::SourceFile, context: &FileContext) -> Vec
     let Some((range, contexts)) = context::pragma(file) else {
         return Vec::new();
     };
-    let finding = |code, severity, message| {
+    let finding = |code, message| {
         Finding {
             file: path.to_path_buf(),
             range: range.clone(),
             code,
-            severity,
             message,
             related: Vec::new(),
         }
@@ -607,8 +602,7 @@ pub fn pragma(path: &Path, file: &ast::SourceFile, context: &FileContext) -> Vec
         Err(error) => {
             let names: Vec<&str> = Context::ALL.iter().map(|c| c.name()).collect();
             vec![finding(
-                "context-pragma",
-                Severity::Error,
+                Code::ContextPragma,
                 format!("{error}: the contexts are {}", names.join(", ")),
             )]
         }
@@ -633,8 +627,7 @@ pub fn pragma(path: &Path, file: &ast::SourceFile, context: &FileContext) -> Vec
             ignored
                 .map(|why| {
                     finding(
-                        "context-pragma-ignored",
-                        Severity::Hint,
+                        Code::ContextPragmaIgnored,
                         format!("this context pragma is ignored: {why}"),
                     )
                 })

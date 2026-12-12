@@ -390,9 +390,12 @@ fn case_errors(
         } else {
             files.get(&name).cloned().unwrap_or_default()
         };
-        for finding in findings.iter().filter(|f| f.severity == Severity::Error) {
+        for finding in findings
+            .iter()
+            .filter(|f| f.code.severity() == Severity::Error)
+        {
             let line = header_end_line(&text, finding.range.start);
-            errors.push((name.clone(), line, finding.code, finding.message.clone()));
+            errors.push((name.clone(), line, finding.code.name(), finding.message.clone()));
         }
     }
     errors

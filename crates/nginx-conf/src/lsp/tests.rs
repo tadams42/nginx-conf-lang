@@ -8,6 +8,7 @@ use lsp_types::{
     FoldingRangeParams, FormattingOptions, HoverParams, PartialResultParams, Position,
     TextDocumentIdentifier, TextDocumentPositionParams, Uri, WorkDoneProgressParams,
 };
+use nginx_conf_lang::config::diagnostics::Found;
 use nginx_conf_lang::db::database;
 use nginx_conf_lang::settings::Settings;
 use nginx_conf_lang::text::Encoding;
@@ -23,6 +24,8 @@ pub struct Fixture {
     pub text:     String,
     pub cursor:   usize,
     pub settings: Settings,
+    /// Whether the client shows related information.
+    pub related:  bool,
     documents:    HashMap<Uri, Document>,
 }
 
@@ -42,11 +45,13 @@ impl Fixture {
             text,
             cursor,
             settings: Settings::default(),
+            related: true,
             documents,
         }
     }
 
-    /// Runs `f` with a context in which the client supports everything, positions in UTF-16.
+    /// Runs `f` with a context in which the client supports everything (related information as
+    /// `self.related` says), positions in UTF-16.
     pub fn with_ctx<T>(&self, f: impl FnOnce(&Ctx<'_>) -> T) -> T {
         let ctx = Ctx {
             encoding:  Encoding::Utf16,
@@ -54,7 +59,7 @@ impl Fixture {
                 configuration:          true,
                 register_configuration: true,
                 snippets:               true,
-                related_information:    true,
+                related_information:    self.related,
                 label_details:          true,
                 watch_files:            true,
                 relative_patterns:      true,
@@ -116,9 +121,12 @@ fn formatting_replaces_the_whole_text_or_nothing() {
 }
 
 const NO_INPUTS: diagnostics::Inputs<'static> = diagnostics::Inputs {
-    problems: &[],
-    findings: &[],
-    locate:   &|_, _| None,
+    path:   None,
+    found:  Found {
+        problems: &[],
+        findings: &[],
+    },
+    locate: &|_, _| None,
 };
 
 #[test]
@@ -132,93 +140,77 @@ fn diagnostics_report_syntax_errors_and_the_bom() {
         .iter()
         .map(|d| {
             format!(
-                "{:?} {}:{} {}",
-                d.code, d.range.start.line, d.range.start.character, d.message
+                "{:?} {:?} {}:{} {}",
+                d.code, d.severity, d.range.start.line, d.range.start.character, d.message
             )
         })
         .collect();
     expect_test::expect![[r#"
         [
-            "Some(String(\"bom\")) 0:0 UTF-8 byte order mark: nginx reads it as part of the first word",
-            "Some(String(\"syntax\")) 1:0 unexpected end of file, expecting \"}\"",
+            "Some(String(\"bom\")) Some(Error) 0:0 UTF-8 byte order mark: nginx reads it as part of the first word",
+            "Some(String(\"syntax\")) Some(Error) 1:0 unexpected end of file, expecting \"}\"",
         ]
     "#]]
     .assert_debug_eq(&summary);
-
-    let mut quiet = Fixture::new("\u{feff}http { a;\n");
-    quiet.settings =
-        serde_json::from_value(serde_json::json!({ "diagnostics": { "disabled": ["bom"] } }))
-            .unwrap();
-    let found = quiet.with_ctx(|ctx| {
-        let doc = &ctx.documents[&quiet.uri];
-        diagnostics::compute(ctx, &quiet.uri, &doc.text, &doc.parse, &NO_INPUTS)
-    });
-    assert_eq!(found.len(), 1);
 }
 
 #[test]
-fn suppression_comments_then_settings() {
-    use nginx_conf_lang::config::check::Finding;
-    use nginx_conf_lang::settings::Severity;
+fn related_information_becomes_locations_or_folds_into_the_message() {
+    use nginx_conf_lang::code::Code;
+    use nginx_conf_lang::config::check::{Finding, Related};
 
-    let text = "# nginx-conf: allow(arity, if-in-location)\ngzip a b;\n\
-                # nginx-conf: allow(duplicate)\ngzip c d;\n";
-    let mut fixture = Fixture::new(text);
-    fixture.settings = serde_json::from_value(
-        serde_json::json!({ "diagnostics": { "severity": { "arity": "warning" } } }),
-    )
-    .unwrap();
-    let finding = |needle: &str| {
-        let start = text.find(needle).unwrap();
-        Finding {
-            file:     std::path::PathBuf::from("/a.conf"),
-            range:    start..start + 4,
-            code:     "arity",
-            severity: Severity::Error,
-            message:  "arity".to_owned(),
-            related:  Vec::new(),
-        }
-    };
-    // The first allow is before the first directive: it covers the whole file.
-    let findings = [finding("gzip a"), finding("gzip c")];
-    let found = fixture.with_ctx(|ctx| {
-        let doc = &ctx.documents[&fixture.uri];
-        let inputs = diagnostics::Inputs {
-            problems: &[],
-            findings: &findings,
-            locate:   &|_, _| None,
-        };
-        diagnostics::compute(ctx, &fixture.uri, &doc.text, &doc.parse, &inputs)
-    });
-    let summary: Vec<String> = found
-        .iter()
-        .map(|d| format!("{:?} {:?} {}: {}", d.code, d.severity, d.range.start.line, d.message))
-        .collect();
-    // `if-in-location` is a lint of a later milestone: never called unused.
-    expect_test::expect![[r#"
-        [
-            "Some(String(\"unused-suppression\")) Some(Hint) 2: `allow(duplicate)` suppresses nothing here",
-        ]
-    "#]]
-    .assert_debug_eq(&summary);
-    // Unsuppressed, the setting's severity.
-    let mut plain = Fixture::new("gzip a b;\n");
-    plain.settings = fixture.settings.clone();
+    let text = "gzip on;\ngzip off;\n";
+    let here = Path::new("/etc/nginx/test.conf");
     let findings = [Finding {
-        range: 0..4,
-        ..finding("gzip a")
+        file:    here.to_path_buf(),
+        range:   9..13,
+        code:    Code::Duplicate,
+        message: "\"gzip\" directive is duplicate".to_owned(),
+        related: vec![
+            Related {
+                file:    here.to_path_buf(),
+                range:   0..4,
+                message: "the first \"gzip\"".to_owned(),
+                inline:  Some("the first is at test.conf:1".to_owned()),
+            },
+            Related {
+                file:    "/etc/nginx/nginx.conf".into(),
+                range:   0..7,
+                message: "included here".to_owned(),
+                inline:  None,
+            },
+        ],
     }];
-    let found = plain.with_ctx(|ctx| {
-        let doc = &ctx.documents[&plain.uri];
-        let inputs = diagnostics::Inputs {
-            problems: &[],
-            findings: &findings,
-            locate:   &|_, _| None,
-        };
-        diagnostics::compute(ctx, &plain.uri, &doc.text, &doc.parse, &inputs)
-    });
-    assert_eq!(found.len(), 1);
-    assert_eq!(found[0].severity, Some(lsp_types::DiagnosticSeverity::WARNING));
+    let run = |fixture: &Fixture| {
+        fixture.with_ctx(|ctx| {
+            let doc = &ctx.documents[&fixture.uri];
+            let inputs = diagnostics::Inputs {
+                path:   Some(here),
+                found:  Found {
+                    problems: &[],
+                    findings: &findings,
+                },
+                locate: &|_, _| None,
+            };
+            diagnostics::compute(ctx, &fixture.uri, &doc.text, &doc.parse, &inputs)
+        })
+    };
+    // The same file's place by the document's URI; another file's only if the editor knows it.
+    let shown = run(&Fixture::new(text));
+    let related = shown[0].related_information.as_ref().unwrap();
+    assert_eq!(related.len(), 1);
+    assert_eq!(related[0].location.uri, Fixture::new(text).uri);
+    assert_eq!(related[0].location.range.start, Position::new(0, 0));
+    assert_eq!(shown[0].message, "\"gzip\" directive is duplicate");
+
+    let mut plain = Fixture::new(text);
+    plain.related = false;
+    let shown = run(&plain);
+    assert_eq!(shown[0].related_information, None);
+    assert_eq!(
+        shown[0].message,
+        "\"gzip\" directive is duplicate (the first is at test.conf:1)"
+    );
 }
 
 #[test]

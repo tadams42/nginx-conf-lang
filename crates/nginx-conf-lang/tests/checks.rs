@@ -7,6 +7,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use nginx_conf_lang::analysis::context::Place;
+use nginx_conf_lang::code::Code;
 use nginx_conf_lang::config::check::{Checks, Finding};
 use nginx_conf_lang::config::tree::ConfigTree;
 use nginx_conf_lang::db::{ContextSet, database};
@@ -82,7 +83,7 @@ fn errors(found: HashMap<PathBuf, Vec<Finding>>) -> Vec<Finding> {
     let mut out: Vec<Finding> = found
         .into_values()
         .flatten()
-        .filter(|f| f.severity == Severity::Error)
+        .filter(|f| f.code.severity() == Severity::Error)
         .collect();
     out.sort_by(|a, b| (&a.file, a.range.start).cmp(&(&b.file, b.range.start)));
     out
@@ -168,7 +169,7 @@ fn missing_module(finding: &Finding) -> bool {
     else {
         return false;
     };
-    finding.code == "unknown-directive"
+    finding.code == Code::UnknownDirective
         && (MISSING_MODULES.iter().any(|m| name.starts_with(m)) || name == "no_error_pages")
 }
 

@@ -24,6 +24,7 @@ use lsp_types::{
 };
 use nginx_conf_lang::analysis::context::Place;
 use nginx_conf_lang::config::check::Finding;
+use nginx_conf_lang::config::diagnostics::Found;
 use nginx_conf_lang::db::{ContextSet, Database, database};
 use nginx_conf_lang::settings::Settings;
 use nginx_conf_lang::settings::project::FILE_NAME;
@@ -556,9 +557,12 @@ impl Server {
                 let findings = self.ws.findings(db, Some(path), parse, &settings);
                 let locate = |path: &Path, range| self.ws.locate(path, range, encoding);
                 let inputs = diagnostics::Inputs {
-                    problems: &problems,
-                    findings: &findings,
-                    locate:   &locate,
+                    path:   Some(path),
+                    found:  Found {
+                        problems: &problems,
+                        findings: &findings,
+                    },
+                    locate: &locate,
                 };
                 diagnostics::compute(&ctx, &uri, &text, parse, &inputs)
             }) else {
@@ -806,9 +810,12 @@ impl Server {
                     .findings(database(), path, &document.parse, ctx.settings);
                 let locate = |path: &Path, range| self.ws.locate(path, range, encoding);
                 let inputs = diagnostics::Inputs {
-                    problems: &problems,
-                    findings: &findings,
-                    locate:   &locate,
+                    path,
+                    found: Found {
+                        problems: &problems,
+                        findings: &findings,
+                    },
+                    locate: &locate,
                 };
                 diagnostics::compute(&ctx, &uri, &document.text, &document.parse, &inputs)
             }) else {

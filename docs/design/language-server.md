@@ -192,6 +192,14 @@ How the checks run (M4: `unknown-directive`, `plus-only`, `wrong-context`, `bloc
   nginx accepts gets none. The vendored corpus gets no correctness error either, but for modules
   the database lacks.
 
+Every front end shows the same diagnostics for a file: the library puts them together
+(`config::diagnostics`) from the file's syntax, what the include graphs and the checks found in
+it, its suppression comments and the settings, and the codes and their default severities are one
+list (`code::Code`, A99). The server only turns them into protocol values. A client that can't
+show related information gets what the related places add folded into the message: a syntax
+error's hint, the first of two duplicates (`"gzip" directive is duplicate (the first is at
+conf.d/a.conf:3)`). Include sites add nothing there, since the message names them already (A100).
+
 PCRE note: nginx uses PCRE2, Rust's `regex` crate is a different dialect. Validation should accept
 the PCRE features nginx configs use (lookaround, backreferences, possessive quantifiers, named
 groups `(?<name>)` and `(?P<name>)`). A crate that parses PCRE-compatible syntax (`fancy-regex`'s

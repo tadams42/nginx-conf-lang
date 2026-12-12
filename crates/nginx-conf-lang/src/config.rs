@@ -5,4 +5,5 @@
 //! and of `analysis`, which says what a single file tells.
 
 pub mod check;
+pub mod diagnostics;
 pub mod tree;
