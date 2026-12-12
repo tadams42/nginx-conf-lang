@@ -327,7 +327,8 @@ a git repository (the `ignore` crate's defaults, as in ripgrep).
 
 Symbolic links are followed, and each file is formatted once even when several paths lead to it.
 The link stays a link: `sites-enabled/example` pointing into `sites-available/` rewrites the file
-in `sites-available/`.
+in `sites-available/`. A link that leads back to a directory above it is a loop: it is reported
+as an error (exit code 2), and the rest of the search is still formatted (D40).
 
 Writes are atomic: write to a temporary file in the same directory, then rename, keeping the
 original permissions. A file whose formatting changes nothing is not written.

@@ -140,6 +140,7 @@ fn collect_inputs(paths: &[PathBuf], reporter: &Reporter) -> (Vec<Input>, Outcom
         }
         if path.is_dir() {
             for entry in ignore::WalkBuilder::new(path)
+                .follow_links(true)
                 .sort_by_file_name(Ord::cmp)
                 .build()
             {

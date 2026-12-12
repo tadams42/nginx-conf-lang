@@ -257,3 +257,23 @@ fn directories_are_searched_for_nginx_files() {
             .is_symlink()
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn linked_directories_are_searched_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(root, "real/x.conf", UGLY);
+    fs::create_dir(root.join("top")).unwrap();
+    std::os::unix::fs::symlink("../real", root.join("top/linked")).unwrap();
+    std::os::unix::fs::symlink("../real", root.join("top/again")).unwrap();
+
+    let output = run(root, &["--check", "top"], "");
+    assert_eq!((code(&output), stdout(&output).as_str()), (1, "top/again/x.conf\n"));
+
+    // A link back up the tree is a loop: reported, and the files around it are still formatted.
+    std::os::unix::fs::symlink("..", root.join("real/loop")).unwrap();
+    let output = run(root, &["top"], "");
+    assert_eq!(code(&output), 2, "{}", stderr(&output));
+    assert_eq!(read(root, "real/x.conf"), PRETTY);
+}

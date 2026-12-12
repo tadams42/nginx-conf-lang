@@ -134,3 +134,4 @@ the linked document, and the ones most worth a second look are repeated in
 | D37 | comment block                | own-line comments with no blank line between, whatever the input indented their `#` to                     | [formatter.md](formatter.md)                     |
 | D38 | more preformatted comments   | `#` followed by punctuation or a tab, or any tab in the line, is kept verbatim, not reflowed               | [formatter.md](formatter.md)                     |
 | D39 | idempotent comment breaks    | no break that a second run would classify differently; a line overflows when no other break is allowed     | [formatter.md](formatter.md)                     |
+| D40 | link loop in `fmt` search    | reported as an error (exit code 2); the files around it are still formatted                                | [formatter.md](formatter.md)                     |
