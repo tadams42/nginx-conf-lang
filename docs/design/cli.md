@@ -106,5 +106,5 @@ nginx 0.1.0 to 1.31.11
 
 The second line is the range of nginx releases the embedded directive database covers (A97).
 `--version --verbose` prints the same two lines, then `THIRD_PARTY_NOTICES.md`, then
-`THIRD_PARTY_CRATES.md`. `--verbose` without `--version` is a usage error. A subcommand's
-`-V`/`--version` (`nginx-conf fmt -V`) prints the same two lines (A105).
+`THIRD_PARTY_CRATES.md`. `--verbose` without `--version` is a usage error. `nginx-conf fmt -V`
+(`--version`) prints the same two lines (A105).

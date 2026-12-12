@@ -38,6 +38,7 @@ crates/nginx-conf-lang/src/
                  later symbol tables, effective values, simulator
   fmt/           formatter                                                      (formatter.md)
   settings       the settings object and how its sources merge           (language-server.md)
+  code           the diagnostic codes and their default severities  (language-server.md)
   text           line index, UTF-8/UTF-16 offset conversion
 ```
 
@@ -48,10 +49,11 @@ Layering, enforced by review: `syntax` depends on nothing. `db` depends on nothi
 on `syntax` and `text` only. It must not need `db`: the formatter has to give the same output
 whether or not a directive is known. (The one place it is tempting is detecting commented-out
 directives in comments; that uses a syntactic test instead, see [formatter.md](formatter.md).)
-`analysis` sits on `syntax` and `db`, `workspace` on `analysis` (it reads include arguments
-and infers contexts), and `config` on `workspace` (A98). Nothing below `config` depends on it, so
-the dependencies run one way: a file's analysis never needs the include graph, and the include
-graph never needs the resolved configuration.
+`code` depends on `settings` only (for the severities). `analysis` sits on `syntax` and `db`,
+`workspace` on `analysis` (it reads include arguments and infers contexts) and `code`, and
+`config` on `workspace` (A98, D86). Nothing below `config` depends on it, so the dependencies run
+one way: a file's analysis never needs the include graph, and the include graph never needs the
+resolved configuration.
 
 ### Why analysis lives in the library (D3)
 

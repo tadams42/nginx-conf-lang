@@ -132,14 +132,14 @@ the linked document, and the ones most worth a second look are repeated in
 | A95  | reach of an `allow` comment          | own-line comments may sit between it and its statement, a blank line ends it; above an `include` it covers that line, not the included files (language-server.md)     |
 | A96  | crate licences in the binary         | `THIRD_PARTY_CRATES.md` committed and embedded for `--version --verbose`; CI fails when a fresh `cargo about` run differs (cli.md, 2026-12-12)                        |
 | A97  | `--version` nginx range              | a second line, `nginx 0.1.0 to 1.31.11`; the first line stays as it was for anything parsing it (cli.md, 2026-12-12)                                                  |
-| A98  | library layering                     | `analysis` (one file) under `workspace` under a new `config` (`ConfigTree`, checks): no module cycle (architecture.md, 2026-12-12)                                    |
+| A98  | library layering                     | no cycle between `analysis` and `workspace`: the dependencies run one way; how is D86 (architecture.md, 2026-12-12)                                                   |
 | A99  | diagnostics in the library           | a file's diagnostics put together by `config::diagnostics`, the codes and severities one `Code` enum; the server maps to LSP (architecture.md, 2026-12-12)            |
 | A100 | no related information               | the related places' text folded into the message (syntax hint, first duplicate); include sites are named already (language-server.md, 2026-12-12)                     |
 | A101 | a site several includes deep         | named and told apart by its whole chain of `include`s, `nginx.conf:3 → a.conf:2`, each hop as related information (language-server.md, 2026-12-12)                    |
 | A102 | a wrong key in the editor's settings | logged and dropped alone, the rest of the object kept; a value that isn't an object is still ignored whole (language-server.md, 2026-12-12)                           |
 | A103 | `nginx/reloadWorkspace`              | reads every `nginx-conf.json` again too, a full start over (language-server.md, 2026-12-12)                                                                           |
 | A104 | a linked `nginx.conf` in the scan    | a root when it leads to a file, with the link's directory as the prefix; directory links not followed (workspace-model.md, 2026-12-12)                                |
-| A105 | a subcommand's `--version`           | the same two lines as `nginx-conf --version`, nginx range included (cli.md, 2026-12-12)                                                                               |
+| A105 | `fmt --version`                      | the same two lines as `nginx-conf --version`, nginx range included (cli.md, 2026-12-12)                                                                               |
 
 ### Default (overrule freely)
 
@@ -222,3 +222,4 @@ the linked document, and the ones most worth a second look are repeated in
 | D83 | settings of closed orphans   | outside every folder, the nearest `nginx-conf.json` an open document's walk up found                       | [language-server.md](language-server.md)         |
 | D84 | "did you mean"               | in the `unknown-directive` message: at most two edits, preferring names allowed in the context             | [language-server.md](language-server.md)         |
 | D85 | mail in orphan inference     | not inferred: rare in snippets; markers (`protocol`, `auth_http`) could come later, a pragma works now     | [workspace-model.md](workspace-model.md)         |
+| D86 | breaking the A98 cycle       | `ConfigTree` and checks moved up into `config`, over `workspace`; the handlers keep `analysis::context`    | [architecture.md](architecture.md)               |

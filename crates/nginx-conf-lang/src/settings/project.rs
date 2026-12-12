@@ -277,6 +277,17 @@ mod tests {
         assert_eq!(nulls.problems, []);
     }
 
+    /// The schema's `integer` accepts `4.0`, so the file does too (D62).
+    #[test]
+    fn whole_numbers_written_with_a_fraction_are_read() {
+        let file = read(r#"{ "format": { "indentWidth": 4.0, "lineWidth": 80.0 } }"#, &dir());
+        assert_eq!(file.problems, []);
+        let options = file.settings.unwrap().format.options();
+        assert_eq!((options.indent_width, options.line_width), (4, 80));
+        let half = read(r#"{ "format": { "indentWidth": 4.5 } }"#, &dir());
+        assert_eq!(half.level(), Some(Level::Error));
+    }
+
     #[test]
     fn unknown_keys_are_ignored() {
         let file = read(r#"{ "$schema": "x", "somethingNew": 1 }"#, &dir());
