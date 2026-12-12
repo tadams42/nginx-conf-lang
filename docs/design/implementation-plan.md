@@ -41,7 +41,8 @@ S1 foundation ──▶ S2 lexer ──▶ S3 parser ──▶ S6 fmt layout ─
 ```
 
 S4 and S5 (directive database) don't need the parser and can run alongside S2 to S7. The
-extension repository can start once S9 has published a release.
+extension repository can start once S9 has published a release, and once this repository is public
+(A74): X1 downloads the release assets, and editors fetch the `$schema` URL, without a token.
 
 ## Verification
 

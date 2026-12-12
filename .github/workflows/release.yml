@@ -2,7 +2,8 @@ name: Release
 
 # A `v*` tag builds `nginx-conf` for every target in `docs/design/vscode-integration.md` and
 # publishes a GitHub release with the archives, their SHA-256 checksums and
-# `nginx-conf.schema.json`. A tag with a `-` (`v0.1.0-rc.1`) makes a prerelease.
+# `nginx-conf.schema.json`. Each archive holds the binary, `LICENSE`, `README.md`,
+# `THIRD_PARTY_NOTICES.md` and `THIRD_PARTY_CRATES.md` (the licences of the linked Rust crates). A tag with a `-` (`v0.1.0-rc.1`) makes a prerelease.
 #
 # Started by hand (`gh workflow run release.yml`), it builds and uploads the archives as workflow
 # artifacts and publishes nothing: a dry run of the build matrix.
@@ -20,8 +21,9 @@ env:
 
 jobs:
   # A tag that doesn't match the Cargo version would ship binaries whose `--version` and
-  # `serverInfo` disagree with the release. Checked first, before the (slow) builds.
-  version:
+  # `serverInfo` disagree with the release. Checked first, before the (slow) builds. The crate
+  # licences are collected once here, for every target (`crates/nginx-conf/about.toml`).
+  prepare:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -52,8 +54,23 @@ jobs:
             exit 1
           fi
 
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-about
+
+      - name: Collect the crate licences
+        run: |
+          cargo about generate --locked -m crates/nginx-conf/Cargo.toml \
+            crates/nginx-conf/about.hbs -o THIRD_PARTY_CRATES.md
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: third-party-crates
+          path: THIRD_PARTY_CRATES.md
+          if-no-files-found: error
+
   build:
-    needs: version
+    needs: prepare
     name: build ${{ matrix.target }}
     runs-on: ${{ matrix.os }}
     strategy:
@@ -83,7 +100,7 @@ jobs:
             run: skip
     env:
       CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: rust-lld
-      ARCHIVE: nginx-conf-${{ needs.version.outputs.version }}-${{ matrix.target }}
+      ARCHIVE: nginx-conf-${{ needs.prepare.outputs.version }}-${{ matrix.target }}
     defaults:
       run:
         shell: bash
@@ -114,7 +131,7 @@ jobs:
       - name: Check the binary
         env:
           RUNNER: ${{ matrix.run }}
-          VERSION: ${{ needs.version.outputs.version }}
+          VERSION: ${{ needs.prepare.outputs.version }}
         run: |
           bin="target/${{ matrix.target }}/release/nginx-conf"
           [[ "$RUNNER_OS" == Windows ]] && bin="$bin.exe"
@@ -140,10 +157,14 @@ jobs:
             fi
           fi
 
+      - uses: actions/download-artifact@v8
+        with:
+          name: third-party-crates
+
       - name: Package
         run: |
           mkdir "$ARCHIVE"
-          cp LICENSE THIRD_PARTY_NOTICES.md README.md "$ARCHIVE/"
+          cp LICENSE THIRD_PARTY_NOTICES.md THIRD_PARTY_CRATES.md README.md "$ARCHIVE/"
           if [[ "$RUNNER_OS" == Windows ]]; then
             cp "target/${{ matrix.target }}/release/nginx-conf.exe" "$ARCHIVE/"
             7z a -tzip -bso0 "$ARCHIVE.zip" "$ARCHIVE"
@@ -160,7 +181,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    needs: [version, build]
+    needs: [prepare, build]
     # Only a pushed tag publishes; a manual run, even on a tag, stays a dry run.
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
@@ -181,6 +202,7 @@ jobs:
 
       - uses: actions/download-artifact@v8
         with:
+          pattern: nginx-conf-*
           path: dist
           merge-multiple: true
 

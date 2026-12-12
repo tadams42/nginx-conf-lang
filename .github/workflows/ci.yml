@@ -52,3 +52,12 @@ jobs:
       # nextest runs no doctests.
       - run: cargo +stable tests --doc
       - run: cargo +stable docs
+
+      # The release collects the licences of the crates in the binary (`release.yml`). A new
+      # dependency under a licence `about.toml` doesn't accept fails here, not at release time.
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-about
+      - run: >-
+          cargo about generate --locked -m crates/nginx-conf/Cargo.toml
+          crates/nginx-conf/about.hbs -o /dev/null

@@ -1,0 +1,26 @@
+# Rust crates in nginx-conf
+
+The `nginx-conf` executable is built from the Rust crates below. Their licences require these
+notices to be reproduced with every binary distribution. `THIRD_PARTY_NOTICES.md` lists the
+documentation text it embeds.
+
+## Licences used
+
+{{#each overview}}
+- {{name}}: {{count}} crate(s)
+{{/each}}
+
+{{#each licenses}}
+## {{name}}
+
+Used by:
+
+{{#each used_by}}
+- [{{crate.name}} {{crate.version}}]({{#if crate.repository}}{{crate.repository}}{{else}}https://crates.io/crates/{{crate.name}}{{/if}})
+{{/each}}
+
+```text
+{{{text}}}
+```
+
+{{/each}}

@@ -206,6 +206,17 @@ uploads the archives as workflow artifacts and publishes nothing:
 gh workflow run release.yml --ref main
 ```
 
+The release also writes `THIRD_PARTY_CRATES.md`, the licences of the Rust crates in the binary,
+with [`cargo-about`](https://github.com/EmbarkStudios/cargo-about) and the settings in
+`crates/nginx-conf/about.toml`. CI runs the same command, so a new dependency under a licence not
+listed in `accepted` fails there. Read the licence before adding it to the list. Locally:
+
+```sh
+cargo binstall cargo-about  # once
+cargo about generate --locked -m crates/nginx-conf/Cargo.toml crates/nginx-conf/about.hbs \
+  -o target/THIRD_PARTY_CRATES.md
+```
+
 Linux binaries are static musl builds, both cross-built on x86_64. `aarch64` links with `rust-lld`,
 which works because nothing in the dependency tree compiles C. A dependency that does would need a
 cross C toolchain (`cargo-zigbuild`) instead. Locally:

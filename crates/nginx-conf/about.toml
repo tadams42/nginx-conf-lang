@@ -1,0 +1,22 @@
+# `cargo about` settings for the licences of the Rust crates linked into `nginx-conf`. The release
+# workflow writes `THIRD_PARTY_CRATES.md` into every archive from them and `about.hbs`; CI checks
+# that every crate's licence is accepted here (docs/development_notes.md, "Releasing").
+accepted = [
+    "Apache-2.0",
+    "MIT",
+    "Unicode-3.0",
+]
+# Every release target (`docs/design/vscode-integration.md`): their dependency graphs differ.
+targets = [
+    "x86_64-unknown-linux-musl",
+    "aarch64-unknown-linux-musl",
+    "x86_64-apple-darwin",
+    "aarch64-apple-darwin",
+    "x86_64-pc-windows-msvc",
+    "aarch64-pc-windows-msvc",
+]
+# Neither ships in the binary.
+ignore-dev-dependencies = true
+ignore-build-dependencies = true
+# This workspace's own crates (`publish = false`): their licence is `LICENSE`, next to this list.
+private = { ignore = true }

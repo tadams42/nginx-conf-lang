@@ -89,3 +89,8 @@ The binary embeds documentation text from nginx.org, which is under the 2-clause
 form must reproduce the copyright notice. Release archives and the VSIX therefore include a
 `THIRD_PARTY_NOTICES.md`, and `nginx-conf --version --verbose` prints the notices as well. Embedded
 third-party module docs (lua-nginx-module, headers-more, ...) get entries there when they are added.
+
+The binary also links Rust crates under MIT, Apache-2.0 and Unicode-3.0, whose licences ask for the
+same. Release archives and the VSIX include `THIRD_PARTY_CRATES.md`, which `cargo about` generates
+for each release from `crates/nginx-conf/about.toml` (A73). A dependency under a licence that file
+doesn't accept fails CI.

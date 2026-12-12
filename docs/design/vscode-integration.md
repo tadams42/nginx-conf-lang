@@ -50,7 +50,9 @@ nginx-conf.schema.json
 ```
 
 An archive holds one directory of the same name, with `nginx-conf` (`nginx-conf.exe`), `LICENSE`,
-`THIRD_PARTY_NOTICES.md` and `README.md`. A tag with a `-` (`v0.1.0-rc.1`) is published as a
+`README.md`, `THIRD_PARTY_NOTICES.md` (embedded documentation text) and `THIRD_PARTY_CRATES.md`
+(the licences of the Rust crates linked in, from `cargo about`, A73). The VSIX carries both notice
+files next to the binary. A tag with a `-` (`v0.1.0-rc.1`) is published as a
 prerelease. The workflow refuses a tag that isn't `v` plus the Cargo version.
 
 Each archive has a SHA-256 checksum next to it. The binary prints its version and commit with
