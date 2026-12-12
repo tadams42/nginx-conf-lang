@@ -67,7 +67,7 @@ jobs:
             run: ""
           - target: aarch64-unknown-linux-musl
             os: ubuntu-latest
-            run: qemu-aarch64-static
+            run: qemu-aarch64
           - target: x86_64-apple-darwin
             os: macos-latest
             run: arch -x86_64
@@ -126,8 +126,8 @@ jobs:
               exit 1
             fi
           fi
-          if [[ "$RUNNER" == qemu-aarch64-static ]]; then
-            sudo apt-get install -y -qq qemu-user-static > /dev/null
+          if [[ "$RUNNER" == qemu-aarch64 ]]; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq qemu-user > /dev/null
           fi
           if [[ "$RUNNER" != skip ]]; then
             # $RUNNER is empty or a command prefix, split on purpose.
