@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
-use super::context::{Place, body_place, name};
+use crate::analysis::context::{Place, body_place, name};
 use crate::db::{Context, ContextSet, Database};
 use crate::syntax::Parse;
 use crate::syntax::ast::{self, AstNode};

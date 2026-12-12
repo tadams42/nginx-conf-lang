@@ -6,9 +6,9 @@ use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use nginx_conf_lang::analysis::check::{Checks, Finding};
 use nginx_conf_lang::analysis::context::Place;
-use nginx_conf_lang::analysis::tree::ConfigTree;
+use nginx_conf_lang::config::check::{Checks, Finding};
+use nginx_conf_lang::config::tree::ConfigTree;
 use nginx_conf_lang::db::{ContextSet, database};
 use nginx_conf_lang::settings::{Settings, Severity};
 use nginx_conf_lang::syntax::parse;

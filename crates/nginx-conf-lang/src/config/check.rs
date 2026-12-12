@@ -14,9 +14,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
-use super::args::{unquote, variables};
-use super::context::{Place, template};
 use super::tree::{ConfigTree, FileId, Node, NodeId};
+use crate::analysis::args::{unquote, variables};
+use crate::analysis::context::{self, Place, template};
 use crate::db::{ArgKind, Arity, Context, ContextSet, Database, Directive, Source};
 use crate::settings::{Settings, Severity};
 use crate::syntax::SyntaxKind;
@@ -590,7 +590,7 @@ impl<'a> Walk<'a> {
 /// or included somewhere else than it says, since the include sites win.
 #[must_use]
 pub fn pragma(path: &Path, file: &ast::SourceFile, context: &FileContext) -> Vec<Finding> {
-    let Some((range, contexts)) = super::context::pragma(file) else {
+    let Some((range, contexts)) = context::pragma(file) else {
         return Vec::new();
     };
     let finding = |code, severity, message| {

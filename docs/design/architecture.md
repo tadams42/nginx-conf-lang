@@ -32,7 +32,9 @@ crates/nginx-conf-lang/src/
   syntax/        lexer, parser, SyntaxKind, rowan tree, typed AST wrappers     (syntax.md)
   db/            directive and variable model, embedded data, overlays, versions (directive-db.md)
   workspace/     virtual file system, roots, path mappings, include graph       (workspace-model.md)
-  analysis/      contexts, symbol tables, diagnostics, effective values, simulator
+  analysis/      what one file tells: contexts, argument words, cursor, suppression comments
+  config/        what a root's whole configuration tells: ConfigTree, checks, diagnostics,
+                 later symbol tables, effective values, simulator
   fmt/           formatter                                                      (formatter.md)
   settings       the settings object and how its sources merge           (language-server.md)
   text           line index, UTF-8/UTF-16 offset conversion
@@ -45,7 +47,10 @@ Layering, enforced by review: `syntax` depends on nothing. `db` depends on nothi
 on `syntax` and `text` only. It must not need `db`: the formatter has to give the same output
 whether or not a directive is known. (The one place it is tempting is detecting commented-out
 directives in comments; that uses a syntactic test instead, see [formatter.md](formatter.md).)
-`workspace` and `analysis` sit on top of `syntax` and `db`.
+`analysis` sits on `syntax` and `db`, `workspace` on `analysis` (it reads include arguments
+and infers contexts), and `config` on `workspace` (A98). Nothing below `config` depends on it, so
+the dependencies run one way: a file's analysis never needs the include graph, and the include
+graph never needs the resolved configuration.
 
 ### Why analysis lives in the library (D3)
 
@@ -75,7 +80,7 @@ binary uses `rowan` types only through the re-exports in `syntax`.
                   fmt::format                       workspace::IncludeGraph
                        │                         (roots, include sites, globs)
                        ▼                                     ▼
-                 formatted text                  analysis::ConfigTree per root
+                 formatted text                    config::ConfigTree per root
                                        (directives with their resolved context and source spans)
                                                              │
                                                              ▼

@@ -356,8 +356,8 @@ fn position_of(message: &str) -> Option<(String, usize)> {
 fn case_errors(
     config: &str, files: &BTreeMap<String, String>,
 ) -> Vec<(String, usize, &'static str, String)> {
-    use nginx_conf_lang::analysis::check::Checks;
-    use nginx_conf_lang::analysis::tree::ConfigTree;
+    use nginx_conf_lang::config::check::Checks;
+    use nginx_conf_lang::config::tree::ConfigTree;
     use nginx_conf_lang::db::database;
     use nginx_conf_lang::settings::{Settings, Severity};
     use nginx_conf_lang::workspace::fs::MemoryFs;

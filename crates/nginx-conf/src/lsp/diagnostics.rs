@@ -9,8 +9,8 @@ use std::path::Path;
 use lsp_types::{
     Diagnostic, DiagnosticRelatedInformation, DiagnosticSeverity, Location, NumberOrString, Uri,
 };
-use nginx_conf_lang::analysis::check::{self, Finding};
 use nginx_conf_lang::analysis::suppress::Suppressions;
+use nginx_conf_lang::config::check::{self, Finding};
 use nginx_conf_lang::settings::Severity;
 use nginx_conf_lang::syntax::{Parse, SyntaxKind};
 use nginx_conf_lang::workspace::{Problem, ProblemKind};

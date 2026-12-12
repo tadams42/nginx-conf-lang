@@ -10,8 +10,8 @@ use std::hint::black_box;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use nginx_conf_lang::analysis::check::Checks;
-use nginx_conf_lang::analysis::tree::ConfigTree;
+use nginx_conf_lang::config::check::Checks;
+use nginx_conf_lang::config::tree::ConfigTree;
 use nginx_conf_lang::db::database;
 use nginx_conf_lang::settings::Settings;
 use nginx_conf_lang::syntax::parse;

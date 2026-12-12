@@ -158,7 +158,7 @@ fn diagnostics_report_syntax_errors_and_the_bom() {
 
 #[test]
 fn suppression_comments_then_settings() {
-    use nginx_conf_lang::analysis::check::Finding;
+    use nginx_conf_lang::config::check::Finding;
     use nginx_conf_lang::settings::Severity;
 
     let text = "# nginx-conf: allow(arity, if-in-location)\ngzip a b;\n\

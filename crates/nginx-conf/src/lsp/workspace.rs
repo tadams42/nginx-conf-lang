@@ -10,9 +10,9 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use lsp_types::{FileChangeType, Location, Uri};
-use nginx_conf_lang::analysis::check::{self, Checks, Finding};
 use nginx_conf_lang::analysis::context::Place;
-use nginx_conf_lang::analysis::tree::ConfigTree;
+use nginx_conf_lang::config::check::{self, Checks, Finding};
+use nginx_conf_lang::config::tree::ConfigTree;
 use nginx_conf_lang::db::Database;
 use nginx_conf_lang::settings::Settings;
 use nginx_conf_lang::syntax::Parse;

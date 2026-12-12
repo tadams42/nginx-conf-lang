@@ -132,6 +132,7 @@ the linked document, and the ones most worth a second look are repeated in
 | A95 | reach of an `allow` comment      | own-line comments may sit between it and its statement, a blank line ends it; above an `include` it covers that line, not the included files (language-server.md)     |
 | A96 | crate licences in the binary     | `THIRD_PARTY_CRATES.md` committed and embedded for `--version --verbose`; CI fails when a fresh `cargo about` run differs (cli.md, 2026-12-12)                        |
 | A97 | `--version` nginx range          | a second line, `nginx 0.1.0 to 1.31.11`; the first line stays as it was for anything parsing it (cli.md, 2026-12-12)                                                  |
+| A98 | library layering                 | `analysis` (one file) under `workspace` under a new `config` (`ConfigTree`, checks): no module cycle (architecture.md, 2026-12-12)                                    |
 
 ### Default (overrule freely)
 

@@ -7,8 +7,6 @@
 
 pub mod args;
 pub mod availability;
-pub mod check;
 pub mod context;
 pub mod cursor;
 pub mod suppress;
-pub mod tree;

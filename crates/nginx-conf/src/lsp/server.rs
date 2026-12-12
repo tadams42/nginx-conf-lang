@@ -22,8 +22,8 @@ use lsp_types::{
     FileSystemWatcher, GlobPattern, NumberOrString, OneOf, PublishDiagnosticsParams, Registration,
     RegistrationParams, RelativePattern, Uri,
 };
-use nginx_conf_lang::analysis::check::Finding;
 use nginx_conf_lang::analysis::context::Place;
+use nginx_conf_lang::config::check::Finding;
 use nginx_conf_lang::db::{ContextSet, Database, database};
 use nginx_conf_lang::settings::Settings;
 use nginx_conf_lang::settings::project::FILE_NAME;
