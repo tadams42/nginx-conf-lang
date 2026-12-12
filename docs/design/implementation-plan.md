@@ -106,6 +106,15 @@ After each milestone (not each session), run a review in a **fresh** session tha
 the relevant design doc, not the implementing session's summary. `/code-review` does this. Then the
 human tries the result on real configurations.
 
+Mark each review here when its fixes are in:
+
+| milestone | review | scope and outcome                                                                    |
+| --------- | ------ | ------------------------------------------------------------------------------------ |
+| M0        | done   |                                                                                      |
+| M2        | done   |                                                                                      |
+| M1        | done   | decisions A61 to A65                                                                 |
+| M3        | done   | `f833dff..377fc83`; fixed through `1c7d742`, A81 to A83, D57, D58; `v0.1.0-rc.2` cut |
+
 ## Session table
 
 Update the status column at the end of each session.
