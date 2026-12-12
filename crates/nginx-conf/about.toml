@@ -1,6 +1,7 @@
-# `cargo about` settings for the licences of the Rust crates linked into `nginx-conf`. The release
-# workflow writes `THIRD_PARTY_CRATES.md` into every archive from them and `about.hbs`; CI checks
-# that every crate's licence is accepted here (docs/development_notes.md, "Releasing").
+# `cargo about` settings for the licences of the Rust crates linked into `nginx-conf`. With
+# `about.hbs` they generate the committed `THIRD_PARTY_CRATES.md`, which the binary embeds and the
+# release copies into every archive (A96); CI regenerates it, fails when it differs, and checks that
+# every crate's licence is accepted here (docs/development_notes.md, "Releasing").
 accepted = [
     "Apache-2.0",
     "MIT",

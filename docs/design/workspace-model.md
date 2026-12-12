@@ -147,9 +147,9 @@ directive. An orphan file shows a status bar note ("no root, context inferred: s
 Stream contexts are inferred the same way, from the stream markers `proxy_pass` with an address but
 no scheme and `listen ... udp`: with a marker and no `location`, `server` blocks make `Stream`,
 `listen` or `server_name` make `StreamServer`, and `upstream`, `map` or `log_format` make `Stream`.
-Mail is not inferred. When a file could be either http or stream, `Http` wins: the last row keeps
-only the http contexts when both remain, unless there is a marker (D73). The rows are checked in
-order, so a file with `events` and `server` is `Main`.
+Mail is not inferred (D85). When a file could be either http or stream, `Http` wins: the last row
+keeps only the http contexts when both remain, unless there is a marker (D73). The rows are checked
+in order, so a file with `events` and `server` is `Main`.
 
 ## Docker templates (A67)
 

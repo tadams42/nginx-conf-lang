@@ -221,3 +221,4 @@ the linked document, and the ones most worth a second look are repeated in
 | D82 | URIs of files not open       | under the path the editor gave the scope (a linked folder's), not the resolved one                         | [workspace-model.md](workspace-model.md)         |
 | D83 | settings of closed orphans   | outside every folder, the nearest `nginx-conf.json` an open document's walk up found                       | [language-server.md](language-server.md)         |
 | D84 | "did you mean"               | in the `unknown-directive` message: at most two edits, preferring names allowed in the context             | [language-server.md](language-server.md)         |
+| D85 | mail in orphan inference     | not inferred: rare in snippets; markers (`protocol`, `auth_http`) could come later, a pragma works now     | [workspace-model.md](workspace-model.md)         |
