@@ -8,10 +8,11 @@ use lsp_types::{
     CompletionItem, CompletionItemKind, CompletionItemLabelDetails, CompletionItemTag,
     CompletionParams, CompletionResponse, CompletionTextEdit, InsertTextFormat, TextEdit,
 };
+use nginx_conf_lang::analysis::availability::{offered, target_version};
 use nginx_conf_lang::analysis::context::{Place, name, place_at};
-use nginx_conf_lang::db::{ContextSet, Database, Directive, Source, Version};
-use nginx_conf_lang::settings::Settings;
-use nginx_conf_lang::syntax::{SyntaxKind, SyntaxNode, SyntaxToken, ast};
+use nginx_conf_lang::analysis::cursor::name_slot;
+use nginx_conf_lang::db::{ContextSet, Database, Directive};
+use nginx_conf_lang::syntax::{SyntaxNode, ast};
 
 use super::server::Ctx;
 
@@ -23,7 +24,7 @@ pub fn complete(
     let lines = document.lines(ctx.encoding);
     let at = lines.offset(position.position);
     let root = document.parse.syntax();
-    let Some(replace) = statement_start(&root, at) else {
+    let Some(replace) = name_slot(&root, at) else {
         return Ok(None);
     };
     let Place::Directives(contexts) = place_at(ctx.db, &document.parse.tree(), at) else {
@@ -57,52 +58,6 @@ pub fn complete(
     Ok(Some(CompletionResponse::Array(items)))
 }
 
-/// If `offset` is where a directive name goes, the range of the name the completion replaces: the
-/// whole word under the cursor, or empty when nothing is typed yet. A name starts a statement: it
-/// follows the start of the file, `;`, `{` or `}`. Inside comments, strings and raw bodies, and at
-/// argument positions, it is `None`.
-fn statement_start(root: &SyntaxNode, offset: usize) -> Option<std::ops::Range<usize>> {
-    let text_offset = rowan::TextSize::try_from(offset).ok()?;
-    let token = root.token_at_offset(text_offset).left_biased();
-    let Some(token) = token else {
-        return Some(offset..offset);
-    };
-    let start = usize::from(token.text_range().start());
-    match token.kind() {
-        SyntaxKind::Word if token.parent().is_some_and(|p| p.kind() == SyntaxKind::Name) => {
-            Some(start..usize::from(token.text_range().end()))
-        }
-        SyntaxKind::Word
-        | SyntaxKind::QuotedString
-        | SyntaxKind::RawBody
-        | SyntaxKind::ErrorToken => None,
-        SyntaxKind::Comment if offset > start => None,
-        SyntaxKind::Semicolon | SyntaxKind::LBrace | SyntaxKind::RBrace => Some(offset..offset),
-        _ => {
-            previous_significant(&token)
-                .is_none_or(|t| {
-                    matches!(
-                        t.kind(),
-                        SyntaxKind::Semicolon | SyntaxKind::LBrace | SyntaxKind::RBrace
-                    )
-                })
-                .then_some(offset..offset)
-        }
-    }
-}
-
-/// The last token before `token` that isn't whitespace, a line break, a comment or the BOM.
-fn previous_significant(token: &SyntaxToken) -> Option<SyntaxToken> {
-    let mut previous = token.prev_token();
-    while let Some(t) = previous {
-        if !t.kind().is_trivia() && t.kind() != SyntaxKind::Bom {
-            return Some(t);
-        }
-        previous = t.prev_token();
-    }
-    None
-}
-
 /// The modules of the directives the file already uses, for ordering.
 fn modules_used(db: &Database, root: &SyntaxNode) -> HashSet<String> {
     root.descendants()
@@ -110,38 +65,6 @@ fn modules_used(db: &Database, root: &SyntaxNode) -> HashSet<String> {
         .filter_map(|d| name(&d))
         .flat_map(|n| db.named(&n).iter().map(|d| d.module.clone()))
         .collect()
-}
-
-/// The nginx version configurations target: the setting, or the newest stable release known (an
-/// even minor version).
-pub fn target_version(db: &Database, settings: &Settings) -> Option<Version> {
-    settings.version.or_else(|| {
-        db.nginx_versions()
-            .iter()
-            .rev()
-            .find(|v| v.minor % 2 == 0)
-            .copied()
-    })
-}
-
-/// Whether completion offers `directive`: not NGINX Plus (D5), from an enabled module, and in
-/// the target version.
-pub fn offered(directive: &Directive, settings: &Settings, target: Option<Version>) -> bool {
-    let module_ok = match &directive.source {
-        Source::NginxOss => true,
-        Source::NginxPlus => false,
-        Source::ThirdParty(project) => settings.module_enabled(project),
-    };
-    let since_ok = directive
-        .since
-        .zip(target)
-        .is_none_or(|(since, target)| since <= target);
-    let removed_ok = match (directive.removed, target) {
-        (Some(removed), Some(target)) => target < removed,
-        (Some(_), None) => false,
-        (None, _) => directive.package_removed.is_none(),
-    };
-    module_ok && since_ok && removed_ok
 }
 
 /// One item per directive name allowed in one of `contexts`.
@@ -338,33 +261,6 @@ mod tests {
         assert_eq!(proxy_pass, "proxy_timeout (stream)");
         let map = found.iter().find(|l| l.starts_with("map")).unwrap();
         assert_eq!(map, "map");
-    }
-
-    #[test]
-    fn plus_removed_and_newer_directives_are_not_offered() {
-        let db = nginx_conf_lang::db::database();
-        let settings = Settings::default();
-        let target = target_version(db, &settings);
-        let plus = db
-            .directives()
-            .iter()
-            .find(|d| d.source == Source::NginxPlus)
-            .unwrap();
-        assert!(!offered(plus, &settings, target));
-        let removed = db
-            .directives()
-            .iter()
-            .find(|d| d.removed.is_some_and(|r| Some(r) <= target))
-            .unwrap();
-        assert!(!offered(removed, &settings, target));
-        let old: Settings =
-            serde_json::from_value(serde_json::json!({ "version": "0.1" })).unwrap();
-        let newer = db.directives().iter().find(|d| d.since.is_some()).unwrap();
-        assert!(!offered(newer, &old, target_version(db, &old)));
-        let no_lua: Settings =
-            serde_json::from_value(serde_json::json!({ "modules": ["headers-more"] })).unwrap();
-        let lua = db.directive("ngx_http_lua_module", "content_by_lua_block");
-        assert!(lua.is_some_and(|d| !offered(d, &no_lua, target)));
     }
 
     /// The text the completion `label` inserts at `$0`.

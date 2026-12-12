@@ -12,6 +12,9 @@ use lsp_types::{
     SemanticToken, SemanticTokenModifier, SemanticTokenType, SemanticTokens, SemanticTokensLegend,
     SemanticTokensParams, SemanticTokensResult,
 };
+use nginx_conf_lang::analysis::args::{
+    self, IF_OPERATORS, IF_REGEX_OPERATORS, LOCATION_MODIFIERS, is_number,
+};
 use nginx_conf_lang::analysis::context::{Place, body_place, file_contexts, name};
 use nginx_conf_lang::db::Database;
 use nginx_conf_lang::syntax::ast::{self, AstNode};
@@ -95,16 +98,6 @@ pub fn legend() -> SemanticTokensLegend {
         ],
     }
 }
-
-/// `location` modifiers.
-const LOCATION_MODIFIERS: [&str; 4] = ["=", "~", "~*", "^~"];
-/// `if` operators.
-const IF_OPERATORS: [&str; 18] = [
-    "=", "!=", "~", "~*", "!~", "!~*", "-f", "!-f", "-d", "!-d", "-e", "!-e", "-x", "!-x", "(",
-    ")", "!", "&&",
-];
-/// The `if` operators whose right side is a regex.
-const IF_REGEX_OPERATORS: [&str; 4] = ["~", "~*", "!~", "!~*"];
 
 pub fn full(
     ctx: &Ctx<'_>, params: &SemanticTokensParams,
@@ -254,53 +247,16 @@ fn classify_directive(
     }
 }
 
-/// The variables in `text`, which starts at byte `base`: `$name` and `${name}`, the name of
-/// letters, digits and `_`. nginx expands them in quoted strings of both kinds, as quotes are
-/// gone before it compiles a value. An embedded variable gets `defaultLibrary`.
+/// The variables in `text`, which starts at byte `base`, with their modifiers: an embedded
+/// variable gets `defaultLibrary`.
 fn variables(db: &Database, text: &str, base: usize) -> Vec<(Range<usize>, u32)> {
-    let bytes = text.as_bytes();
-    let is_name = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
-    let mut found = Vec::new();
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes.get(i) != Some(&b'$') {
-            i += 1;
-            continue;
-        }
-        let (name, end) = if bytes.get(i + 1) == Some(&b'{') {
-            let close = bytes
-                .get(i + 2..)
-                .and_then(|rest| rest.iter().position(|b| *b == b'}'));
-            match close {
-                Some(len) => (text.get(i + 2..i + 2 + len).unwrap_or_default(), i + 3 + len),
-                None => ("", i + 1),
-            }
-        } else {
-            let len = bytes
-                .get(i + 1..)
-                .unwrap_or_default()
-                .iter()
-                .take_while(|b| is_name(**b))
-                .count();
-            (text.get(i + 1..i + 1 + len).unwrap_or_default(), i + 1 + len)
-        };
-        if !name.is_empty() && name.bytes().all(is_name) {
-            let embedded = !db.variable(name).is_empty();
-            found.push((base + i..base + end, if embedded { DEFAULT_LIBRARY } else { 0 }));
-        }
-        i = end.max(i + 1);
-    }
-    found
-}
-
-/// A number, size or time: digits first, then digits, unit letters and at most one `.` (`80`,
-/// `10m`, `1h30m`, `1.5`), so an address such as `127.0.0.1` is none.
-fn is_number(text: &str) -> bool {
-    text.starts_with(|c: char| c.is_ascii_digit())
-        && text
-            .chars()
-            .all(|c| c.is_ascii_digit() || c == '.' || "kKmMgGsShdwy".contains(c))
-        && text.matches('.').count() <= 1
+    args::variables(text, base)
+        .into_iter()
+        .map(|v| {
+            let embedded = !db.variable(v.name).is_empty();
+            (v.range, if embedded { DEFAULT_LIBRARY } else { 0 })
+        })
+        .collect()
 }
 
 /// The tokens in the protocol's relative encoding. Each is cut at line breaks, since clients
@@ -442,12 +398,6 @@ mod tests {
         // The shape of nginx's `mime.types`.
         let mime = "types {\n    text/html html htm;\n    image/gif gif;\n}\n";
         assert_eq!(tokens(mime), ["Namespace types"]);
-    }
-
-    #[test]
-    fn numbers_are_not_addresses() {
-        assert!(is_number("80") && is_number("1h30m") && is_number("1.5"));
-        assert!(!is_number("127.0.0.1") && !is_number("80/tcp") && !is_number("off"));
     }
 
     #[test]

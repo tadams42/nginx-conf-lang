@@ -11,3 +11,4 @@ mod parser;
 pub use kind::{NginxLanguage, SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken};
 pub use lexer::{Hint, Lexed, SyntaxError, Token, lex};
 pub use parser::{MAX_NESTING, Parse, parse};
+pub use rowan::{NodeOrToken, TextRange, TextSize};

@@ -2,7 +2,7 @@
 
 use lsp_server::ResponseError;
 use lsp_types::{FoldingRange, FoldingRangeKind, FoldingRangeParams};
-use nginx_conf_lang::syntax::{SyntaxKind, SyntaxToken};
+use nginx_conf_lang::syntax::{NodeOrToken, SyntaxKind, SyntaxToken, TextSize};
 use nginx_conf_lang::text::Lines;
 
 use super::server::Ctx;
@@ -14,7 +14,7 @@ pub fn ranges(
 ) -> Result<Option<Vec<FoldingRange>>, ResponseError> {
     let document = ctx.document(&params.text_document.uri)?;
     let lines = Lines::new(&document.text);
-    let line = |offset: rowan::TextSize| line_of(&lines, offset);
+    let line = |offset: TextSize| line_of(&lines, offset);
     let mut found = Vec::new();
 
     for node in document.parse.syntax().descendants() {
@@ -23,7 +23,7 @@ pub fn ranges(
         }
         let token = |kind| {
             node.children_with_tokens()
-                .filter_map(rowan::NodeOrToken::into_token)
+                .filter_map(NodeOrToken::into_token)
                 .find(|t: &SyntaxToken| t.kind() == kind)
         };
         let Some(l_brace) = token(SyntaxKind::LBrace) else {
@@ -76,7 +76,7 @@ pub fn ranges(
     Ok(Some(found))
 }
 
-fn line_of(lines: &Lines<'_>, offset: rowan::TextSize) -> u32 {
+fn line_of(lines: &Lines<'_>, offset: TextSize) -> u32 {
     lines.position(usize::from(offset)).line.saturating_sub(1)
 }
 

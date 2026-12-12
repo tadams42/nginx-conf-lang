@@ -494,7 +494,6 @@ dependencies = [
  "lsp-server",
  "lsp-types",
  "nginx-conf-lang",
- "rowan",
  "serde",
  "serde_json",
  "similar",

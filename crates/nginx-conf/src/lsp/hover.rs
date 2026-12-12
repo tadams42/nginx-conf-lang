@@ -5,12 +5,11 @@ use std::fmt::Write as _;
 
 use lsp_server::ResponseError;
 use lsp_types::{Hover, HoverContents, HoverParams, MarkupContent, MarkupKind};
+use nginx_conf_lang::analysis::availability::target_version;
 use nginx_conf_lang::analysis::context::{Place, name, place_at, resolve};
+use nginx_conf_lang::analysis::cursor::name_at;
 use nginx_conf_lang::db::{Directive, Version};
-use nginx_conf_lang::syntax::SyntaxKind;
-use nginx_conf_lang::syntax::ast::{self, AstNode};
 
-use super::completion::target_version;
 use super::server::Ctx;
 
 pub fn hover(ctx: &Ctx<'_>, params: &HoverParams) -> Result<Option<Hover>, ResponseError> {
@@ -18,25 +17,10 @@ pub fn hover(ctx: &Ctx<'_>, params: &HoverParams) -> Result<Option<Hover>, Respo
     let document = ctx.document(&position.text_document.uri)?;
     let lines = document.lines(ctx.encoding);
     let at = lines.offset(position.position);
-    let root = document.parse.syntax();
-    let Ok(text_offset) = rowan::TextSize::try_from(at) else {
+    let Some((directive, name_range)) = name_at(&document.parse.syntax(), at) else {
         return Ok(None);
     };
-    // The name under the cursor, or just before it (the cursor at the end of a word).
-    let token = root
-        .token_at_offset(text_offset)
-        .find(|t| t.parent().is_some_and(|p| p.kind() == SyntaxKind::Name));
-    let Some(token) = token else {
-        return Ok(None);
-    };
-    let Some(directive) = token
-        .parent()
-        .and_then(|name_node| name_node.parent())
-        .and_then(ast::Directive::cast)
-    else {
-        return Ok(None);
-    };
-    let start = usize::from(token.text_range().start());
+    let start = name_range.start;
     let mut entries = match place_at(ctx.db, &document.parse.tree(), start) {
         Place::Directives(contexts) => resolve(ctx.db, &directive, contexts),
         Place::Table(_) | Place::Raw => return Ok(None),
@@ -54,13 +38,12 @@ pub fn hover(ctx: &Ctx<'_>, params: &HoverParams) -> Result<Option<Hover>, Respo
         .map(|d| markdown(d, target))
         .collect::<Vec<_>>()
         .join("\n\n---\n\n");
-    let end = usize::from(token.text_range().end());
     Ok(Some(Hover {
         contents: HoverContents::Markup(MarkupContent {
             kind: MarkupKind::Markdown,
             value,
         }),
-        range:    Some(lines.range(start..end)),
+        range:    Some(lines.range(name_range)),
     }))
 }
 

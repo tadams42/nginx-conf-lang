@@ -3,6 +3,7 @@
 use lsp_server::ResponseError;
 use lsp_types::{DocumentSymbol, DocumentSymbolParams, DocumentSymbolResponse, SymbolKind};
 use nginx_conf_lang::analysis::context::name;
+use nginx_conf_lang::syntax::TextRange;
 use nginx_conf_lang::syntax::ast::{self, AstNode};
 
 use super::document::Positions;
@@ -64,7 +65,7 @@ fn symbol(directive: &ast::Directive, lines: &Positions<'_>) -> Option<DocumentS
 
     let node = directive.syntax().text_range();
     let name_token = directive.name()?.token().text_range();
-    let to_range = |r: rowan::TextRange| lines.range(usize::from(r.start())..usize::from(r.end()));
+    let to_range = |r: TextRange| lines.range(usize::from(r.start())..usize::from(r.end()));
     let nested = level(children.into_iter(), lines);
     #[expect(deprecated, reason = "`deprecated` has no default, `tags` replaces it")]
     Some(DocumentSymbol {

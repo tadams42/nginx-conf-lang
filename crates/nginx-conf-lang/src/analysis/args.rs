@@ -1,0 +1,98 @@
+//! What the words of directive arguments are, as far as the text alone tells: operators,
+//! numbers and variable references.
+
+use std::ops::Range;
+
+/// `location` modifiers.
+pub const LOCATION_MODIFIERS: [&str; 4] = ["=", "~", "~*", "^~"];
+
+/// `if` operators.
+pub const IF_OPERATORS: [&str; 18] = [
+    "=", "!=", "~", "~*", "!~", "!~*", "-f", "!-f", "-d", "!-d", "-e", "!-e", "-x", "!-x", "(",
+    ")", "!", "&&",
+];
+
+/// The `if` operators whose right side is a regex.
+pub const IF_REGEX_OPERATORS: [&str; 4] = ["~", "~*", "!~", "!~*"];
+
+/// A number, size or time: digits first, then digits, unit letters and at most one `.` (`80`,
+/// `10m`, `1h30m`, `1.5`), so an address such as `127.0.0.1` is none.
+#[must_use]
+pub fn is_number(text: &str) -> bool {
+    text.starts_with(|c: char| c.is_ascii_digit())
+        && text
+            .chars()
+            .all(|c| c.is_ascii_digit() || c == '.' || "kKmMgGsShdwy".contains(c))
+        && text.matches('.').count() <= 1
+}
+
+/// A variable reference in an argument.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VariableRef<'a> {
+    /// The bytes of `$name` or `${name}`.
+    pub range: Range<usize>,
+    /// The name, without `$` and braces.
+    pub name:  &'a str,
+}
+
+/// The variable references in `text`, which starts at byte `base`: `$name` and `${name}`, the
+/// name of letters, digits and `_`. nginx expands them in quoted strings of both kinds, as quotes
+/// are gone before it compiles a value.
+#[must_use]
+pub fn variables(text: &str, base: usize) -> Vec<VariableRef<'_>> {
+    let bytes = text.as_bytes();
+    let is_name = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
+    let mut found = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes.get(i) != Some(&b'$') {
+            i += 1;
+            continue;
+        }
+        let (name, end) = if bytes.get(i + 1) == Some(&b'{') {
+            let close = bytes
+                .get(i + 2..)
+                .and_then(|rest| rest.iter().position(|b| *b == b'}'));
+            match close {
+                Some(len) => (text.get(i + 2..i + 2 + len).unwrap_or_default(), i + 3 + len),
+                None => ("", i + 1),
+            }
+        } else {
+            let len = bytes
+                .get(i + 1..)
+                .unwrap_or_default()
+                .iter()
+                .take_while(|b| is_name(**b))
+                .count();
+            (text.get(i + 1..i + 1 + len).unwrap_or_default(), i + 1 + len)
+        };
+        if !name.is_empty() && name.bytes().all(is_name) {
+            found.push(VariableRef {
+                range: base + i..base + end,
+                name,
+            });
+        }
+        i = end.max(i + 1);
+    }
+    found
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn numbers_are_not_addresses() {
+        assert!(is_number("80") && is_number("1h30m") && is_number("1.5"));
+        assert!(!is_number("127.0.0.1") && !is_number("80/tcp") && !is_number("off"));
+    }
+
+    #[test]
+    fn variables_plain_and_in_braces() {
+        let found: Vec<(Range<usize>, &str)> = variables("'${b}x$1$a-b$ ${'", 10)
+            .into_iter()
+            .map(|v| (v.range, v.name))
+            .collect();
+        assert_eq!(found, [(11..15, "b"), (16..18, "1"), (18..20, "a")]);
+    }
+}
