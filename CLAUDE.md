@@ -124,6 +124,7 @@ The repository uses **SHA-256 object IDs**. `actions/checkout` (through v7) can'
 fails with "couldn't find remote ref <64-hex id>". Every workflow checks out by hand: copy the
 "Check out" step of `.github/workflows/ci.yml`. Lint workflows with `actionlint` before pushing.
 
-The release targets are listed three times: the table in `docs/design/vscode-integration.md`, the
-build matrix in `.github/workflows/release.yml` and `targets` in `crates/nginx-conf/about.toml`.
-Nothing checks that they agree, so change all three together.
+The release targets are listed four times: the table in `docs/design/vscode-integration.md`, the
+build matrix in `.github/workflows/release.yml`, `targets` in `crates/nginx-conf/about.toml`, and
+`scripts/targets.mjs` in the extension repository, which downloads the archives by these names.
+Nothing checks that they agree, so change all four together.

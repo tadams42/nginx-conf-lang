@@ -118,6 +118,7 @@ the linked document, and the ones most worth a second look are repeated in
 | A81 | nginx facts in handlers          | in the library's `analysis`, not the binary: target version and modules, argument words, what a position points at (architecture.md, 2026-12-12)                      |
 | A82 | optional release target          | a failed `win32-arm64` build is left out of the release and named in its notes; any other failure stops it (vscode-integration.md, 2026-12-12)                        |
 | A83 | lone `\r` in positions           | not a line break, as for nginx; editors normalise line endings (language-server.md, was D47, 2026-12-12)                                                              |
+| A84 | extension publishing             | VSIX files go to GitHub releases and CI artifacts only; Marketplace and Open VSX later (nginx-conf-lang-vscode `docs/design.md`, 2026-12-12)                          |
 
 ### Default (overrule freely)
 
@@ -176,3 +177,6 @@ the linked document, and the ones most worth a second look are repeated in
 | D56 | `fmt` settings lookup        | per file, walking up to the git or filesystem root; stdin from `--stdin-filepath`                          | [formatter.md](formatter.md)                     |
 | D57 | `--version` extras           | the nginx range and `--verbose` notices wait for M4: crate licences are generated at release only          | [roadmap.md](roadmap.md)                         |
 | D58 | `schemars` in the library    | a normal dependency, since `Settings` derives the schema; unused code is dropped from the binary           | [language-server.md](language-server.md)         |
+| D59 | extension id                 | `tadams42.nginx-conf-lang`: the publisher of the author's other extension, the repository's name           | [vscode-integration.md](vscode-integration.md)   |
+| D60 | schema in the extension      | the pinned release's `nginx-conf.schema.json` is bundled in the VSIX, not fetched by URL                   | [vscode-integration.md](vscode-integration.md)   |
+| D61 | VS Code version floor        | `^1.91.0`, the floor of `vscode-languageclient` 12                                                         | [vscode-integration.md](vscode-integration.md)   |

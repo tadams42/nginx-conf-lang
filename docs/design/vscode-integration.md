@@ -17,7 +17,12 @@ repository, and the decisions on this side that the extension depends on.
 - The server settings from [language-server.md](language-server.md). The extension passes them
   through unchanged and declares every project key with a `null` default (A38).
 - `nginx-conf.schema.json`, committed at the repository root and attached to releases, which the
-  extension contributes through `jsonValidation`.
+  extension contributes through `jsonValidation`. It bundles the pinned release's copy in the VSIX
+  rather than fetching the URL (D60), and a test there fails when a key of it isn't declared.
+
+The extension's id is `tadams42.nginx-conf-lang` (D59) and it needs VS Code 1.91 or newer (D61).
+Its VSIX files go to its GitHub releases only for now, not to the VS Code Marketplace or Open VSX
+(A84).
 
 ## Shipping the binary (A10)
 
@@ -37,8 +42,9 @@ attaches it to the GitHub release, together with `THIRD_PARTY_NOTICES.md`:
 
 An optional target that fails to build is left out of the release, and the release notes say so;
 every other target failing stops the release. The same targets are listed in the build matrix of
-`.github/workflows/release.yml` and in `targets` of `crates/nginx-conf/about.toml`. Nothing checks
-that the three agree, so a change to one changes all three.
+`.github/workflows/release.yml`, in `targets` of `crates/nginx-conf/about.toml`, and in the
+extension's `scripts/targets.mjs`. Nothing checks that the four agree, so a change to one changes
+all four.
 
 Static musl builds matter more here than for most language servers. A main use case is editing
 `/etc/nginx` on a server over Remote-SSH, where the extension and the server binary run on the

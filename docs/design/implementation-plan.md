@@ -130,7 +130,7 @@ Update the status column at the end of each session.
 | S7  | formatter: comments and reflow                                     | M1      | S6         | done   |
 | S8  | server skeleton                                                    | M3      | S3, S5, S7 | done   |
 | S9  | release workflow                                                   | M3      | S8         | done   |
-| X1  | extension repo: skeleton (own repository)                          | -       | S9         | todo   |
+| X1  | extension repo: skeleton (own repository)                          | -       | S9         | done   |
 | S10 | workspace model: roots, include graph, contexts, `nginx-conf.json` | M4      | S8         | todo   |
 | S18 | formatter options: settings, `fmt` flags, Lua bodies shifted       | M4      | S10        | todo   |
 | S11 | `ConfigTree` and correctness diagnostics                           | M4      | S10        | todo   |
