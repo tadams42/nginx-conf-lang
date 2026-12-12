@@ -282,6 +282,37 @@ fn settings_from_the_editor_apply() {
 }
 
 #[test]
+fn settings_pushed_without_workspace_configuration_apply() {
+    // A client that can't answer `workspace/configuration` sends the settings in
+    // `didChangeConfiguration`, under the section or bare.
+    let mut session = Session::start(&json!({}), &Value::Null, Value::Null);
+    session.open("http {");
+    let severity = |session: &mut Session| {
+        let published = session.diagnostics(URI);
+        let diagnostics = published["diagnostics"].as_array().unwrap();
+        assert_eq!(diagnostics.len(), 1, "{published}");
+        assert_eq!(diagnostics[0]["code"], json!("syntax"));
+        diagnostics[0]["severity"].clone()
+    };
+    assert_eq!(severity(&mut session), json!(1_i32));
+
+    session.notify(
+        "workspace/didChangeConfiguration",
+        json!({ "settings": { "nginx-conf-lang": {
+            "diagnostics": { "severity": { "syntax": "hint" } },
+        }}}),
+    );
+    assert_eq!(severity(&mut session), json!(4_i32));
+
+    session.notify(
+        "workspace/didChangeConfiguration",
+        json!({ "settings": { "diagnostics": { "severity": { "syntax": "warning" } } } }),
+    );
+    assert_eq!(severity(&mut session), json!(2_i32));
+    assert_eq!(session.shut_down(), 0_i32);
+}
+
+#[test]
 fn utf8_positions_when_offered() {
     let capabilities = json!({ "general": { "positionEncodings": ["utf-8", "utf-16"] } });
     let mut child = Command::new(env!("CARGO_BIN_EXE_nginx-conf"))
