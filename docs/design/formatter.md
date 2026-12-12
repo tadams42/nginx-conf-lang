@@ -334,23 +334,8 @@ original permissions. A file whose formatting changes nothing is not written.
 
 Integration points beyond the editor:
 
-- `pre-commit` users format on commit with a local hook, while CI runs `nginx-conf fmt --check`.
-  This repository has no `.pre-commit-hooks.yaml` (A59): pre-commit can't fetch from a SHA-256
-  repository ("mismatched algorithms"), and its `language: rust` runs `cargo install --path .` at
-  the root, which is a virtual manifest. The hook uses the `nginx-conf` binary on `PATH`, and its
-  `files` are the names the directory search picks up:
-
-  ```yaml
-  repos:
-    - repo: local
-      hooks:
-        - id: nginx-conf-fmt
-          name: nginx-conf fmt
-          entry: nginx-conf fmt
-          language: system
-          files: (^|/)(nginx\.conf|[^/]+\.(conf|nginx|conf\.template)|(sites-available|sites-enabled|conf\.d|snippets)/[^/]+)$
-          types: [text]
-  ```
+- CI runs `nginx-conf fmt --check`. There is no pre-commit hook or other per-tool integration
+  (A59): `fmt` with file arguments and `--check` is the interface such tools call.
 
 - stdin/stdout mode is what Helix, Neovim's `conform.nvim` and similar tools call for formatting
   when they don't use the language server

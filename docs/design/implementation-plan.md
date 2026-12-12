@@ -115,7 +115,7 @@ Update the status column at the end of each session.
 | S4  | directive db: scrapers, `nginx.json`                               | M2      | S1         | done   |
 | S5  | directive db: model, loader, overlays, third-party, notices        | M2      | S4         | done   |
 | S6  | formatter: layout, alignment, wrapping, safety net, `fmt` CLI      | M1      | S3         | done   |
-| S7  | formatter: comments and reflow, pre-commit hook                    | M1      | S6         | done   |
+| S7  | formatter: comments and reflow                                     | M1      | S6         | done   |
 | S8  | server skeleton                                                    | M3      | S3, S5, S7 | todo   |
 | S9  | release workflow                                                   | M3      | S8         | todo   |
 | X1  | extension repo: skeleton (own repository)                          | -       | S9         | todo   |
@@ -185,9 +185,9 @@ session are only placed and indented (rules 26, 27, 29), not reflowed.
 **S7. Formatter, comments.** Docs: `formatter.md` (rules 26 to 36).
 Comment classification, marker normalisation, reflow, the `# nginx-conf: fmt off/on` escape hatch,
 control lines. Fixture tests for every class in the classification table, including adversarial
-ones (commented-out config, tables, URLs, licence headers). The `pre-commit` hook (in the end a
-documented local hook, A59). Then run the
-formatter over the whole corpus and look at the diff for anything a human would object to.
+ones (commented-out config, tables, URLs, licence headers). (The prompt also asked for a
+`pre-commit` hook; dropped, A59.) Then run the formatter over the whole corpus and look at the
+diff for anything a human would object to.
 
 **S8. Server skeleton.** Docs: `language-server.md` (capabilities, settings, semantic tokens),
 `architecture.md` (threading, error handling).

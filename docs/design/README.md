@@ -92,7 +92,7 @@ the linked document, and the ones most worth a second look are repeated in
 | A56 | `fmt` reporting                  | output on stdout, messages on stderr; `-q` drops the `formatted` lines and the `--check` list, not the diff or stdin's output (formatter.md, 2026-12-11)              |
 | A57 | comment reflow scope             | only a paragraph with a line over 100 columns is rewrapped; shorter hand-wrapped lines are never joined (formatter.md rule 33, 2026-12-11)                            |
 | A58 | lists in comments                | reflowed like prose under A57, with a hanging indent under the item's text (formatter.md rules 31 and 33, 2026-12-11)                                                 |
-| A59 | pre-commit                       | no `.pre-commit-hooks.yaml`: a documented `repo: local` hook, as pre-commit can't fetch SHA-256 repositories (formatter.md, 2026-12-11)                               |
+| A59 | pre-commit                       | no pre-commit hook, `.pre-commit-hooks.yaml` or documented snippet: the CLI (`fmt` with files, `--check`) is the contract and hooks are left to users (2026-12-12)    |
 
 ### Default (overrule freely)
 
