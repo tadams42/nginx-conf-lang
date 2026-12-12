@@ -431,10 +431,15 @@ it on change. A file that fails to parse or validate gets diagnostics on itself 
 `nginx/status`, and the server carries on as if the file didn't exist. The status notification
 also names the settings file in effect, so "why is this diagnostic off?" has a visible answer.
 
-**Schema.** The Rust settings struct derives a JSON Schema (`schemars`). The schema is committed as
-`nginx-conf.schema.json` at the repository root, attached to releases, and contributed by the VS
-Code extension through `jsonValidation`. Editing `nginx-conf.json` in VS Code then gets completion
-and validation with no extra work.
+**Schema.** The Rust settings struct derives a JSON Schema (`schemars`, draft 7). The schema is
+committed as `nginx-conf.schema.json` at the repository root, attached to releases, and contributed
+by the VS Code extension through `jsonValidation`. Editing `nginx-conf.json` in VS Code then gets
+completion and validation with no extra work. A test fails when the committed file is out of date
+(`UPDATE_EXPECT=1` rewrites it).
+
+The schema describes the file, not the editor's settings: it leaves out the editor-only keys and
+rejects unknown keys (A72), so a typo such as `"diagnostic"` is flagged while it is typed. It allows
+`$schema`. The server itself still ignores unknown keys, so an older server accepts a newer file.
 
 ## Command line
 

@@ -10,12 +10,15 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 
+/// The version and the commit built from, set by `build.rs`: `0.1.0 (1e14a26b3c4d)`.
+const VERSION: &str = env!("NGINX_CONF_VERSION");
+
 /// Exit code for usage errors, I/O errors and commands that can't run (see `docs/design/cli.md`).
 const EXIT_USAGE: u8 = 2;
 
 /// Language server, formatter and checks for Nginx configuration files.
 #[derive(Debug, Parser)]
-#[command(name = "nginx-conf", version, arg_required_else_help = true)]
+#[command(name = "nginx-conf", version = VERSION, arg_required_else_help = true)]
 struct Cli {
     #[command(subcommand)]
     command: Command,
@@ -30,7 +33,7 @@ enum Command {
         log_file: Option<PathBuf>,
     },
     /// Format files, or stdin to stdout.
-    #[command(version)]
+    #[command(version = VERSION)]
     Fmt(fmt::FmtArgs),
     /// Report diagnostics, for CI.
     Check {

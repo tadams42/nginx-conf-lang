@@ -106,6 +106,7 @@ the linked document, and the ones most worth a second look are repeated in
 | A69 | unreachable locations            | `unreachable-location` warning from the simulator's location selection, provable cases only (language-server.md, M7, 2026-12-12)                                      |
 | A70 | include refactorings             | extract to include, inline include, `include` paths rewritten on file renames (`willRenameFiles`) (language-server.md, M5, 2026-12-12)                                |
 | A71 | not planned                      | `codeDescription` links (a website to maintain), `check --fix` (unattended edits too risky), ReDoS check, CVE advisor (upkeep) (2026-12-12)                           |
+| A72 | settings schema                  | rejects unknown keys and leaves out the editor-only ones, which it then flags; the server ignores them (language-server.md, 2026-12-12)                               |
 
 ### Default (overrule freely)
 
@@ -156,3 +157,5 @@ the linked document, and the ones most worth a second look are repeated in
 | D47 | lone `\r` in positions       | not a line break, as for nginx; editors normalise line endings                                             | [language-server.md](language-server.md)         |
 | D48 | token types before M5        | `number`, `enumMember` (`on`/`off`) and `regexp` from the token's shape and position, not the database     | [language-server.md](language-server.md)         |
 | D49 | default target version       | the newest stable release known (even minor); a removed directive is offered while the target predates it  | [language-server.md](language-server.md)         |
+| D50 | settings schema dialect      | JSON Schema draft 7; no `"default": null`, which completion would insert                                   | [language-server.md](language-server.md)         |
+| D51 | `--version` commit           | 12 hex digits of `git rev-parse` from a build script, none outside git                                     | [vscode-integration.md](vscode-integration.md)   |

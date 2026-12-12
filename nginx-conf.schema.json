@@ -1,0 +1,141 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "additionalProperties": false,
+  "definitions": {
+    "DiagnosticsSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "disabled": {
+          "description": "Diagnostic codes to turn off.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "severity": {
+          "additionalProperties": {
+            "$ref": "#/definitions/Severity"
+          },
+          "description": "Diagnostic code → severity.",
+          "type": [
+            "object",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "LintSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "enable": {
+          "description": "Report pitfall lints.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "Severity": {
+      "description": "A diagnostic severity a setting can choose.",
+      "enum": [
+        "error",
+        "warning",
+        "info",
+        "hint"
+      ],
+      "type": "string"
+    }
+  },
+  "description": "Project settings of nginx-conf, the language server and checks for nginx configuration files. Editor settings override them where set.",
+  "properties": {
+    "$schema": {
+      "description": "The schema of this file.",
+      "type": "string"
+    },
+    "checkPaths": {
+      "description": "Warn when files named by path arguments don't exist.",
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "diagnostics": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/DiagnosticsSettings"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Which diagnostics are reported, and how."
+    },
+    "extraDirectives": {
+      "description": "Module definition files (TOML) with more directives.",
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "lints": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/LintSettings"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Pitfall lints."
+    },
+    "modules": {
+      "description": "Third-party modules to enable, by short name (`lua`, `headers-more`). Not set: all bundled modules.",
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "pathMappings": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "description": "Where the configuration is deployed, mapped to where it is in the workspace, such as `{\"/etc/nginx\": \"deploy/nginx\"}`.",
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "roots": {
+      "description": "Root config files, the ones nginx is started with. Not set: discovered from the workspace.",
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "version": {
+      "description": "The nginx version the configuration targets, such as `1.26`. Not set: the newest stable release known.",
+      "pattern": "^[0-9]+(\\.[0-9]+){0,2}$",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "title": "nginx-conf.json",
+  "type": "object"
+}

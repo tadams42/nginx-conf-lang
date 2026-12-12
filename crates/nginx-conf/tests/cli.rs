@@ -26,7 +26,23 @@ fn version_exits_0() {
     let out = run(&["--version"]);
     assert_eq!(out.status.code(), Some(0_i32));
     let stdout = String::from_utf8_lossy(&out.stdout);
-    assert_eq!(stdout.trim(), concat!("nginx-conf ", env!("CARGO_PKG_VERSION")));
+    assert_eq!(stdout.trim(), concat!("nginx-conf ", env!("NGINX_CONF_VERSION")));
+}
+
+#[test]
+fn version_names_the_commit() {
+    let version = env!("NGINX_CONF_VERSION");
+    let commit = version
+        .strip_prefix(concat!(env!("CARGO_PKG_VERSION"), " ("))
+        .and_then(|rest| rest.strip_suffix(')'));
+    // Built outside a git checkout, there is no commit to name.
+    if std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.git")).exists() {
+        let commit = commit.unwrap_or_default();
+        assert_eq!(commit.len(), 12, "{version}");
+        assert!(commit.bytes().all(|b| b.is_ascii_hexdigit()), "{version}");
+    } else {
+        assert_eq!(version, env!("CARGO_PKG_VERSION"));
+    }
 }
 
 #[test]

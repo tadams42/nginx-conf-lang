@@ -1,0 +1,2 @@
+# Written by a test (`UPDATE_EXPECT=1 cargo tests settings`), not by hand.
+nginx-conf.schema.json

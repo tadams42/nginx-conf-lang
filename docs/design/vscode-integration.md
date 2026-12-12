@@ -40,7 +40,8 @@ Static musl builds matter more here than for most language servers. A main use c
 server, often an older distribution with an old glibc.
 
 Each archive has a SHA-256 checksum next to it. The binary prints its version and commit with
-`--version`.
+`--version`: `nginx-conf 0.1.0 (1e14a266164e)`, the commit as 12 hex digits of `git rev-parse`
+(D51). A build outside a git checkout prints the version alone.
 
 The extension starts the server as `nginx-conf lsp`. `server.path` points at an `nginx-conf`
 binary, and the extension adds the `lsp` argument itself.

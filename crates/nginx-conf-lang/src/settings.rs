@@ -4,46 +4,66 @@
 //! from `nginx-conf.json`. Every key is optional and `null` means "not set", because VS Code
 //! reports a declared default for every key the user never set. [`Settings::merge`] lays one
 //! source over another, so built-in defaults apply only where no source sets a key.
+//!
+//! [`json_schema`] derives the schema of `nginx-conf.json` from these types. It is committed at the
+//! repository root as `nginx-conf.schema.json`, and a test fails when that file is out of date.
 
 use std::collections::BTreeMap;
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer};
 
 use crate::db::Version;
 
 /// Every setting, each `None` when not set. Unknown keys are ignored, so an older server accepts
 /// a newer editor's settings.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+///
+/// The doc comments of the fields are the descriptions in the schema, which editors show while
+/// `nginx-conf.json` is edited. The schema leaves out the editor-only keys (`inlayHints`,
+/// `diagnostics.workspace`) and rejects unknown keys, though deserializing ignores them.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, JsonSchema)]
 #[serde(default, rename_all = "camelCase")]
+#[schemars(deny_unknown_fields)]
 pub struct Settings {
-    /// Root config files (`workspace-model.md`).
+    /// Root config files, the ones nginx is started with. Not set: discovered from the
+    /// workspace.
     pub roots:            Option<Vec<String>>,
-    /// Deployed prefix → workspace path.
+    /// Where the configuration is deployed, mapped to where it is in the workspace, such as
+    /// `{"/etc/nginx": "deploy/nginx"}`.
     pub path_mappings:    Option<BTreeMap<String, String>>,
-    /// The nginx version configurations target. Not set: the newest stable one known.
+    /// The nginx version the configuration targets, such as `1.26`. Not set: the newest stable
+    /// release known.
     pub version:          Option<Version>,
-    /// Third-party modules to enable, by short name (`lua`, `headers-more`). Not set: all.
+    /// Third-party modules to enable, by short name (`lua`, `headers-more`). Not set: all bundled
+    /// modules.
     pub modules:          Option<Vec<String>>,
-    /// Module definition files (TOML) to add.
+    /// Module definition files (TOML) with more directives.
     pub extra_directives: Option<Vec<String>>,
+    /// Which diagnostics are reported, and how.
     #[serde(deserialize_with = "null_as_default")]
+    #[schemars(with = "Option<DiagnosticsSettings>")]
     pub diagnostics:      DiagnosticsSettings,
     #[serde(deserialize_with = "null_as_default")]
+    #[schemars(skip)]
     pub inlay_hints:      InlayHintSettings,
+    /// Pitfall lints.
     #[serde(deserialize_with = "null_as_default")]
+    #[schemars(with = "Option<LintSettings>")]
     pub lints:            LintSettings,
-    /// Warn when files named by path arguments don't exist (A34).
+    /// Warn when files named by path arguments don't exist.
     pub check_paths:      Option<bool>,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, JsonSchema)]
 #[serde(default, rename_all = "camelCase")]
+#[schemars(deny_unknown_fields)]
 pub struct DiagnosticsSettings {
     /// Diagnostic codes to turn off.
     pub disabled:  Option<Vec<String>>,
     /// Diagnostic code → severity.
     pub severity:  Option<BTreeMap<String, Severity>>,
-    /// Report for every reachable file, not just open ones.
+    /// Report for every reachable file, not just open ones. Editor only.
+    #[schemars(skip)]
     pub workspace: Option<bool>,
 }
 
@@ -54,20 +74,79 @@ pub struct InlayHintSettings {
     pub effective_values: Option<bool>,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, JsonSchema)]
 #[serde(default, rename_all = "camelCase")]
+#[schemars(deny_unknown_fields)]
 pub struct LintSettings {
+    /// Report pitfall lints.
     pub enable: Option<bool>,
 }
 
 /// A diagnostic severity a setting can choose.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum Severity {
     Error,
     Warning,
     Info,
     Hint,
+}
+
+/// The JSON Schema of `nginx-conf.json`, as committed in `nginx-conf.schema.json`.
+///
+/// Draft 7, which every JSON editor supports. Besides the settings it allows the `$schema` key
+/// that points an editor at this schema.
+#[must_use]
+pub fn json_schema() -> serde_json::Value {
+    let schema = schemars::generate::SchemaSettings::draft07()
+        .into_generator()
+        .into_root_schema_for::<Settings>();
+    let mut value = schema.to_value();
+    tidy_schema(&mut value);
+    if let Some(root) = value.as_object_mut() {
+        root.insert("title".to_owned(), "nginx-conf.json".into());
+        root.insert(
+            "description".to_owned(),
+            "Project settings of nginx-conf, the language server and checks for nginx \
+             configuration files. Editor settings override them where set."
+                .into(),
+        );
+        if let Some(properties) = root.get_mut("properties").and_then(|p| p.as_object_mut()) {
+            properties.insert(
+                "$schema".to_owned(),
+                serde_json::json!({
+                    "description": "The schema of this file.",
+                    "type": "string",
+                }),
+            );
+        }
+    }
+    value
+}
+
+/// Unwraps the lines of each description (editors show them as plain text) and drops each
+/// `"default": null` (an editor's completion would insert it).
+fn tidy_schema(value: &mut serde_json::Value) {
+    match value {
+        serde_json::Value::Object(object) => {
+            if object
+                .get("default")
+                .is_some_and(serde_json::Value::is_null)
+            {
+                object.remove("default");
+            }
+            if let Some(serde_json::Value::String(text)) = object.get_mut("description") {
+                *text = text
+                    .split("\n\n")
+                    .map(|paragraph| paragraph.replace('\n', " "))
+                    .collect::<Vec<_>>()
+                    .join("\n\n");
+            }
+            object.values_mut().for_each(tidy_schema);
+        }
+        serde_json::Value::Array(items) => items.iter_mut().for_each(tidy_schema),
+        _ => {}
+    }
 }
 
 /// A nested object, with `null` as not set: `#[serde(default)]` only covers missing keys.
@@ -157,9 +236,18 @@ impl Settings {
 
 #[cfg(test)]
 mod tests {
+    use expect_test::expect_file;
     use serde_json::json;
 
     use super::*;
+
+    /// Run with `UPDATE_EXPECT=1` to rewrite the committed schema.
+    #[test]
+    fn committed_schema_is_up_to_date() {
+        let mut text = serde_json::to_string_pretty(&json_schema()).unwrap();
+        text.push('\n');
+        expect_file!["../../../nginx-conf.schema.json"].assert_eq(&text);
+    }
 
     fn settings(value: serde_json::Value) -> Settings { serde_json::from_value(value).unwrap() }
 

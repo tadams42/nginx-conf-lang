@@ -65,6 +65,20 @@ impl<'de> serde::Deserialize<'de> for Version {
     }
 }
 
+/// A string of one to three dot-separated numbers, in a settings schema.
+impl schemars::JsonSchema for Version {
+    fn schema_name() -> std::borrow::Cow<'static, str> { "Version".into() }
+
+    fn inline_schema() -> bool { true }
+
+    fn json_schema(_generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        schemars::json_schema!({
+            "type": "string",
+            "pattern": "^[0-9]+(\\.[0-9]+){0,2}$",
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

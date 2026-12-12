@@ -67,7 +67,7 @@ fn version() {
         assert_eq!(code(&output), 0);
         assert_eq!(
             stdout(&output),
-            concat!("nginx-conf-fmt ", env!("CARGO_PKG_VERSION"), "\n")
+            concat!("nginx-conf-fmt ", env!("NGINX_CONF_VERSION"), "\n")
         );
     }
 }
