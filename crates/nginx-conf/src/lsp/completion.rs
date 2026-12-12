@@ -31,15 +31,26 @@ pub fn complete(
         return Ok(None);
     };
     let prefix = document.text.get(replace.start..at).unwrap_or_default();
+    // Renaming a directive whose arguments follow on its line: the snippet would repeat them.
+    let rest_of_line = document
+        .text
+        .get(replace.end..)
+        .unwrap_or_default()
+        .split('\n')
+        .next()
+        .unwrap_or_default()
+        .trim();
+    let has_args = !rest_of_line.is_empty() && !rest_of_line.starts_with('#');
     let used = modules_used(ctx.db, &root);
     let edit_range = range(&lines, replace, ctx.encoding);
     let items = directive_items(ctx, contexts, prefix, &used)
         .into_iter()
         .map(|mut item| {
-            let new_text = item
-                .insert_text
-                .take()
-                .unwrap_or_else(|| item.label.clone());
+            let snippet = item.insert_text.take().filter(|_| !has_args);
+            if snippet.is_none() {
+                item.insert_text_format = Some(InsertTextFormat::PLAIN_TEXT);
+            }
+            let new_text = snippet.unwrap_or_else(|| item.label.clone());
             item.text_edit = Some(CompletionTextEdit::Edit(TextEdit::new(edit_range, new_text)));
             item
         })
@@ -47,9 +58,10 @@ pub fn complete(
     Ok(Some(CompletionResponse::Array(items)))
 }
 
-/// If `offset` is where a directive name goes, the range of the name typed so far (empty when
-/// nothing is typed yet). A name starts a statement: it follows the start of the file, `;`, `{`
-/// or `}`. Inside comments, strings and raw bodies, and at argument positions, it is `None`.
+/// If `offset` is where a directive name goes, the range of the name the completion replaces: the
+/// whole word under the cursor, or empty when nothing is typed yet. A name starts a statement: it
+/// follows the start of the file, `;`, `{` or `}`. Inside comments, strings and raw bodies, and at
+/// argument positions, it is `None`.
 fn statement_start(root: &SyntaxNode, offset: usize) -> Option<std::ops::Range<usize>> {
     let text_offset = rowan::TextSize::try_from(offset).ok()?;
     let token = root.token_at_offset(text_offset).left_biased();
@@ -59,7 +71,7 @@ fn statement_start(root: &SyntaxNode, offset: usize) -> Option<std::ops::Range<u
     let start = usize::from(token.text_range().start());
     match token.kind() {
         SyntaxKind::Word if token.parent().is_some_and(|p| p.kind() == SyntaxKind::Name) => {
-            Some(start..offset)
+            Some(start..usize::from(token.text_range().end()))
         }
         SyntaxKind::Word
         | SyntaxKind::QuotedString
@@ -354,6 +366,36 @@ mod tests {
             serde_json::from_value(serde_json::json!({ "modules": ["headers-more"] })).unwrap();
         let lua = db.directive("ngx_http_lua_module", "content_by_lua_block");
         assert!(lua.is_some_and(|d| !offered(d, &no_lua, target)));
+    }
+
+    /// The text the completion `label` inserts at `$0`.
+    fn inserted(fixture: &str, label: &str) -> String {
+        let fixture = Fixture::new(fixture);
+        let Some(CompletionResponse::Array(items)) =
+            fixture.with_ctx(|ctx| complete(ctx, &fixture.completion_params()).unwrap())
+        else {
+            unreachable!("items");
+        };
+        let item = items.into_iter().find(|i| i.label == label).unwrap();
+        match item.text_edit {
+            Some(CompletionTextEdit::Edit(edit)) => edit.new_text,
+            other => unreachable!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn arguments_already_there_are_not_repeated() {
+        // The whole name is replaced, and its arguments stay.
+        assert_eq!(
+            inserted("events {}\nhttp { server { lis$0te 80; } }", "listen"),
+            "listen"
+        );
+        // A name typed above a directive: the parser reads the next line as its arguments, but
+        // nothing follows on the line, so the snippet is right.
+        assert_eq!(
+            inserted("events {}\nhttp {\n  sendf$0\n  tcp_nopush on;\n}", "sendfile"),
+            "sendfile ${1:on | off};$0"
+        );
     }
 
     #[test]

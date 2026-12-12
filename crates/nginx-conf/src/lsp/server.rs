@@ -414,12 +414,17 @@ impl Server {
         }
     }
 
-    /// Marks `uri`'s diagnostics as due in `delay`, or sooner if another document's are due
-    /// sooner.
+    /// Marks `uri`'s diagnostics as due: at once for [`Duration::ZERO`] (a document opened,
+    /// settings changed), otherwise `delay` after the last edit, so typing postpones them until
+    /// the edits settle.
     fn schedule(&mut self, uri: Uri, delay: Duration) {
         self.dirty.insert(uri);
         let at = Instant::now() + delay;
-        self.deadline = Some(self.deadline.map_or(at, |deadline| deadline.min(at)));
+        self.deadline = Some(if delay.is_zero() {
+            self.deadline.map_or(at, |deadline| deadline.min(at))
+        } else {
+            at
+        });
     }
 
     fn publish_diagnostics(&mut self) {

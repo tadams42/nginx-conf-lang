@@ -85,6 +85,8 @@ the target version: `since` at most the target, and a removed directive only whe
 predates its removal. Without a `version` setting the target is the newest stable release known,
 the newest with an even minor version (D49). A snippet inserts the arguments of the directive's
 first syntax line as one placeholder, then `;`, or `{ }` around the cursor for a block directive.
+The whole name under the cursor is replaced, and when arguments already follow it on its line, the
+name alone is inserted.
 
 Ordering: exact prefix matches first, then directives from modules already used in the file, then
 the rest alphabetically. Deprecated directives are marked with `CompletionItemTag::Deprecated` and
@@ -270,7 +272,9 @@ Until arguments are typed by the directive database (M5), some types come from t
 and position (D48): `number` for a word of digits, unit letters and at most one `.` (`80`, `10m`,
 `1h30m`, not `127.0.0.1`), `enumMember` for `on` and `off`, `regexp` for a `location` pattern after
 `~` or `~*`, the right side of a regex operator in `if`, and the first argument of `rewrite`, and
-`declaration` for the variable `set` and `map` define. Every token is cut at line breaks, since
+`declaration` for the variable `set` and `map` define. The keys of table entries (`text/html` in
+`types`, `default` in `map`) are no directives and get no token, except `include`, which tables
+allow; their values are classified like arguments. Every token is cut at line breaks, since
 clients need not support tokens that span lines. `function` and `macro` wait for symbol tables (M5)
 and template detection (M4).
 

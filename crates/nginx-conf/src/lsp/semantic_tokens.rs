@@ -12,7 +12,7 @@ use lsp_types::{
     SemanticToken, SemanticTokenModifier, SemanticTokenType, SemanticTokens, SemanticTokensLegend,
     SemanticTokensParams, SemanticTokensResult,
 };
-use nginx_conf_lang::analysis::context::name;
+use nginx_conf_lang::analysis::context::{Place, body_place, file_contexts, name};
 use nginx_conf_lang::db::Database;
 use nginx_conf_lang::syntax::ast::{self, AstNode};
 use nginx_conf_lang::syntax::{SyntaxKind, SyntaxToken};
@@ -111,7 +111,7 @@ pub fn full(
 ) -> Result<Option<SemanticTokensResult>, ResponseError> {
     let document = ctx.document(&params.text_document.uri)?;
     let lines = document.lines();
-    let mut found = classify(ctx.db, &document.parse.syntax());
+    let mut found = classify(ctx.db, &document.parse.tree());
     found.sort_by_key(|t| t.range.start);
     let data = encode(&found, &lines, ctx.encoding);
     Ok(Some(SemanticTokensResult::Tokens(SemanticTokens {
@@ -132,99 +132,126 @@ fn span(token: &SyntaxToken) -> Range<usize> {
     usize::from(token.text_range().start())..usize::from(token.text_range().end())
 }
 
-fn classify(db: &Database, root: &nginx_conf_lang::syntax::SyntaxNode) -> Vec<Classified> {
+fn classify(db: &Database, file: &ast::SourceFile) -> Vec<Classified> {
     let mut found = Vec::new();
-    let mut push = |range: Range<usize>, kind, modifiers| {
-        if !range.is_empty() {
-            found.push(Classified {
-                range,
-                kind,
-                modifiers,
-            });
-        }
-    };
-    for element in root.descendants_with_tokens() {
+    for element in file.syntax().descendants_with_tokens() {
         if let Some(token) = element
             .as_token()
             .filter(|t| t.kind() == SyntaxKind::Comment)
         {
-            push(span(token), Type::Comment, 0);
+            push(&mut found, span(token), Type::Comment, 0);
         }
     }
-    for directive in root.descendants().filter_map(ast::Directive::cast) {
-        let (Some(name_node), Some(directive_name)) = (directive.name(), name(&directive)) else {
+    let top = Place::Directives(file_contexts(db, file));
+    level(db, file.directives(), top, &mut found);
+    found
+}
+
+/// Classifies the directives of one level, which is `place`, and the levels inside them.
+fn level(
+    db: &Database, directives: impl Iterator<Item = ast::Directive>, place: Place,
+    found: &mut Vec<Classified>,
+) {
+    for directive in directives {
+        classify_directive(db, &directive, matches!(place, Place::Table(_)), found);
+        let (Some(block), Place::Directives(contexts)) = (directive.block(), place) else {
             continue;
         };
-        let entries = db.named(&directive_name);
-        let block = directive.block().is_some() || directive.raw_block().is_some();
-        let kind = match (entries.is_empty(), block) {
-            (true, _) => Type::UnknownDirective,
-            (false, true) => Type::Namespace,
-            (false, false) => Type::Keyword,
-        };
-        let deprecated = !entries.is_empty() && entries.iter().all(|d| d.deprecated.is_some());
+        let inner = body_place(db, &directive, contexts);
+        level(db, block.directives(), inner, found);
+    }
+}
+
+fn push(found: &mut Vec<Classified>, range: Range<usize>, kind: Type, modifiers: u32) {
+    if !range.is_empty() {
+        found.push(Classified {
+            range,
+            kind,
+            modifiers,
+        });
+    }
+}
+
+/// Classifies a directive's name and arguments. In a table (`in_table`) the name is an entry's
+/// key, which gets no token.
+fn classify_directive(
+    db: &Database, directive: &ast::Directive, in_table: bool, found: &mut Vec<Classified>,
+) {
+    let mut push = |range: Range<usize>, kind, modifiers| push(found, range, kind, modifiers);
+    let (Some(name_node), Some(directive_name)) = (directive.name(), name(directive)) else {
+        return;
+    };
+    let entries = db.named(&directive_name);
+    let block = directive.block().is_some() || directive.raw_block().is_some();
+    let kind = match (entries.is_empty(), block) {
+        (true, _) => Type::UnknownDirective,
+        (false, true) => Type::Namespace,
+        (false, false) => Type::Keyword,
+    };
+    let deprecated = !entries.is_empty() && entries.iter().all(|d| d.deprecated.is_some());
+    // A table entry's key is no directive, except `include`, which tables allow.
+    if !in_table || directive_name == "include" {
         push(
             span(&name_node.token()),
             kind,
             if deprecated { DEPRECATED } else { 0 },
         );
+    }
 
-        let args: Vec<SyntaxToken> = directive.args().map(|arg| arg.token()).collect();
-        let mut regex_next = directive_name == "rewrite";
-        for (index, token) in args.iter().enumerate() {
-            let text = token.text();
-            let range = span(token);
-            if regex_next {
-                regex_next = false;
-                push(range, Type::Regexp, 0);
-                continue;
-            }
-            let operator = match directive_name.as_str() {
-                "location" => index == 0 && LOCATION_MODIFIERS.contains(&text),
-                "if" => IF_OPERATORS.contains(&text),
-                _ => false,
+    let args: Vec<SyntaxToken> = directive.args().map(|arg| arg.token()).collect();
+    let mut regex_next = directive_name == "rewrite";
+    for (index, token) in args.iter().enumerate() {
+        let text = token.text();
+        let range = span(token);
+        if regex_next {
+            regex_next = false;
+            push(range, Type::Regexp, 0);
+            continue;
+        }
+        let operator = match directive_name.as_str() {
+            "location" => index == 0 && LOCATION_MODIFIERS.contains(&text),
+            "if" => IF_OPERATORS.contains(&text),
+            _ => false,
+        };
+        if operator {
+            regex_next = match directive_name.as_str() {
+                "location" => text.starts_with('~'),
+                _ => IF_REGEX_OPERATORS.contains(&text),
             };
-            if operator {
-                regex_next = match directive_name.as_str() {
-                    "location" => text.starts_with('~'),
-                    _ => IF_REGEX_OPERATORS.contains(&text),
+            push(range, Type::Operator, 0);
+            continue;
+        }
+        match token.kind() {
+            SyntaxKind::QuotedString => {
+                let mut at = range.start;
+                for (variable, modifiers) in variables(db, text, range.start) {
+                    push(at..variable.start, Type::String, 0);
+                    at = variable.end;
+                    push(variable, Type::Variable, modifiers);
+                }
+                push(at..range.end, Type::String, 0);
+            }
+            SyntaxKind::Word if matches!(text, "on" | "off") => {
+                push(range, Type::EnumMember, 0);
+            }
+            SyntaxKind::Word if is_number(text) => push(range, Type::Number, 0),
+            SyntaxKind::Word => {
+                let defines = matches!(directive_name.as_str(), "set" | "map") && {
+                    let definition = if directive_name == "set" { 0 } else { 1 };
+                    index == definition
                 };
-                push(range, Type::Operator, 0);
-                continue;
-            }
-            match token.kind() {
-                SyntaxKind::QuotedString => {
-                    let mut at = range.start;
-                    for (variable, modifiers) in variables(db, text, range.start) {
-                        push(at..variable.start, Type::String, 0);
-                        at = variable.end;
-                        push(variable, Type::Variable, modifiers);
-                    }
-                    push(at..range.end, Type::String, 0);
-                }
-                SyntaxKind::Word if matches!(text, "on" | "off") => {
-                    push(range, Type::EnumMember, 0);
-                }
-                SyntaxKind::Word if is_number(text) => push(range, Type::Number, 0),
-                SyntaxKind::Word => {
-                    let defines = matches!(directive_name.as_str(), "set" | "map") && {
-                        let definition = if directive_name == "set" { 0 } else { 1 };
-                        index == definition
+                for (variable, modifiers) in variables(db, text, range.start) {
+                    let modifiers = if defines {
+                        modifiers | DECLARATION
+                    } else {
+                        modifiers
                     };
-                    for (variable, modifiers) in variables(db, text, range.start) {
-                        let modifiers = if defines {
-                            modifiers | DECLARATION
-                        } else {
-                            modifiers
-                        };
-                        push(variable, Type::Variable, modifiers);
-                    }
+                    push(variable, Type::Variable, modifiers);
                 }
-                _ => {}
             }
+            _ => {}
         }
     }
-    found
 }
 
 /// The variables in `text`, which starts at byte `base`: `$name` and `${name}`, the name of
@@ -326,7 +353,7 @@ mod tests {
 
     /// Each classified range as `kind text`.
     fn tokens(text: &str) -> Vec<String> {
-        let mut found = classify(database(), &parse(text).syntax());
+        let mut found = classify(database(), &parse(text).tree());
         found.sort_by_key(|t| t.range.start);
         found
             .iter()
@@ -399,6 +426,28 @@ mod tests {
     }
 
     #[test]
+    fn table_keys_are_no_directives() {
+        let text =
+            "http { types { text/html html; } map $a $b { default 0; ~^/x $1; include m; } }";
+        expect_test::expect![[r#"
+            [
+                "Namespace http",
+                "Namespace types",
+                "Namespace map",
+                "Variable $a",
+                "Variable $b +declaration",
+                "Number 0",
+                "Variable $1",
+                "Keyword include",
+            ]
+        "#]]
+        .assert_debug_eq(&tokens(text));
+        // The shape of nginx's `mime.types`.
+        let mime = "types {\n    text/html html htm;\n    image/gif gif;\n}\n";
+        assert_eq!(tokens(mime), ["Namespace types"]);
+    }
+
+    #[test]
     fn numbers_are_not_addresses() {
         assert!(is_number("80") && is_number("1h30m") && is_number("1.5"));
         assert!(!is_number("127.0.0.1") && !is_number("80/tcp") && !is_number("off"));
@@ -408,7 +457,7 @@ mod tests {
     fn tokens_spanning_lines_are_cut() {
         let text = "a \"x\r\n𝄞y\";";
         let lines = Lines::new(text);
-        let mut found = classify(database(), &parse(text).syntax());
+        let mut found = classify(database(), &parse(text).tree());
         found.sort_by_key(|t| t.range.start);
         let data = encode(&found, &lines, Encoding::Utf16);
         let simple: Vec<(u32, u32, u32)> = data

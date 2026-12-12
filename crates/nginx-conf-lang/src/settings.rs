@@ -7,7 +7,7 @@
 
 use std::collections::BTreeMap;
 
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
 
 use crate::db::Version;
 
@@ -26,8 +26,11 @@ pub struct Settings {
     pub modules:          Option<Vec<String>>,
     /// Module definition files (TOML) to add.
     pub extra_directives: Option<Vec<String>>,
+    #[serde(deserialize_with = "null_as_default")]
     pub diagnostics:      DiagnosticsSettings,
+    #[serde(deserialize_with = "null_as_default")]
     pub inlay_hints:      InlayHintSettings,
+    #[serde(deserialize_with = "null_as_default")]
     pub lints:            LintSettings,
     /// Warn when files named by path arguments don't exist (A34).
     pub check_paths:      Option<bool>,
@@ -65,6 +68,15 @@ pub enum Severity {
     Warning,
     Info,
     Hint,
+}
+
+/// A nested object, with `null` as not set: `#[serde(default)]` only covers missing keys.
+fn null_as_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Default + Deserialize<'de>,
+{
+    Ok(Option::<T>::deserialize(deserializer)?.unwrap_or_default())
 }
 
 /// `over`'s value where it has one, otherwise `under`'s.
@@ -163,6 +175,15 @@ mod tests {
         assert_eq!(parsed.version, Some(Version::new(1, 26, 0)));
         assert_eq!(parsed.severity("syntax"), Some(Severity::Warning));
         assert!(parsed.is_enabled("syntax"));
+
+        let nested_null = settings(json!({
+            "version": "1.26",
+            "diagnostics": null,
+            "inlayHints": null,
+            "lints": null,
+        }));
+        assert_eq!(nested_null.version, Some(Version::new(1, 26, 0)));
+        assert_eq!(nested_null.diagnostics, DiagnosticsSettings::default());
     }
 
     #[test]
