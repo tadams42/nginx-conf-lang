@@ -133,6 +133,12 @@ impl ContextSet {
     #[must_use]
     pub const fn with(self, context: Context) -> Self { Self(self.0 | context.bit()) }
 
+    #[must_use]
+    pub const fn union(self, other: Self) -> Self { Self(self.0 | other.0) }
+
+    #[must_use]
+    pub const fn intersection(self, other: Self) -> Self { Self(self.0 & other.0) }
+
     pub fn iter(self) -> impl Iterator<Item = Context> {
         Context::ALL.into_iter().filter(move |c| self.contains(*c))
     }

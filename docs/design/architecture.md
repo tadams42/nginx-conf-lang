@@ -34,8 +34,12 @@ crates/nginx-conf-lang/src/
   workspace/     virtual file system, roots, path mappings, include graph       (workspace-model.md)
   analysis/      contexts, symbol tables, diagnostics, effective values, simulator
   fmt/           formatter                                                      (formatter.md)
-  text/          line index, UTF-8/UTF-16 offset conversion
+  settings       the settings object and how its sources merge           (language-server.md)
+  text           line index, UTF-8/UTF-16 offset conversion
 ```
+
+`settings` is in the library because the server and the CLI read the same keys (the CLI from
+`nginx-conf.json`, A38).
 
 Layering, enforced by review: `syntax` depends on nothing. `db` depends on nothing. `fmt` depends
 on `syntax` and `text` only. It must not need `db`: the formatter has to give the same output
