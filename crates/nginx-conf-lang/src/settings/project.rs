@@ -109,11 +109,14 @@ pub fn read(text: &str, dir: &Path) -> ProjectFile {
     };
     if let Value::Object(object) = &root {
         for prop in &object.properties {
+            // `null` sets nothing, so it ignores nothing.
             match (prop.name.as_str(), &prop.value) {
+                (_, Value::NullKeyword(_)) => {}
                 ("inlayHints", _) => editor_only(prop, "inlayHints"),
                 ("diagnostics", Value::Object(diagnostics)) => {
                     for inner in &diagnostics.properties {
-                        if inner.name.as_str() == "workspace" {
+                        let null = matches!(inner.value, Value::NullKeyword(_));
+                        if inner.name.as_str() == "workspace" && !null {
                             editor_only(inner, "diagnostics.workspace");
                         }
                     }
@@ -266,6 +269,12 @@ mod tests {
         assert_eq!(settings.diagnostics.workspace, None);
         assert!(!settings.is_enabled("bom"));
         assert_eq!(settings.version, Some(Version::new(1, 26, 0)));
+        // `null` sets nothing: no warning.
+        let nulls = read(
+            r#"{ "inlayHints": null, "diagnostics": { "workspace": null } }"#,
+            &dir(),
+        );
+        assert_eq!(nulls.problems, []);
     }
 
     #[test]

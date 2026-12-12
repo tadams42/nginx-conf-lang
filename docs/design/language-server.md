@@ -472,7 +472,8 @@ logged and ignored, keeping the settings in effect (D46).
 The `format.*` keys are the formatter's only options (A76, [formatter.md](formatter.md)).
 `textDocument/formatting` ignores the editor's `FormattingOptions` (`tabSize`, `insertSpaces`), so
 the output depends on these settings alone. `format.indentWidth` accepts 1 to 8 and
-`format.lineWidth` 40 to 320. In `nginx-conf.json` a number out of range is an error on the number;
+`format.lineWidth` 40 to 320, as whole numbers, written `4` or `4.0` like the schema's `integer`
+allows (D62). In `nginx-conf.json` a number out of range is an error on the number;
 in the editor's object that one key is logged and dropped (A102).
 
 ### Project settings file (A38)

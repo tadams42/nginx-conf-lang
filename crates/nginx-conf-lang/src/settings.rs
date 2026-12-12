@@ -133,6 +133,23 @@ impl<'de, const MIN: usize, const MAX: usize> Deserialize<'de> for Bounded<MIN, 
                     })
             }
 
+            /// `4.0`: JSON doesn't tell it from `4`, and the schema's `integer` accepts it (D62).
+            fn visit_f64<E: de::Error>(self, v: f64) -> Result<usize, E> {
+                if v.fract() != 0.0_f64 || !v.is_finite() {
+                    return Err(E::custom(format!("{v} is not a whole number")));
+                }
+                if v < 0.0_f64 || v > 1e9_f64 {
+                    return Err(E::custom(format!("{v} is out of range, expected {MIN} to {MAX}")));
+                }
+                #[expect(
+                    clippy::as_conversions,
+                    clippy::cast_possible_truncation,
+                    clippy::cast_sign_loss,
+                    reason = "a whole number from 0 to 1e9"
+                )]
+                self.visit_u64(v as u64)
+            }
+
             fn visit_i64<E: de::Error>(self, v: i64) -> Result<usize, E> {
                 let number = v;
                 u64::try_from(number).map_or_else(
@@ -589,6 +606,20 @@ mod tests {
         }
         let edges = settings(json!({ "format": { "indentWidth": 8_i32, "lineWidth": 40_i32 } }));
         assert_eq!(edges.format.options().indent_width, 8);
+        // A whole number written with a fraction is that number, as the schema says (D62).
+        let floats =
+            settings(json!({ "format": { "indentWidth": 4.0_f64, "lineWidth": 80.0_f64 } }));
+        assert_eq!(floats.format.options().indent_width, 4);
+        assert_eq!(floats.format.options().line_width, 80);
+        for value in [
+            json!(4.5_f64),
+            json!(-4.0_f64),
+            json!(9.0_f64),
+            json!(1e300_f64),
+        ] {
+            let value = json!({ "format": { "indentWidth": value } });
+            assert!(serde_json::from_value::<Settings>(value.clone()).is_err(), "{value}");
+        }
         let nulls = settings(json!({ "format": { "indentWidth": null, "lineWidth": null } }));
         assert_eq!(nulls.format, FormatSettings::default());
     }
