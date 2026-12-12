@@ -133,7 +133,9 @@ log_format main
 
 ### Trailing whitespace, line endings, encoding
 
-23. Trailing whitespace is removed.
+23. Trailing whitespace is removed. A `\r` ending a comment counts, in a `fmt off` region too: one
+    is only there at the end of a file with no `\n` after it, and the line break the formatter adds
+    would make a CRLF of it (A66).
 24. Line endings follow the file: if its first line break between tokens is CRLF, every line ends
     in CRLF; otherwise LF (D8, A62). A line break inside a token doesn't count, since the output's
     first line break between tokens has to be one the formatter wrote, or formatting the output

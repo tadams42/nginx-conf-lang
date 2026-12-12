@@ -76,6 +76,28 @@ fn line_endings_follow_the_first_line_break() {
 }
 
 #[test]
+fn a_carriage_return_ending_a_comment_is_trailing_whitespace() {
+    // Rule 23 (A66): a `\r` left at the end of a comment, with no `\n` after it, is dropped, or
+    // the printer's line break would make a CRLF of it and a second run would read the line
+    // ending differently. Found by the `fmt` fuzz target.
+    for (input, output) in [
+        ("# \r", "#\n"),
+        ("# x \r\r", "# x\n"),
+        ("a; # x\r", "a; # x\n"),
+        ("a;\r\n# x\r", "a;\r\n# x\r\n"),
+        ("# a\rb\n", "# a\rb\n"),
+        // At the end of a `fmt off` region, too, though the region is otherwise kept as written.
+        (
+            "# nginx-conf: fmt off\na  b; # x \r",
+            "# nginx-conf: fmt off\na  b; # x \n",
+        ),
+    ] {
+        assert_eq!(format(input).unwrap(), output, "{input:?}");
+        assert_eq!(format(output).unwrap(), output, "{input:?}");
+    }
+}
+
+#[test]
 fn whitespace_inside_tokens_and_lua_bodies_is_kept() {
     // Rules 23 and 24 are for the lines the formatter lays out: inside a quoted string or a Lua
     // body, trailing spaces and LF-only line breaks in a CRLF file are part of the value.

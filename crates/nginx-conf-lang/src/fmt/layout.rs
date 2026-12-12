@@ -84,7 +84,10 @@ pub(super) fn format_tree(input: &str, root: &SyntaxNode) -> String {
     printer.out
 }
 
-fn comment_text(text: &str) -> String { text.trim_end_matches([' ', '\t']).to_owned() }
+/// A comment without its trailing whitespace (rule 23). A `\r` counts: one is only left at the end
+/// of a comment when no `\n` follows it, and the line break the printer adds would turn it into a
+/// CRLF (A66).
+fn comment_text(text: &str) -> String { text.trim_end_matches([' ', '\t', '\r']).to_owned() }
 
 /// A `fmt off` region of a body (rule 36), while the elements after the `fmt off` line are read.
 struct FmtOffRegion {
@@ -147,10 +150,11 @@ impl FmtOffRegion {
     }
 
     /// The region's text when the body ends without a `fmt on`: up to its last statement or
-    /// comment, or `None` if it has none.
+    /// comment, or `None` if it has none. A `\r` ending a last comment is dropped, as in
+    /// [`comment_text`] (A66).
     fn rest(&self, input: &str) -> Option<String> {
         let start = self.start?;
-        (self.end > start).then(|| input[start..self.end].to_owned())
+        (self.end > start).then(|| input[start..self.end].trim_end_matches('\r').to_owned())
     }
 }
 

@@ -99,6 +99,7 @@ the linked document, and the ones most worth a second look are repeated in
 | A63 | comment after a name             | a directive whose first argument is on the next line, after a comment, is left out of the alignment width (formatter.md rule 12, 2026-12-12)                          |
 | A64 | marker of inline comments        | trailing comments and comments between arguments get `#text` to `# text` like own-line ones (formatter.md rule 30, 2026-12-12)                                        |
 | A65 | errors without a position        | a file that can't be read or written, or isn't UTF-8, is reported as `PATH: error: message` (formatter.md, 2026-12-12)                                                |
+| A66 | carriage return ending a file    | a `\r` ending a comment at the end of a file is dropped, even in a `fmt off` region, so the `\n` added doesn't form a CRLF (formatter.md rule 23, 2026-12-12)         |
 
 ### Default (overrule freely)
 
