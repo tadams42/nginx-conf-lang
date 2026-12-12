@@ -280,3 +280,232 @@ fn input_hash_matches_xtask() {
     // Same value as the test in `crates/xtask/src/oracle.rs`.
     assert_eq!(input_hash("nginx:1.30-alpine", "http", "a;"), "9be7d4657a206d8d");
 }
+
+/// The lines `cargo xtask oracle` puts around a snippet for `context` (`wrapper` in
+/// `crates/xtask/src/oracle.rs`, the table in `tests/oracle/README.md`).
+fn wrapper(context: &str) -> Option<(&'static str, &'static str)> {
+    const JS: &str =
+        "load_module modules/ngx_http_js_module.so; load_module modules/ngx_stream_js_module.so;";
+    Some(match context {
+        "main" => ("events {}", ""),
+        "events" => ("events {", "}"),
+        "http" => ("events {} http {", "}"),
+        "server" => ("events {} http { server {", "} }"),
+        "location" => ("events {} http { server { location / {", "} } }"),
+        "if" => ("events {} http { server { location / { if ($uri) {", "} } } }"),
+        "if-in-server" => ("events {} http { server { if ($uri) {", "} } }"),
+        "limit-except" => ("events {} http { server { location / { limit_except GET {", "} } } }"),
+        "upstream" => ("events {} http { upstream oracle { server 127.0.0.1:9;", "} }"),
+        "stream" => ("events {} stream {", "}"),
+        "stream-server" => ("events {} stream { server { listen 127.0.0.1:9;", "} }"),
+        "mail" => ("events {} mail {", "}"),
+        "js-main" => (const_format(JS, " events {}"), ""),
+        "js-http" => (const_format(JS, " events {} http {"), "}"),
+        "js-stream" => (const_format(JS, " events {} stream {"), "}"),
+        "acme-issuer" => {
+            (
+                "load_module modules/ngx_http_acme_module.so; events {} http { resolver 127.0.0.1; \
+                 acme_issuer oracle { uri https://127.0.0.1/;",
+                "} }",
+            )
+        }
+        "mail-server" => {
+            (
+                "events {} mail { server { listen 127.0.0.1:9; protocol smtp; auth_http 127.0.0.1:9;",
+                "} }",
+            )
+        }
+        _ => return None,
+    })
+}
+
+/// `a` and `b` joined, leaked: the wrapper table hands out `&'static str`.
+fn const_format(a: &str, b: &str) -> &'static str { String::leak(format!("{a}{b}")) }
+
+/// The correctness code of an nginx message, if it has one.
+fn code_of(message: &str) -> Option<&'static str> {
+    [
+        ("] unknown directive ", "unknown-directive"),
+        (" is not allowed here", "wrong-context"),
+        (" has no opening \"{\"", "block-shape"),
+        (" is not terminated by \";\"", "block-shape"),
+        ("] invalid number of arguments ", "arity"),
+        (" directive is duplicate", "duplicate"),
+        ("] invalid value ", "invalid-value"),
+        (" directive invalid value", "invalid-value"),
+        (" directive invalid number", "invalid-value"),
+    ]
+    .into_iter()
+    .find(|(text, _)| message.contains(text))
+    .map(|(_, code)| code)
+}
+
+/// Where an nginx message points: the file relative to the prefix and the line, `None` for the
+/// wrapper.
+fn position_of(message: &str) -> Option<(String, usize)> {
+    if let Some((_, rest)) = message.rsplit_once(" at snippet line ") {
+        return Some(("nginx.conf".to_owned(), rest.trim().parse::<usize>().ok()? + 1));
+    }
+    let (_, rest) = message.rsplit_once(" in <prefix>/")?;
+    let (file, line) = rest.rsplit_once(':')?;
+    Some((file.to_owned(), line.trim().parse().ok()?))
+}
+
+/// The correctness errors the checks find in `config` as the root `nginx.conf` of a workspace of
+/// its own, with `files` next to it: `(file, line nginx would name, code, message)`.
+fn case_errors(
+    config: &str, files: &BTreeMap<String, String>,
+) -> Vec<(String, usize, &'static str, String)> {
+    use nginx_conf_lang::analysis::check::Checks;
+    use nginx_conf_lang::analysis::tree::ConfigTree;
+    use nginx_conf_lang::db::database;
+    use nginx_conf_lang::settings::{Settings, Severity};
+    use nginx_conf_lang::workspace::fs::MemoryFs;
+    use nginx_conf_lang::workspace::{Cache, Scope, Workspace};
+
+    let mut fs = MemoryFs::new();
+    fs.file("/oracle/nginx.conf", config);
+    for (name, text) in files {
+        fs.file(format!("/oracle/{name}"), text.as_str());
+    }
+    let scope = Scope {
+        dir: PathBuf::from("/oracle"),
+        roots: Some(vec![PathBuf::from("/oracle/nginx.conf")]),
+        ..Scope::default()
+    };
+    let mut cache = Cache::default();
+    let workspace = Workspace::build(&fs, &mut cache.sources(&fs), database(), &[scope], &[]);
+    let mut checks = Checks::new();
+    for graph in workspace.graphs() {
+        let tree = ConfigTree::build(graph, &mut cache.sources(&fs), database());
+        checks.add(&tree, database(), &Settings::default());
+    }
+    let mut errors = Vec::new();
+    for (path, findings) in &checks.finish() {
+        let name = path
+            .strip_prefix("/oracle")
+            .map_or_default(|p| p.display().to_string());
+        let text = if name == "nginx.conf" {
+            config.to_owned()
+        } else {
+            files.get(&name).cloned().unwrap_or_default()
+        };
+        for finding in findings.iter().filter(|f| f.severity == Severity::Error) {
+            let line = header_end_line(&text, finding.range.start);
+            errors.push((name.clone(), line, finding.code, finding.message.clone()));
+        }
+    }
+    errors
+}
+
+/// The line nginx names for a directive with something at byte `offset`: the line of its `;`,
+/// `{` or end, where nginx is when it handles it.
+fn header_end_line(text: &str, offset: usize) -> usize {
+    use nginx_conf_lang::syntax::ast::{self, AstNode};
+    let parse = parse(text);
+    let directive = parse
+        .syntax()
+        .descendants()
+        .filter_map(ast::Directive::cast)
+        .filter(|d| {
+            let range = d.syntax().text_range();
+            usize::from(range.start()) <= offset && offset < usize::from(range.end())
+        })
+        .last();
+    let end = directive.map_or(offset, |d| {
+        let token = d
+            .semicolon()
+            .or_else(|| d.block().and_then(|b| b.l_brace()))
+            .or_else(|| d.raw_block().and_then(|b| b.syntax().first_token()));
+        token.map_or(offset, |t| usize::from(t.text_range().start()))
+    });
+    text.get(..end).unwrap_or_default().matches('\n').count() + 1
+}
+
+/// Every recorded case run through the correctness checks, as the root `nginx.conf` of a workspace
+/// of its own: an error nginx reports with a correctness code must be found at its line, with
+/// that code, and nothing before it in that file; a configuration nginx accepts must get no
+/// correctness error.
+#[test]
+fn checks_agree_with_cases() {
+    // Where the checks knowingly accept what nginx rejects: the database doesn't tell size from
+    // offset slots, plain sizes from complex ones, or seconds from milliseconds; it knows no
+    // value kind for handlers of their own (`worker_processes`); and a removed directive is the
+    // `version` diagnostic's (M6), not an unknown one.
+    const LENIENT: [&str; 8] = [
+        "size: gigabytes",
+        "size: a variable",
+        "rule 6: a backslash before a newline does not continue the line",
+        "msec: years",
+        "msec: months",
+        "sec: milliseconds",
+        "context js_include in js-http",
+        "context js_include in js-stream",
+    ];
+    let mut problems = Vec::new();
+    let mut checked = 0_usize;
+    for (path, file) in case_files() {
+        for case in &file.case {
+            let Some(recorded) = &case.recorded else {
+                continue;
+            };
+            let what = format!("{}: {:?}", path.display(), case.name);
+            let Some((prefix, suffix)) = wrapper(&case.context) else {
+                problems.push(format!("{what}: unknown context {:?}", case.context));
+                continue;
+            };
+            let snippet = case.snippet.strip_suffix('\n').unwrap_or(&case.snippet);
+            let config = format!("{prefix}\n{snippet}\n{suffix}\n");
+            if !parse(&config).errors().is_empty() {
+                // A syntax error: the parser's tests cover it.
+                continue;
+            }
+            let errors = case_errors(&config, &case.files);
+            checked += 1_usize;
+            let lenient = LENIENT.contains(&case.name.as_str());
+            let emerg = recorded.messages.iter().find(|m| m.starts_with("[emerg]"));
+            match emerg {
+                None if !errors.is_empty() => {
+                    problems.push(format!("{what}: nginx accepts it, the checks say {errors:?}"));
+                }
+                None => {}
+                Some(message) => {
+                    let Some((file, line)) = position_of(message) else {
+                        continue;
+                    };
+                    let before: Vec<_> = errors
+                        .iter()
+                        .filter(|(f, l, ..)| *f == file && *l < line)
+                        .collect();
+                    if !before.is_empty() {
+                        problems.push(format!(
+                            "{what}: nginx stops at {file}:{line} ({message}), the checks find \
+                             {before:?} before it"
+                        ));
+                    }
+                    let Some(code) = code_of(message) else {
+                        continue;
+                    };
+                    // A directive nginx calls unknown in a block its module parses itself
+                    // (`acme_issuer`) is one the checks know, just not there.
+                    let same = |c: &str| {
+                        c == code || (code == "unknown-directive" && c == "wrong-context")
+                    };
+                    let hit = errors
+                        .iter()
+                        .any(|(f, l, c, _)| *f == file && *l == line && same(c));
+                    if !hit && !lenient {
+                        problems.push(format!(
+                            "{what}: nginx says {message:?}, the checks say {errors:?}"
+                        ));
+                    }
+                    if hit && lenient {
+                        problems.push(format!("{what}: is found now, drop it from LENIENT"));
+                    }
+                }
+            }
+        }
+    }
+    assert!(checked > 200_usize, "only {checked} cases checked");
+    assert!(problems.is_empty(), "\n{}", problems.join("\n"));
+}

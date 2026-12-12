@@ -3,6 +3,8 @@
 
 use std::ops::Range;
 
+use crate::syntax::{SyntaxKind, ast};
+
 /// `location` modifiers.
 pub const LOCATION_MODIFIERS: [&str; 4] = ["=", "~", "~*", "^~"];
 
@@ -75,6 +77,35 @@ pub fn variables(text: &str, base: usize) -> Vec<VariableRef<'_>> {
         i = end.max(i + 1);
     }
     found
+}
+
+/// The value of an argument as nginx reads it: without its quotes, with `\"`, `\'` and `\\`
+/// unescaped.
+#[must_use]
+pub fn unquote(arg: &ast::Arg) -> String {
+    let token = arg.token();
+    let text = token.text();
+    let inner = match token.kind() {
+        SyntaxKind::QuotedString if text.len() >= 2 => text.get(1..text.len() - 1).unwrap_or(text),
+        _ => text,
+    };
+    let mut out = String::with_capacity(inner.len());
+    let mut chars = inner.chars();
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            match chars.next() {
+                Some(escaped @ ('"' | '\'' | '\\')) => out.push(escaped),
+                Some(other) => {
+                    out.push('\\');
+                    out.push(other);
+                }
+                None => out.push('\\'),
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
 }
 
 #[cfg(test)]

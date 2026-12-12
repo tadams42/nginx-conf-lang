@@ -126,6 +126,10 @@ the linked document, and the ones most worth a second look are repeated in
 | A89 | editor defaults and `format.*`   | static `[nginx]` editor defaults (2 spaces, ruler 100); who sets `format.*` sets those too (nginx-conf-lang-vscode `docs/design.md`)                                  |
 | A90 | unmapped absolute includes       | one information-level `root-unmapped` hint per root; those includes get no `include-not-found` (workspace-model.md, 2026-12-12)                                       |
 | A91 | `nginx/status` workspace part    | `roots` (a list, empty for an orphan) and `context`: `{ source, contexts, table }` (language-server.md, 2026-12-12)                                                   |
+| A92 | `unknown-variable`               | lands with M5's symbol tables, not with M4's checks, which would need every variable-defining construct first (language-server.md, 2026-12-12)                        |
+| A93 | wrong block shape                | its own code, `block-shape`, with nginx's wording (`directive "server" has no opening "{"`) (language-server.md, 2026-12-12)                                          |
+| A94 | context pragma diagnostics       | `context-pragma` (error) for a pragma naming no context, `context-pragma-ignored` (hint) when include sites or being a root override it (language-server.md)          |
+| A95 | reach of an `allow` comment      | own-line comments may sit between it and its statement, a blank line ends it; above an `include` it covers that line, not the included files (language-server.md)     |
 
 ### Default (overrule freely)
 
@@ -198,4 +202,10 @@ the linked document, and the ones most worth a second look are repeated in
 | D73 | orphan inference             | rows in order; stream markers `proxy_pass` without scheme, `listen ... udp`; D44 last, http first          | [workspace-model.md](workspace-model.md)         |
 | D74 | files that aren't open       | reached files get `syntax` and include diagnostics with their folder's settings, and are watched           | [workspace-model.md](workspace-model.md)         |
 | D75 | glob order                   | byte order, as musl sorts; a wildcard doesn't match a leading `.`; wildcards in any component              | [workspace-model.md](workspace-model.md)         |
+| D76 | order of the checks          | one correctness diagnostic per directive, in `ngx_conf_handler`'s order: name, context, shape, arity, slot | [language-server.md](language-server.md)         |
+| D77 | lenient value checks         | sizes take `g`, times take every unit, `$` in a size passes: the database doesn't tell the slots apart     | [language-server.md](language-server.md)         |
+| D78 | a finding in some places     | named by the include sites it comes from, in the message and as related information                        | [language-server.md](language-server.md)         |
+| D79 | unknown, Plus, removed       | a disabled module's directive is unknown; Plus-only is a warning; a removed one waits for `version` (M6)   | [language-server.md](language-server.md)         |
 | D80 | conditional "is duplicate"   | `repeatable.toml` overlays where the corpus showed it (`limit_req`, `proxy_redirect`, ...), oracle-checked | [directive-db.md](directive-db.md)               |
+| D81 | checks of an orphan          | alone, includes not followed; allowed if allowed in any context the file may be in                         | [language-server.md](language-server.md)         |
+| D84 | "did you mean"               | in the `unknown-directive` message: at most two edits, preferring names allowed in the context             | [language-server.md](language-server.md)         |

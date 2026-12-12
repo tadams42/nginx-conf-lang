@@ -12,10 +12,11 @@ use std::path::{Path, PathBuf};
 
 use super::fs::{FileSystem, Kind};
 use super::{Root, glob};
+use crate::analysis::args::unquote;
 use crate::analysis::context::{Place, body_place, name};
 use crate::db::{Context, ContextSet, Database};
+use crate::syntax::Parse;
 use crate::syntax::ast::{self, AstNode};
-use crate::syntax::{Parse, SyntaxKind};
 
 /// Where an `include` is and what it means: the file it is in, the range of the directive, and
 /// the place it is in.
@@ -255,7 +256,7 @@ impl Walk<'_> {
         let (Some(arg), None) = (args.next(), args.next()) else {
             return;
         };
-        let written = word(&arg);
+        let written = unquote(&arg);
         if written.is_empty() {
             return;
         }
@@ -330,32 +331,4 @@ impl Walk<'_> {
         }
         self.file(&target, site.place);
     }
-}
-
-/// The value of an argument as nginx reads it: without its quotes, with `\"`, `\'` and `\\`
-/// unescaped.
-fn word(arg: &ast::Arg) -> String {
-    let token = arg.token();
-    let text = token.text();
-    let inner = match token.kind() {
-        SyntaxKind::QuotedString if text.len() >= 2 => text.get(1..text.len() - 1).unwrap_or(text),
-        _ => text,
-    };
-    let mut out = String::with_capacity(inner.len());
-    let mut chars = inner.chars();
-    while let Some(c) = chars.next() {
-        if c == '\\' {
-            match chars.next() {
-                Some(escaped @ ('"' | '\'' | '\\')) => out.push(escaped),
-                Some(other) => {
-                    out.push('\\');
-                    out.push(other);
-                }
-                None => out.push('\\'),
-            }
-        } else {
-            out.push(c);
-        }
-    }
-    out
 }

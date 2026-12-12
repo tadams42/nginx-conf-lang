@@ -141,11 +141,12 @@ Every diagnostic has a stable code (shown in the editor, used to disable it in s
 | `unknown-directive`       | error    | name not in the db for this context or any other                               | "did you mean" (edit distance ≤ 2) |
 | `plus-only`               | warning  | NGINX Plus directive                                                           | -                                  |
 | `wrong-context`           | error    | directive exists, but not here. Lists where it is allowed                      | -                                  |
+| `block-shape`             | error    | a block directive with `;`, or a simple one with a block (A93)                 | -                                  |
 | `arity`                   | error    | argument count outside the allowed range                                       | -                                  |
 | `invalid-value`           | error    | bad flag, enum, size, time or number                                           | nearest valid enum value           |
 | `duplicate`               | error    | a second non-repeatable directive at the same level                            | remove                             |
 | `duplicate-location`      | error    | two `location` blocks with the same modifier and pattern                       | -                                  |
-| `unknown-variable`        | error    | variable not defined anywhere in the root's `ConfigTree`, but see (\*)         | did you mean                       |
+| `unknown-variable`        | error    | variable not defined anywhere in the root's `ConfigTree`, but see (\*). M5     | did you mean                       |
 | `unknown-named-location`  | warning  | `@name` used but never defined                                                 | -                                  |
 | `include-not-found`       | warning  | non-glob include target missing, a directory, or unreadable (but see A90)      | -                                  |
 | `include-cycle`           | error    | include forms a cycle                                                          | -                                  |
@@ -158,9 +159,38 @@ Every diagnostic has a stable code (shown in the editor, used to disable it in s
 | `deprecated`              | warning  | deprecated directive                                                           | replace with successor             |
 | `bom`                     | error    | UTF-8 byte order mark: nginx reads it into the first word (A39)                | remove BOM                         |
 | `encoding`                | warning  | non-UTF-8 content                                                              | -                                  |
+| `context-pragma`          | error    | a `# nginx-conf: context=...` pragma names no context (A94)                    | -                                  |
 
 (\*) In a Docker template such a variable is an envsubst placeholder, see
 [workspace-model.md](workspace-model.md#docker-templates-a67).
+
+How the checks run (M4: `unknown-directive`, `plus-only`, `wrong-context`, `block-shape`, `arity`,
+`duplicate`, `invalid-value`):
+
+- **Once per place.** They read the root's `ConfigTree`, so a file included in two places is
+  checked in both, and `duplicate` sees one level across the files included into it, as nginx
+  does. A diagnostic found in only some places names the include sites it comes from ("when
+  included from nginx.conf:6"), as related information too (D78). A file no root reaches is
+  checked alone in its own context (pragma, template suffix or inference), its includes not
+  followed; a directive allowed in any of the contexts it may be in is allowed (D81).
+- **nginx's order, one per directive.** A directive gets at most one: unknown name, context,
+  block shape, argument count, duplicate, value, the order of `ngx_conf_handler` and the slot
+  handlers. So the diagnostic is the error `nginx -t` stops at (D76). Nothing inside the block of
+  an unknown directive is checked.
+- **Names.** `unknown-directive` suggests a known name at most two edits away, preferring one
+  allowed here (D84). A directive whose modules the `modules` setting leaves out is unknown too;
+  one only NGINX Plus has is `plus-only`. A directive removed before the target version is the
+  `version` diagnostic's (M6), not unknown (D79).
+- **Values** follow the slot handlers: `on`/`off` and enums in any case, sizes with `k`, `m` or
+  `g`, times as numbers with falling units (`1h30m`, `500ms`, a last bare number), numbers as
+  digits. The database doesn't tell a size from an offset or seconds from milliseconds, and a
+  plain size from one that takes variables, so the checks accept what either takes (D77).
+  Arguments of other kinds, and of directives that may be one of several entries, are not
+  checked.
+- Every rule is an oracle case (`tests/oracle/diagnostics.toml`), and a test runs the checks over
+  every recorded case: an error nginx reports must be found at its line, and a configuration
+  nginx accepts gets none. The vendored corpus gets no correctness error either, but for modules
+  the database lacks.
 
 PCRE note: nginx uses PCRE2, Rust's `regex` crate is a different dialect. Validation should accept
 the PCRE features nginx configs use (lookaround, backreferences, possessive quantifiers, named
@@ -181,14 +211,15 @@ lookaround make it undecidable), so anything beyond these cases stays silent, as
 
 ### Hints (on by default, low severity)
 
-| code                 | condition                                                                                                                                                                                                                                                                                        |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `unused-variable`    | `map`/`set` variable defined but never read                                                                                                                                                                                                                                                      |
-| `unused-upstream`    | upstream never referenced                                                                                                                                                                                                                                                                        |
-| `not-an-upstream`    | `proxy_pass http://name` where `name` is no upstream. Fine for hostnames, so it is a hint: "resolved by DNS at startup"                                                                                                                                                                          |
-| `root-unmapped`      | absolute include (a path, or a glob matching nothing) no mapping covers resolves to nothing: suggests `pathMappings`, once per root, information severity. Such includes get no `include-not-found` (A90)                                                                                        |
-| `path-not-found`     | a path argument (`ssl_certificate`, `root`, `auth_basic_user_file`, ...) names a file that doesn't exist after path mappings. **Off unless `checkPaths` is set** (A34): repositories rarely hold certificates or web roots, while on a live server over Remote-SSH the check is worth turning on |
-| `unused-suppression` | an `allow(...)` comment suppressed nothing                                                                                                                                                                                                                                                       |
+| code                     | condition                                                                                                                                                                                                                                                                                        |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `unused-variable`        | `map`/`set` variable defined but never read                                                                                                                                                                                                                                                      |
+| `unused-upstream`        | upstream never referenced                                                                                                                                                                                                                                                                        |
+| `not-an-upstream`        | `proxy_pass http://name` where `name` is no upstream. Fine for hostnames, so it is a hint: "resolved by DNS at startup"                                                                                                                                                                          |
+| `root-unmapped`          | absolute include (a path, or a glob matching nothing) no mapping covers resolves to nothing: suggests `pathMappings`, once per root, information severity. Such includes get no `include-not-found` (A90)                                                                                        |
+| `path-not-found`         | a path argument (`ssl_certificate`, `root`, `auth_basic_user_file`, ...) names a file that doesn't exist after path mappings. **Off unless `checkPaths` is set** (A34): repositories rarely hold certificates or web roots, while on a live server over Remote-SSH the check is worth turning on |
+| `unused-suppression`     | an `allow(...)` comment suppressed nothing, for a code the server reports today (an `allow` of a later milestone's lint never counts as unused)                                                                                                                                                  |
+| `context-pragma-ignored` | a `# nginx-conf: context=...` pragma in a root, or in a file included somewhere else than it says: the include sites win (A33, A94)                                                                                                                                                              |
 
 ### Suppression comments (A32)
 
@@ -202,8 +233,13 @@ location /old {
 ```
 
 - Placed directly above a statement, it applies to that statement. If the statement is a block, it
-  applies to everything inside the block as well.
+  applies to everything inside the block as well. Other own-line comments may sit between the
+  two; a blank line ends its reach (A95).
 - Placed before the first directive of a file, it applies to the whole file.
+- Above an `include` it applies to that `include` line only, not to the files it brings in, which
+  have allow comments of their own (A95).
+- Suppression comes before the settings: an `allow` for a code `diagnostics.disabled` turns off
+  still counts as used.
 - Several codes go in one list: `allow(unknown-directive, version)`.
 - Syntax errors (`syntax`) can't be suppressed.
 - An `allow` that suppressed nothing gets the `unused-suppression` hint, so stale suppressions are
@@ -280,8 +316,9 @@ and position (D48): `number` for a word of digits, unit letters and at most one 
 `declaration` for the variable `set` and `map` define. The keys of table entries (`text/html` in
 `types`, `default` in `map`) are no directives and get no token, except `include`, which tables
 allow; their values are classified like arguments. Every token is cut at line breaks, since
-clients need not support tokens that span lines. `function` and `macro` wait for symbol tables (M5)
-and template detection (M4).
+clients need not support tokens that span lines. `function` and `macro` wait for symbol tables (M5):
+a placeholder is a variable neither the database nor the `ConfigTree` defines, which M4 uses only to
+skip the value checks of a template.
 
 The TextMate grammar in the extension gives immediate colouring before the server starts. Semantic
 tokens then refine it (known vs unknown names, variables inside strings, regexes). Lua bodies get

@@ -86,9 +86,9 @@ Built from the parsed files of each root:
   `workspace/didChangeWatchedFiles`. The server watches the children of every directory holding a
   reached file, a missing include target or a directory a glob lists, and every `nginx.conf` in
   the workspace folders for the scan; an editor without relative patterns gets one `**/*` watcher
-  instead. Each reached file gets its `syntax` and include diagnostics whether or not it is open
-  (D10), with the settings of the innermost workspace folder holding it, unless
-  `diagnostics.workspace` is off (D74).
+  instead. Each reached file gets its diagnostics whether or not it is open (D10), with the
+  settings of the innermost workspace folder holding it, unless `diagnostics.workspace` is off
+  (D74).
 
 ## Context of a file
 
@@ -165,7 +165,9 @@ alone (the suffixes above, the image's defaults), and changes three things for i
   `ConfigTree` is an envsubst placeholder, not an `unknown-variable` error. It is coloured as a
   placeholder, and hover says it is replaced from the environment when the container starts.
 - **Values.** An argument containing a placeholder gets no `invalid-value` check, since its real
-  value is only known at start-up (`listen ${NGINX_PORT};`). Arity is still checked.
+  value is only known at start-up (`listen ${NGINX_PORT};`). Arity is still checked. "Defined in
+  the `ConfigTree`" means an argument of kind `VariableDef` (`set`, `map`, ...) for now; M5's
+  symbol tables add the rest (`geo`, regex captures), and the colouring and hover come with them.
 - **Context.** A template no root includes gets `Http` (`*.template`) or `Stream`
   (`*.stream-template`) as its default context instead of an inferred one. A
   `# nginx-conf: context=...` pragma still wins, and so does a real include site.
@@ -173,9 +175,20 @@ alone (the suffixes above, the image's defaults), and changes three things for i
 ## The resolved configuration
 
 For each root the analysis layer builds a `ConfigTree`: the root's directives with every `include`
-replaced by the included file's directives, each node keeping its source file and range. All
-cross-file features read from it:
+replaced by the included file's directives, each node keeping its source file and range.
 
+- An `include` stays a node, whose children are the top-level directives of the files it names
+  in the graph's order. A level of the tree looks through it, so the directives of a block and of
+  the files included into it are one level, as nginx sees them (`duplicate` needs that).
+- A file included in two places appears twice, each time in the place of its include site, and
+  each `include` is expanded where it is: the tree follows the include graph's edges, but not its
+  "walked once per place" shortcut.
+- A file no root reaches gets a tree of its own, its top level in its own context. Its includes
+  are not followed: without a root there is no prefix to resolve them against.
+
+All cross-file features read from it:
+
+- the correctness diagnostics ([language-server.md](language-server.md), "Diagnostics catalogue")
 - symbol tables (upstreams, named locations, variables, zones, `log_format` names)
 - effective-value lookups (walk up the tree from a directive's position)
 - the request simulator

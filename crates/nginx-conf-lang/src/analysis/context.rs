@@ -14,7 +14,7 @@ use crate::syntax::ast::{self, AstNode};
 use crate::syntax::{NodeOrToken, SyntaxKind, SyntaxNode};
 
 /// What may appear at a place in a file.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Place {
     /// Directives of any of these contexts.
     Directives(ContextSet),

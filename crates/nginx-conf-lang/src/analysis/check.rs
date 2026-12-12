@@ -1,0 +1,757 @@
+//! The correctness diagnostics of the resolved configuration (`language-server.md`, "Diagnostics
+//! catalogue"): `unknown-directive`, `plus-only`, `wrong-context`, `block-shape`, `arity`,
+//! `duplicate` and `invalid-value`.
+//!
+//! Each directive gets at most one, in the order `nginx -t` checks it (`ngx_conf_handler`): the
+//! name, the context, the block shape, the argument count, then the handler's own checks
+//! (duplicate, value). So the diagnostic is the error nginx would stop at.
+//!
+//! A file included in several places is checked once in each, as it appears in each
+//! [`ConfigTree`]. A diagnostic found in only some of them names the include sites it comes from,
+//! so `listen` in a file included in `server` and in `http` says where it is wrong.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::ops::Range;
+use std::path::{Path, PathBuf};
+
+use super::args::{unquote, variables};
+use super::context::{Place, template};
+use super::tree::{ConfigTree, FileId, Node, NodeId};
+use crate::db::{ArgKind, Arity, Context, ContextSet, Database, Directive, Source};
+use crate::settings::{Settings, Severity};
+use crate::syntax::SyntaxKind;
+use crate::syntax::ast::{self, AstNode};
+use crate::workspace::{ContextSource, FileContext};
+
+/// The codes [`Checks`] reports.
+pub const CODES: [&str; 7] = [
+    "unknown-directive",
+    "plus-only",
+    "wrong-context",
+    "block-shape",
+    "arity",
+    "duplicate",
+    "invalid-value",
+];
+
+/// A diagnostic in a file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Finding {
+    /// The file, by canonical path.
+    pub file:     PathBuf,
+    pub range:    Range<usize>,
+    pub code:     &'static str,
+    /// The default severity; settings may change it.
+    pub severity: Severity,
+    pub message:  String,
+    /// Other places that explain it: the first of two duplicates, the include sites it is
+    /// found under.
+    pub related:  Vec<Related>,
+}
+
+/// A place in a file that explains a [`Finding`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Related {
+    pub file:    PathBuf,
+    pub range:   Range<usize>,
+    pub message: String,
+}
+
+/// Where one copy of a file sits in a configuration: as a root, or included by an `include`.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+enum Site {
+    Root(PathBuf),
+    Include {
+        file:  PathBuf,
+        start: usize,
+        end:   usize,
+    },
+}
+
+/// How a [`Site`] is named in messages: `conf.d/a.conf:3`, and where it is.
+#[derive(Debug, Clone)]
+struct Label {
+    text:    String,
+    related: Option<Related>,
+}
+
+/// The diagnostics of one or more [`ConfigTree`]s, gathered per file.
+#[derive(Debug, Default)]
+pub struct Checks {
+    /// Every site each file appears at.
+    instances: HashMap<PathBuf, BTreeSet<Site>>,
+    labels:    HashMap<Site, Label>,
+    /// Each finding with the sites it was found at.
+    found:     BTreeMap<FindingKey, (Finding, BTreeSet<Site>)>,
+}
+
+impl Checks {
+    #[must_use]
+    pub fn new() -> Self { Self::default() }
+
+    /// Checks `tree` under `settings` (the settings of its root).
+    pub fn add(&mut self, tree: &ConfigTree, db: &Database, settings: &Settings) {
+        let templates = tree
+            .nodes()
+            .any(|(_, n)| template(tree.path(n.file)).is_some());
+        let defined = if templates {
+            defined_variables(tree, db)
+        } else {
+            HashSet::new()
+        };
+        let mut walk = Walk {
+            tree,
+            db,
+            settings,
+            checks: self,
+            defined,
+            base: tree.root.parent().map_or_default(Path::to_path_buf),
+            names: None,
+            sites: vec![Site::Root(tree.root.clone())],
+            includes: HashMap::new(),
+            met: HashSet::new(),
+        };
+        walk.checks
+            .labels
+            .entry(Site::Root(tree.root.clone()))
+            .or_insert_with(|| {
+                Label {
+                    text:    "as the root".to_owned(),
+                    related: None,
+                }
+            });
+        walk.level(tree.top(), SiteId(0));
+        let Walk {
+            met, sites, checks, ..
+        } = walk;
+        for (file, site) in met {
+            if let Some(site) = sites.get(site.0) {
+                checks
+                    .instances
+                    .entry(tree.path(file).to_path_buf())
+                    .or_default()
+                    .insert(site.clone());
+            }
+        }
+    }
+
+    /// The diagnostics, by file, each list ordered by position.
+    #[must_use]
+    pub fn finish(self) -> HashMap<PathBuf, Vec<Finding>> {
+        let mut out: HashMap<PathBuf, Vec<Finding>> = HashMap::new();
+        for (mut finding, sites) in self.found.into_values() {
+            let everywhere = self
+                .instances
+                .get(&finding.file)
+                .is_none_or(|all| sites.is_superset(all));
+            if !everywhere {
+                let labels: Vec<&Label> = sites.iter().filter_map(|s| self.labels.get(s)).collect();
+                let names: Vec<&str> = labels.iter().map(|l| l.text.as_str()).collect();
+                let names = names.join(", ");
+                if sites.iter().all(|s| matches!(s, Site::Include { .. })) {
+                    finding.message = format!("{} (when included from {names})", finding.message);
+                } else {
+                    finding.message = format!("{} ({names})", finding.message);
+                }
+                finding
+                    .related
+                    .extend(labels.into_iter().filter_map(|l| l.related.clone()));
+            }
+            out.entry(finding.file.clone()).or_default().push(finding);
+        }
+        for findings in out.values_mut() {
+            findings.sort_by_key(|f| (f.range.start, f.range.end));
+        }
+        out
+    }
+}
+
+struct Walk<'a> {
+    tree:     &'a ConfigTree,
+    db:       &'a Database,
+    settings: &'a Settings,
+    checks:   &'a mut Checks,
+    /// Variables the tree defines (`set`, `map`, ...), for telling placeholders in templates.
+    defined:  HashSet<String>,
+    /// The root's directory, which paths in messages are shown relative to.
+    base:     PathBuf,
+    /// Every directive name, sorted, for "did you mean".
+    names:    Option<Vec<&'a str>>,
+    /// The sites met so far, by [`SiteId`], and the site of each `include` met.
+    sites:    Vec<Site>,
+    includes: HashMap<NodeId, SiteId>,
+    /// Which files appear at which sites.
+    met:      HashSet<(FileId, SiteId)>,
+}
+
+/// A [`Site`] of one walk, by index.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct SiteId(usize);
+
+/// What a directive is made of, read in one pass over its children.
+struct Shape {
+    /// Its name.
+    name:       Range<usize>,
+    args:       Vec<ast::Arg>,
+    /// Whether it ends with `;`, a block or a raw block.
+    terminated: bool,
+    /// Whether it has a block or a raw block.
+    block:      bool,
+}
+
+impl Shape {
+    fn of(directive: &ast::Directive) -> Self {
+        let whole = directive.syntax().text_range();
+        let mut shape = Self {
+            name:       usize::from(whole.start())..usize::from(whole.end()),
+            args:       Vec::new(),
+            terminated: false,
+            block:      false,
+        };
+        for child in directive.syntax().children_with_tokens() {
+            match child.kind() {
+                SyntaxKind::Name => {
+                    let range = child.text_range();
+                    shape.name = usize::from(range.start())..usize::from(range.end());
+                }
+                SyntaxKind::Arg => {
+                    shape
+                        .args
+                        .extend(child.into_node().and_then(ast::Arg::cast));
+                }
+                SyntaxKind::Semicolon => shape.terminated = true,
+                SyntaxKind::Block | SyntaxKind::RawBlock => {
+                    shape.terminated = true;
+                    shape.block = true;
+                }
+                _ => {}
+            }
+        }
+        shape
+    }
+}
+
+/// A diagnostic before it knows its file and site.
+struct Issue {
+    range:    Range<usize>,
+    code:     &'static str,
+    severity: Severity,
+    message:  String,
+    related:  Vec<Related>,
+}
+
+impl Issue {
+    const fn error(range: Range<usize>, code: &'static str, message: String) -> Self {
+        Self {
+            range,
+            code,
+            severity: Severity::Error,
+            message,
+            related: Vec::new(),
+        }
+    }
+}
+
+/// A finding by file, range, code and message, which a file in several places finds once.
+type FindingKey = (PathBuf, usize, usize, &'static str, String);
+
+impl<'a> Walk<'a> {
+    /// Checks one level: `ids` and what their includes bring in. `site` is where the file of
+    /// `ids` sits.
+    fn level(&mut self, ids: &[NodeId], site: SiteId) {
+        // The first directive of each non-repeatable name, for `duplicate`.
+        let mut seen: HashMap<&'a str, NodeId> = HashMap::new();
+        let tree = self.tree;
+        for (id, via) in tree.level(ids, None) {
+            let site = via.map_or(site, |include| self.site_of(include));
+            let node = tree.node(id);
+            self.met.insert((node.file, site));
+            let descend = self.directive(id, node, site, &mut seen);
+            if descend && !node.is_include() && !node.children.is_empty() {
+                self.level(&node.children, site);
+            }
+        }
+    }
+
+    /// The site of the files `include` brings in.
+    fn site_of(&mut self, include: NodeId) -> SiteId {
+        if let Some(id) = self.includes.get(&include) {
+            return *id;
+        }
+        let id = SiteId(self.sites.len());
+        let site = self.make_site(include);
+        self.sites.push(site);
+        self.includes.insert(include, id);
+        id
+    }
+
+    fn make_site(&mut self, include: NodeId) -> Site {
+        let node = self.tree.node(include);
+        let file = self.tree.path(node.file).to_path_buf();
+        let range = node.range();
+        let site = Site::Include {
+            file:  file.clone(),
+            start: range.start,
+            end:   range.end,
+        };
+        if !self.checks.labels.contains_key(&site) {
+            let root = node.directive.syntax().ancestors().last();
+            let line = root.map_or(1, |root| {
+                let text = root.text().to_string();
+                text.get(..range.start)
+                    .map_or(0, |before| before.matches('\n').count())
+                    + 1
+            });
+            let shown = file.strip_prefix(&self.base).unwrap_or(&file);
+            let text = format!("{}:{line}", shown.display());
+            let related = Related {
+                file,
+                range: node.name_range(),
+                message: "included here".to_owned(),
+            };
+            self.checks.labels.insert(
+                site.clone(),
+                Label {
+                    text,
+                    related: Some(related),
+                },
+            );
+        }
+        site
+    }
+
+    fn report(&mut self, node: &Node, issue: Issue, site: SiteId) {
+        let site = self
+            .sites
+            .get(site.0)
+            .cloned()
+            .unwrap_or_else(|| Site::Root(PathBuf::new()));
+        let file = self.tree.path(node.file).to_path_buf();
+        let key = (
+            file.clone(),
+            issue.range.start,
+            issue.range.end,
+            issue.code,
+            issue.message.clone(),
+        );
+        let entry = self.checks.found.entry(key).or_insert_with(|| {
+            (
+                Finding {
+                    file,
+                    range: issue.range,
+                    code: issue.code,
+                    severity: issue.severity,
+                    message: issue.message,
+                    related: issue.related,
+                },
+                BTreeSet::new(),
+            )
+        });
+        entry.1.insert(site);
+    }
+
+    /// Checks one directive, and says whether the directives of its block get checked too: not
+    /// those of a directive nothing is known about.
+    fn directive(
+        &mut self, id: NodeId, node: &'a Node, site: SiteId, seen: &mut HashMap<&'a str, NodeId>,
+    ) -> bool {
+        let Place::Directives(contexts) = node.place else {
+            return false;
+        };
+        let shape = Shape::of(&node.directive);
+        if !shape.terminated || node.name.is_empty() {
+            // A syntax error, reported as such.
+            return false;
+        }
+        let enabled = match self.known(node, &shape, contexts) {
+            Ok(enabled) => enabled,
+            Err((issue, descend)) => {
+                if let Some(issue) = issue {
+                    self.report(node, issue, site);
+                }
+                return descend;
+            }
+        };
+        let issue = match self.placed(id, node, &shape, contexts, &enabled, seen) {
+            Ok(agreeing) => {
+                match agreeing.as_slice() {
+                    [entry] => self.values(node, entry, &shape.args),
+                    _ => None,
+                }
+            }
+            Err(issue) => Some(issue),
+        };
+        if let Some(issue) = issue {
+            self.report(node, issue, site);
+        }
+        true
+    }
+
+    /// The database entries of the directive whose modules are enabled, or why there are none:
+    /// an unknown name, NGINX Plus, a module the settings leave out.
+    fn known(
+        &mut self, node: &Node, shape: &Shape, contexts: ContextSet,
+    ) -> Result<Vec<&'a Directive>, (Option<Issue>, bool)> {
+        let name = node.name.as_str();
+        let at = shape.name.clone();
+        let entries = self.db.named(name);
+        if entries.is_empty() {
+            let message = match self.suggest(name, contexts) {
+                Some(close) => format!("unknown directive \"{name}\", did you mean \"{close}\"?"),
+                None => format!("unknown directive \"{name}\""),
+            };
+            return Err((Some(Issue::error(at, "unknown-directive", message)), false));
+        }
+        if entries.iter().all(|e| e.source == Source::NginxPlus) {
+            let message = format!("\"{name}\" is an NGINX Plus directive, not in nginx");
+            let issue = Issue {
+                severity: Severity::Warning,
+                ..Issue::error(at, "plus-only", message)
+            };
+            return Err((Some(issue), true));
+        }
+        let enabled = |e: &&Directive| {
+            match &e.source {
+                Source::ThirdParty(project) => self.settings.module_enabled(project),
+                _ => true,
+            }
+        };
+        let found: Vec<&Directive> = entries.iter().filter(enabled).collect();
+        if found.is_empty() {
+            let project = entries
+                .iter()
+                .find_map(|e| {
+                    match &e.source {
+                        Source::ThirdParty(project) => Some(project.as_str()),
+                        _ => None,
+                    }
+                })
+                .unwrap_or_default();
+            let message = format!(
+                "unknown directive \"{name}\": it is from {project}, which the `modules` setting \
+                 doesn't enable"
+            );
+            return Err((Some(Issue::error(at, "unknown-directive", message)), false));
+        }
+        Ok(found)
+    }
+
+    /// What is wrong with a known directive where it is: its context, its block shape, its
+    /// argument count, or that it repeats one at its level that may not repeat. Otherwise the
+    /// entries it can be.
+    fn placed(
+        &self, id: NodeId, node: &'a Node, shape: &Shape, contexts: ContextSet,
+        enabled: &[&'a Directive], seen: &mut HashMap<&'a str, NodeId>,
+    ) -> Result<Vec<&'a Directive>, Issue> {
+        let name = node.name.as_str();
+        let at = shape.name.clone();
+        let here: Vec<&Directive> = enabled
+            .iter()
+            .copied()
+            .filter(|e| !e.contexts.intersection(contexts).is_empty())
+            .collect();
+        if here.is_empty() {
+            let allowed = enabled
+                .iter()
+                .fold(ContextSet::EMPTY, |set, e| set.union(e.contexts));
+            let names: Vec<&str> = allowed.iter().map(Context::name).collect();
+            let message = format!(
+                "\"{name}\" directive is not allowed here, only in {}",
+                names.join(", ")
+            );
+            return Err(Issue::error(at, "wrong-context", message));
+        }
+        let block = shape.block;
+        let agreeing: Vec<&Directive> = here
+            .iter()
+            .copied()
+            .filter(|e| e.is_block() == block)
+            .collect();
+        if agreeing.is_empty() {
+            let message = if block {
+                format!("directive \"{name}\" is not terminated by \";\": it takes no block")
+            } else {
+                format!("directive \"{name}\" has no opening \"{{\": it takes a block")
+            };
+            return Err(Issue::error(at, "block-shape", message));
+        }
+        let count = shape.args.len();
+        let arities: Vec<&Arity> = agreeing.iter().filter_map(|e| e.arity.as_ref()).collect();
+        if arities.len() == agreeing.len() && !arities.iter().any(|a| a.allows(count)) {
+            let takes = arities.first().map_or_default(|a| takes(a));
+            let message = format!("invalid number of arguments in \"{name}\" directive: {takes}");
+            return Err(Issue::error(at, "arity", message));
+        }
+        if agreeing.iter().all(|e| e.repeatable == Some(false)) {
+            if let Some(first) = seen.get(name) {
+                let first = self.tree.node(*first);
+                let message = format!("\"{name}\" directive is duplicate");
+                return Err(Issue {
+                    related: vec![Related {
+                        file:    self.tree.path(first.file).to_path_buf(),
+                        range:   first.name_range(),
+                        message: format!("the first \"{name}\""),
+                    }],
+                    ..Issue::error(at, "duplicate", message)
+                });
+            }
+            seen.insert(name, id);
+        }
+        Ok(agreeing)
+    }
+
+    /// The first argument whose value its kind rejects, if any.
+    fn values(&self, node: &Node, entry: &Directive, args: &[ast::Arg]) -> Option<Issue> {
+        let is_template = template(self.tree.path(node.file)).is_some();
+        let name = node.name.as_str();
+        for (index, arg) in args.iter().enumerate() {
+            let Some(kind) = entry.arg(index) else {
+                continue;
+            };
+            let value = unquote(arg);
+            if is_template && self.has_placeholder(&value) {
+                continue;
+            }
+            let message = match kind {
+                ArgKind::Flag if !["on", "off"].iter().any(|v| v.eq_ignore_ascii_case(&value)) => {
+                    format!(
+                        "invalid value \"{value}\" in \"{name}\" directive, it must be \"on\" or \
+                         \"off\""
+                    )
+                }
+                ArgKind::Enum(values)
+                    if !values.is_empty()
+                        && !values.iter().any(|v| v.eq_ignore_ascii_case(&value)) =>
+                {
+                    format!(
+                        "invalid value \"{value}\" in \"{name}\" directive, it must be one of {}",
+                        values.join(", ")
+                    )
+                }
+                // A size argument may be a complex value (`limit_rate $rate`).
+                ArgKind::Size if !value.contains('$') && !is_size(&value) => {
+                    format!(
+                        "\"{name}\" directive invalid value \"{value}\": a size is a number with \
+                         an optional k, m or g (16k, 1m)"
+                    )
+                }
+                ArgKind::Time if !is_time(&value) => {
+                    format!(
+                        "\"{name}\" directive invalid value \"{value}\": a time is numbers with \
+                         units from y down to ms (30s, 1h30m, 500ms)"
+                    )
+                }
+                ArgKind::Number if !is_number(&value) => {
+                    format!("\"{name}\" directive invalid number \"{value}\"")
+                }
+                _ => continue,
+            };
+            let range = arg.syntax().text_range();
+            let range = usize::from(range.start())..usize::from(range.end());
+            return Some(Issue::error(range, "invalid-value", message));
+        }
+        None
+    }
+
+    /// Whether `value` holds an envsubst placeholder: a variable neither the database nor the
+    /// tree defines (`workspace-model.md`, "Docker templates").
+    fn has_placeholder(&self, value: &str) -> bool {
+        variables(value, 0)
+            .iter()
+            .any(|v| self.db.variable(v.name).is_empty() && !self.defined.contains(v.name))
+    }
+
+    /// The known directive closest to `name`, at most two edits away, preferring those allowed
+    /// in `contexts`.
+    fn suggest(&mut self, name: &str, contexts: ContextSet) -> Option<&str> {
+        let db = self.db;
+        let names = self.names.get_or_insert_with(|| {
+            let mut names: Vec<&str> = db.directives().iter().map(|d| d.name.as_str()).collect();
+            names.dedup();
+            names
+        });
+        names
+            .iter()
+            .filter_map(|candidate| {
+                let distance = edit_distance(name, candidate, 2)?;
+                let here = db
+                    .named(candidate)
+                    .iter()
+                    .any(|d| !d.contexts.intersection(contexts).is_empty());
+                Some((distance, !here, *candidate))
+            })
+            .min()
+            .map(|(_, _, candidate)| candidate)
+    }
+}
+
+/// The diagnostics of a file's `# nginx-conf: context=...` pragma (A33): `context-pragma`, an
+/// error, when it names no context, and `context-pragma-ignored`, a hint, when the file is a root
+/// or included somewhere else than it says, since the include sites win.
+#[must_use]
+pub fn pragma(path: &Path, file: &ast::SourceFile, context: &FileContext) -> Vec<Finding> {
+    let Some((range, contexts)) = super::context::pragma(file) else {
+        return Vec::new();
+    };
+    let finding = |code, severity, message| {
+        Finding {
+            file: path.to_path_buf(),
+            range: range.clone(),
+            code,
+            severity,
+            message,
+            related: Vec::new(),
+        }
+    };
+    match contexts {
+        Err(error) => {
+            let names: Vec<&str> = Context::ALL.iter().map(|c| c.name()).collect();
+            vec![finding(
+                "context-pragma",
+                Severity::Error,
+                format!("{error}: the contexts are {}", names.join(", ")),
+            )]
+        }
+        Ok(set) => {
+            let ignored = match context.source {
+                ContextSource::Root => {
+                    Some("the file is a root, so its top level is main".to_owned())
+                }
+                ContextSource::Include if context.top != Place::Directives(set) => {
+                    let place = match context.top {
+                        Place::Directives(set) => {
+                            let names: Vec<&str> = set.iter().map(Context::name).collect();
+                            names.join(", ")
+                        }
+                        Place::Table(kind) => format!("a {} block", kind.name()),
+                        Place::Raw => "a raw block".to_owned(),
+                    };
+                    Some(format!("the file is included in {place}, and its include sites win"))
+                }
+                _ => None,
+            };
+            ignored
+                .map(|why| {
+                    finding(
+                        "context-pragma-ignored",
+                        Severity::Hint,
+                        format!("this context pragma is ignored: {why}"),
+                    )
+                })
+                .into_iter()
+                .collect()
+        }
+    }
+}
+
+/// How many arguments `arity` allows, in words.
+fn takes(arity: &Arity) -> String {
+    let plural = |n: u8| if n == 1 { "" } else { "s" };
+    if let Some(counts) = &arity.counts {
+        let counts: Vec<String> = counts.iter().map(u8::to_string).collect();
+        return format!("it takes {} arguments", counts.join(" or "));
+    }
+    match arity.max {
+        Some(0) => "it takes no arguments".to_owned(),
+        Some(max) if max == arity.min => format!("it takes {max} argument{}", plural(max)),
+        Some(max) => format!("it takes {} to {max} arguments", arity.min),
+        None => format!("it takes at least {} argument{}", arity.min, plural(arity.min)),
+    }
+}
+
+/// The variables the tree defines: the arguments of kind [`ArgKind::VariableDef`].
+fn defined_variables(tree: &ConfigTree, db: &Database) -> HashSet<String> {
+    let mut defined = HashSet::new();
+    for (_, node) in tree.nodes() {
+        let Place::Directives(contexts) = node.place else {
+            continue;
+        };
+        let entries = db
+            .named(&node.name)
+            .iter()
+            .filter(|e| !e.contexts.intersection(contexts).is_empty());
+        for entry in entries {
+            for (index, arg) in node.directive.args().enumerate() {
+                if entry.arg(index) == Some(&ArgKind::VariableDef) {
+                    let value = unquote(&arg);
+                    defined.insert(value.trim_start_matches('$').to_owned());
+                }
+            }
+        }
+    }
+    defined
+}
+
+/// `ngx_atoi`: digits only.
+fn is_number(value: &str) -> bool { !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit()) }
+
+/// `ngx_parse_size` and `ngx_parse_offset`: digits and an optional `k`, `m` or `g`. Only an
+/// offset takes `g`, but the database doesn't tell the two apart, so both accept it.
+fn is_size(value: &str) -> bool {
+    let digits = value
+        .strip_suffix(['k', 'K', 'm', 'M', 'g', 'G'])
+        .unwrap_or(value);
+    is_number(digits)
+}
+
+/// `ngx_parse_time`: numbers followed by units in strictly falling order (`y`, `M`, `w`, `d`,
+/// `h`, `m`, `s`, `ms`), and spaces; a last number without a unit is allowed. A milliseconds
+/// slot rejects `y` and `M`, a seconds slot `ms`, but the database doesn't tell the two apart,
+/// so both accept all units.
+fn is_time(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    let mut digits = false;
+    let mut last = u8::MAX;
+    let mut i = 0;
+    while let Some(&b) = bytes.get(i) {
+        i += 1;
+        let rank = match b {
+            b'0'..=b'9' => {
+                digits = true;
+                continue;
+            }
+            b' ' => continue,
+            b'y' => 7,
+            b'M' => 6,
+            b'w' => 5,
+            b'd' => 4,
+            b'h' => 3,
+            b'm' if bytes.get(i) == Some(&b's') => {
+                i += 1;
+                0
+            }
+            b'm' => 2,
+            b's' => 1,
+            _ => return false,
+        };
+        if rank >= last {
+            return false;
+        }
+        last = rank;
+    }
+    digits
+}
+
+/// The edit distance between `a` and `b`, if at most `limit`.
+fn edit_distance(a: &str, b: &str, limit: usize) -> Option<usize> {
+    if a.len().abs_diff(b.len()) > limit {
+        return None;
+    }
+    let a = a.as_bytes();
+    let b = b.as_bytes();
+    let mut previous: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.iter().enumerate() {
+        let mut current = vec![i + 1];
+        for (j, cb) in b.iter().enumerate() {
+            let substitute = previous.get(j).copied().unwrap_or_default() + usize::from(ca != cb);
+            let delete = previous.get(j + 1).copied().unwrap_or_default() + 1;
+            let insert = current.get(j).copied().unwrap_or_default() + 1;
+            current.push(substitute.min(delete).min(insert));
+        }
+        previous = current;
+    }
+    previous.last().copied().filter(|d| *d <= limit)
+}
+
+#[cfg(test)]
+mod tests;
