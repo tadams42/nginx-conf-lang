@@ -66,6 +66,8 @@ The formatter is useful on its own, so this can be released before the server ex
   `log_format` names
 - goto definition, references, rename, workspace symbols
 - argument completion (all rows of the completion table)
+- variable hover: the docs of embedded variables (already in `nginx.json`), the defining lines of
+  user-defined ones
 - document links, signature help, code actions for the M4 diagnostics
 - include refactorings: extract a block to an include file, inline an include, rewrite `include`
   paths when a file is renamed or moved (`workspace/willRenameFiles`) (A70)

@@ -33,14 +33,14 @@ What their users ask for:
 The JetBrains Pro plugin is the richest single tool, and gixy-ng sets the bar for checks. No mature
 standalone nginx language server exists in Rust or Go.
 
-| tool                                                                                 | kind                              | what stands out                                                                                                                                                                                                                                                    | state                                         |
-| ------------------------------------------------------------------------------------ | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------- |
-| [Nginx Configuration Pro](https://plugins.jetbrains.com/plugin/18280) (paid, closed) | JetBrains plugin                  | inspections, many named after gixy checks; cross-file rename and Safe Delete for upstreams, variables, named locations; target nginx version; CVE advisor; ReDoS analysis; extract/inline include; runs `nginx -t` locally or in Docker; `*.conf.template` support | ~275k downloads, active                       |
-| [Nginx Configuration](https://plugins.jetbrains.com/plugin/15461) (free)             | JetBrains plugin                  | context-filtered completion, Ctrl+Click on `include`, structure view, formatter, Lua injection; rewrites `include` paths when the target moves; rename only advertises Pro                                                                                         | ~2.9M downloads                               |
-| [gixy-ng](https://github.com/dvershinin/gixy)                                        | linter (Python)                   | ~37 checks: the original gixy's 8 plus SSL, regex, inheritance and performance checks                                                                                                                                                                              | active; yandex/gixy is dormant since 2024     |
-| [walf443/nginx-lint](https://github.com/walf443/nginx-lint)                          | linter (Rust)                     | 30+ rules, among them `unreachable_location`, `map_missing_default`, `directive_inheritance`; `--fix`; `nginx-lint why <rule>`; a context pragma for snippets; WASM plugin rules                                                                                   | active, no LSP                                |
-| [gmm-nginx-vscode](https://github.com/JuanTorchia/gmm-nginx-vscode)                  | VS Code extension, TypeScript LSP | nearly everything: TLS and certificate checks, security lints, rename, include refactorings, Kubernetes ingress annotations                                                                                                                                        | 0 stars, days old: a wish list, not a product |
-| [nemowang2003/nginx-conf-ls](https://github.com/nemowang2003/nginx-conf-ls)          | LSP (Rust)                        | lossless tokenizer, include graph, definition and rename across includes                                                                                                                                                                                           | 0 stars, self-described "extremely slow"      |
+| tool                                                                                 | kind                              | what stands out                                                                                                                                                                                                                                                    | state                                                                                                     |
+| ------------------------------------------------------------------------------------ | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------- |
+| [Nginx Configuration Pro](https://plugins.jetbrains.com/plugin/18280) (paid, closed) | JetBrains plugin                  | inspections, many named after gixy checks; cross-file rename and Safe Delete for upstreams, variables, named locations; target nginx version; CVE advisor; ReDoS analysis; extract/inline include; runs `nginx -t` locally or in Docker; `*.conf.template` support | ~275k downloads, active                                                                                   |
+| [Nginx Configuration](https://plugins.jetbrains.com/plugin/15461) (free)             | JetBrains plugin                  | context-filtered completion, Ctrl+Click on `include`, structure view, formatter, Lua injection; rewrites `include` paths when the target moves; rename only advertises Pro                                                                                         | ~2.9M downloads                                                                                           |
+| [gixy-ng](https://github.com/dvershinin/gixy)                                        | linter (Python)                   | ~37 checks: the original gixy's 8 plus SSL, regex, inheritance and performance checks                                                                                                                                                                              | active; yandex/gixy is dormant since 2024                                                                 |
+| [walf443/nginx-lint](https://github.com/walf443/nginx-lint)                          | linter (Rust)                     | 30+ rules, among them `unreachable_location`, `map_missing_default`, `directive_inheritance`; `--fix`; `nginx-lint why <rule>`; a context pragma for snippets; WASM plugin rules                                                                                   | active, no LSP                                                                                            |
+| [gmm-nginx-vscode](https://github.com/JuanTorchia/gmm-nginx-vscode)                  | VS Code extension, TypeScript LSP | nearly everything: nginx.org hover, TLS and certificate checks, security lints, rename, include refactorings, `nginx -t` (local or Docker) and log following, a `server` → Caddyfile/Traefik converter, ingress-nginx annotations, Gateway API                     | 0 stars, on the Marketplace and Open VSX since 2026-12; Caddy and Traefik are separate sibling extensions |
+| [nemowang2003/nginx-conf-ls](https://github.com/nemowang2003/nginx-conf-ls)          | LSP (Rust)                        | lossless tokenizer, include graph, definition and rename across includes                                                                                                                                                                                           | 0 stars, self-described "extremely slow"                                                                  |
 
 Also seen: [jhinch/nginx-linter](https://github.com/jhinch/nginx-linter) (archived 2024), the NGINX
 Amplify analyzer (support ended 2026-01-31), and
@@ -102,9 +102,30 @@ Not planned (A71), though any may come back later:
 | `nginx-conf check --fix`                        | nginx-lint, ruff          | unattended edits to nginx configs are too risky to trust |
 | ReDoS analysis of regexes                       | JetBrains Pro, gixy-ng    | too much to build and maintain                           |
 | CVE advisor (target version and config pattern) | JetBrains Pro, gixy-ng    | needs an advisory feed kept current                      |
+| `server` → Caddyfile / Traefik converter        | gmm-nginx-vscode          | needs deep knowledge of the target servers (A74)         |
 
 Deliberate differences that stay: no formatter options (A5), and no `nginx -t` from the editor
-(A11), which JetBrains Pro runs.
+(A11, revisited 2026-12-12), which JetBrains Pro and gmm-nginx-vscode run.
+
+## Other web servers
+
+Supporting Caddy and Traefik as well was weighed on 2026-12-12 and rejected (A74). Little of this
+project would carry over:
+
+- **Traefik** has no syntax of its own: YAML or TOML files, Docker labels and Kubernetes CRDs.
+  SchemaStore's Traefik schemas already give validation and completion through yaml-language-server
+  and Taplo. What's left (router, service and middleware references, the rule expression language,
+  router priority) shares no code with nginx.
+- **Caddy** has a similar shape (directives, arguments, blocks, globbed imports), but every layer
+  differs. Directives end at the newline, `{` must end the line, and there are backtick strings,
+  heredocs, `{placeholders}` and `@matchers`. `caddy fmt` is the official style and ships in every
+  Caddy binary. The data comes from caddyserver.com and Go sources. The semantics are a fixed directive
+  order and matcher sets, with nothing like nginx inheritance.
+
+What would carry over is the generic part: the LSP loop, `text.rs`, the release workflow, CI and
+the extension shell, a rough 15 to 20% of the code. The rest is nginx knowledge, and it is what
+the list above under "What only nginx-conf has" consists of. If Caddy support ever comes, it is a
+separate repository that copies this one's plumbing, not a shared crate. gmm split the same way.
 
 ## Notes for later
 
