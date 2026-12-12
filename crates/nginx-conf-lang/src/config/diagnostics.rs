@@ -206,6 +206,56 @@ mod tests {
         assert!(of_file(Path::new("/a.conf"), &parse, found, &all_off).is_empty());
     }
 
+    /// A95: an `allow` above an `include` covers that line, not the files it brings in.
+    #[test]
+    fn an_allow_above_an_include_does_not_reach_the_included_file() {
+        use crate::config::check::Checks;
+        use crate::config::tree::ConfigTree;
+        use crate::db::database;
+        use crate::workspace::fs::MemoryFs;
+        use crate::workspace::{Cache, Scope, Workspace};
+
+        let root =
+            "events {}\nhttp {\n  # nginx-conf: allow(wrong-context)\n  include listen.conf;\n}\n";
+        let mut fs = MemoryFs::new();
+        fs.file("/w/nginx.conf", root)
+            .file("/w/listen.conf", "listen 80;\n");
+        let mut cache = Cache::default();
+        let scope = Scope {
+            dir: PathBuf::from("/w"),
+            folder: true,
+            ..Scope::default()
+        };
+        let workspace = Workspace::build(&fs, &mut cache.sources(&fs), database(), &[scope], &[]);
+        let mut checks = Checks::new();
+        for graph in workspace.graphs() {
+            let tree = ConfigTree::build(graph, &mut cache.sources(&fs), database());
+            checks.add(&tree, database(), &Settings::default());
+        }
+        let findings = checks.finish();
+        let shown = |path: &str| {
+            let path = Path::new(path);
+            let found = Found {
+                problems: &[],
+                findings: findings.get(path).map_or(&[][..], Vec::as_slice),
+            };
+            summary(&of_file(path, cache.get(path).unwrap(), found, &Settings::default()))
+        };
+        expect_test::expect![[r#"
+            [
+                "wrong-context Error 0..6: \"listen\" directive is not allowed here, only in http-server, stream-server, mail-server",
+            ]
+        "#]]
+        .assert_debug_eq(&shown("/w/listen.conf"));
+        // Nothing on the include line itself to suppress: the allow is unused.
+        expect_test::expect![[r#"
+            [
+                "unused-suppression Hint 19..53: `allow(wrong-context)` suppresses nothing here",
+            ]
+        "#]]
+        .assert_debug_eq(&shown("/w/nginx.conf"));
+    }
+
     #[test]
     fn settings_choose_the_severity() {
         let text = "gzip a b;\n";

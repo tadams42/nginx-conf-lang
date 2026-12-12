@@ -546,6 +546,46 @@ fn a_settings_file_created_later_or_changed_unannounced_is_read() {
 }
 
 #[test]
+fn a_settings_file_found_walking_up_outside_the_folders_is_reloaded() {
+    let root = tempfile::tempdir().unwrap();
+    let at = |p: &str| root.path().join(p);
+    let uri = |p: &str| format!("file://{}", at(p).display());
+    std::fs::create_dir_all(at("folder")).unwrap();
+    std::fs::create_dir_all(at("outside/a/b")).unwrap();
+    std::fs::write(
+        at("outside/nginx-conf.json"),
+        r#"{ "diagnostics": { "disabled": ["bom"] } }"#,
+    )
+    .unwrap();
+    let settings_uri = uri("outside/nginx-conf.json");
+    let document = uri("outside/a/b/site.conf");
+
+    let capabilities = json!({ "workspace": { "didChangeWatchedFiles": {
+        "dynamicRegistration": true, "relativePatternSupport": true,
+    }}});
+    let (mut session, _) =
+        Session::start_in(&json!([uri("folder")]), &capabilities, &Value::Null, Value::Null);
+    session.open_uri(&document, "\u{feff}http {");
+    session.wait_for("textDocument/publishDiagnostics", &document, |p| {
+        codes(p) == [("syntax".to_owned(), 1)]
+    });
+    session.wait_for("nginx/status", &document, |s| {
+        s["settings"] == json!({ "file": settings_uri, "health": "ok" })
+    });
+
+    // Changed: the walk-up's file is watched like a folder's, and read again.
+    std::fs::write(at("outside/nginx-conf.json"), r#"{ "version": "1.26" }"#).unwrap();
+    session.notify(
+        "workspace/didChangeWatchedFiles",
+        json!({ "changes": [{ "uri": settings_uri, "type": 2_i32 }] }),
+    );
+    session.wait_for("textDocument/publishDiagnostics", &document, |p| {
+        codes(p) == [("bom".to_owned(), 1), ("syntax".to_owned(), 1)]
+    });
+    assert_eq!(session.shut_down(), 0_i32);
+}
+
+#[test]
 fn editor_settings_win_over_the_project_file() {
     // The file makes `syntax` a hint and turns `bom` off. The editor makes `syntax` a warning
     // and leaves `diagnostics.disabled` unset, so the file's value stays.
