@@ -159,6 +159,13 @@ Loading the database costs a few milliseconds on first use:
 cargo bench -p nginx-conf-lang --bench db_load
 ```
 
+What the server does after an edit (include graph, `ConfigTree`, correctness checks) over a
+synthetic 20k-line workspace; `docs/design/architecture.md` records the last result:
+
+```sh
+cargo bench -p nginx-conf-lang --bench workspace
+```
+
 ## Releasing
 
 The release is cut from `main` - there is no release branch.

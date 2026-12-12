@@ -144,7 +144,7 @@ Update the status column at the end of each session.
 | S18 | formatter options: settings, `fmt` flags, Lua bodies shifted      | M4      | S19        | done   |
 | X2  | extension: formatter settings, pinned server bumped               | -       | S18        | done   |
 | S10 | workspace model: roots, include graph, contexts, `nginx/status`   | M4      | S19        | done   |
-| S11 | `ConfigTree`, correctness diagnostics, templates, benchmark       | M4      | S10        | todo   |
+| S11 | `ConfigTree`, correctness diagnostics, templates, benchmark       | M4      | S10        | done   |
 | S20 | `--version` extras: nginx range, licence notices                  | M4      | -          | todo   |
 | S12 | symbol tables, goto, references, rename                           | M5      | S11        | todo   |
 | S13 | argument completion, links, signature help, code actions, `check` | M5      | S12        | todo   |
