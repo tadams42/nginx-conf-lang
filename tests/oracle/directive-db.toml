@@ -256,6 +256,23 @@ status = "ok"
 messages = []
 
 [[case]]
+name = "repeat limit_conn in stream"
+context = "stream"
+snippet = '''
+limit_conn_zone $binary_remote_addr zone=a:1m;
+limit_conn_zone $binary_remote_addr zone=b:1m;
+limit_conn a 1;
+limit_conn b 1;
+'''
+expect = "ok"
+
+[case.recorded]
+input = "e0167eee1e0dc687"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
 name = "repeat mirror"
 context = "http"
 snippet = '''

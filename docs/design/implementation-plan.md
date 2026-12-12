@@ -320,11 +320,11 @@ checkpoint after M4, when using M4 day to day can reorder and shape them. Notes 
   construct (`geo`, regex captures, ...) and exempts a template's placeholders, where today's
   value-check skip knows only `VariableDef` arguments.
 - S11 leaves for later: about 90 custom handlers return "is duplicate" only on a conflict, and only
-  the 7 the corpus showed are overlaid (D80): an oracle pass over the rest settles them. The value
-  checks stay lenient (D77) until the database tells a size from an offset and seconds from
-  milliseconds. An orphan's includes are not followed (D81). `plus-only` has no oracle case:
-  open-source nginx calls such a directive unknown, and the agreement test would need to accept
-  that.
+  the 7 the corpus showed and stream `limit_conn` are overlaid (D80): an oracle pass over the rest
+  settles them. The value checks stay lenient (D77) until the database tells a size from an
+  offset and seconds from milliseconds. An orphan's includes are not followed (D81). `plus-only`
+  has no oracle case: open-source nginx calls such a directive unknown, and the agreement test
+  would need to accept that.
 
 ## Review prompt (fresh session, at milestone end)
 

@@ -16,6 +16,12 @@ repeatable = true
 note = "\"is duplicate\" only for the same zone twice."
 
 [[directive]]
+module = "ngx_stream_limit_conn_module"
+name = "limit_conn"
+repeatable = true
+note = "\"is duplicate\" only for the same zone twice, as in http."
+
+[[directive]]
 module = "ngx_http_mirror_module"
 name = "mirror"
 repeatable = true
