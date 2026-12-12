@@ -1,0 +1,206 @@
+name: Release
+
+# A `v*` tag builds `nginx-conf` for every target in `docs/design/vscode-integration.md` and
+# publishes a GitHub release with the archives, their SHA-256 checksums and
+# `nginx-conf.schema.json`. A tag with a `-` (`v0.1.0-rc.1`) makes a prerelease.
+#
+# Started by hand (`gh workflow run release.yml`), it builds and uploads the archives as workflow
+# artifacts and publishes nothing: a dry run of the build matrix.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  # A tag that doesn't match the Cargo version would ship binaries whose `--version` and
+  # `serverInfo` disagree with the release. Checked first, before the (slow) builds.
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      # This repository uses SHA-256 object IDs. `actions/checkout` can't fetch from it, so every
+      # job checks out by hand (see ci.yml).
+      - name: Check out
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+          git -c http.extraheader="AUTHORIZATION: basic $auth" \
+            fetch -q --depth=1 --no-tags origin "$GITHUB_REF"
+          git checkout -q --detach FETCH_HEAD
+          git log -1 --format='%H %s'
+
+      - name: Read the Cargo version
+        id: version
+        run: |
+          version=$(cargo metadata --no-deps --format-version 1 \
+            | jq -r '.packages[] | select(.name == "nginx-conf") | .version')
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Cargo version: $version"
+          if [[ "$GITHUB_REF" == refs/tags/* && "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "::error::tag $GITHUB_REF_NAME doesn't match the Cargo version $version"
+            exit 1
+          fi
+
+  build:
+    needs: version
+    name: build ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Static musl binaries, so they run on any distribution (D13). Both are cross-built on
+          # x86_64; nothing in the dependency tree compiles C, so `rust-lld` links aarch64.
+          - target: x86_64-unknown-linux-musl
+            os: ubuntu-latest
+            run: ""
+          - target: aarch64-unknown-linux-musl
+            os: ubuntu-latest
+            run: qemu-aarch64-static
+          - target: x86_64-apple-darwin
+            os: macos-latest
+            run: arch -x86_64
+          - target: aarch64-apple-darwin
+            os: macos-latest
+            run: ""
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
+            run: ""
+          # Optional in the target table: cross-built, and not run.
+          - target: aarch64-pc-windows-msvc
+            os: windows-latest
+            run: skip
+    env:
+      CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: rust-lld
+      ARCHIVE: nginx-conf-${{ needs.version.outputs.version }}-${{ matrix.target }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+          git -c http.extraheader="AUTHORIZATION: basic $auth" \
+            fetch -q --depth=1 --no-tags origin "$GITHUB_REF"
+          git checkout -q --detach FETCH_HEAD
+          git log -1 --format='%H %s'
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+
+      - name: Build
+        run: cargo build --release --locked -p nginx-conf --target "${{ matrix.target }}"
+
+      - name: Check the binary
+        env:
+          RUNNER: ${{ matrix.run }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          bin="target/${{ matrix.target }}/release/nginx-conf"
+          [[ "$RUNNER_OS" == Windows ]] && bin="$bin.exe"
+          if [[ "$RUNNER_OS" != Windows ]]; then
+            kind=$(file "$bin")
+            echo "$kind"
+            if [[ "$RUNNER_OS" == Linux && ! "$kind" =~ (statically|static-pie)\ linked ]]; then
+              echo "::error::not statically linked"
+              exit 1
+            fi
+          fi
+          if [[ "$RUNNER" == qemu-aarch64-static ]]; then
+            sudo apt-get install -y -qq qemu-user-static > /dev/null
+          fi
+          if [[ "$RUNNER" != skip ]]; then
+            # $RUNNER is empty or a command prefix, split on purpose.
+            # shellcheck disable=SC2086
+            out=$($RUNNER "$bin" --version)
+            echo "$out"
+            if [[ "$out" != "nginx-conf $VERSION ("* ]]; then
+              echo "::error::--version doesn't name version $VERSION and a commit"
+              exit 1
+            fi
+          fi
+
+      - name: Package
+        run: |
+          mkdir "$ARCHIVE"
+          cp LICENSE THIRD_PARTY_NOTICES.md README.md "$ARCHIVE/"
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            cp "target/${{ matrix.target }}/release/nginx-conf.exe" "$ARCHIVE/"
+            7z a -tzip -bso0 "$ARCHIVE.zip" "$ARCHIVE"
+          else
+            cp "target/${{ matrix.target }}/release/nginx-conf" "$ARCHIVE/"
+            tar czf "$ARCHIVE.tar.gz" "$ARCHIVE"
+          fi
+          ls -l "$ARCHIVE".*
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.ARCHIVE }}
+          path: ${{ env.ARCHIVE }}.*
+          if-no-files-found: error
+
+  release:
+    needs: [version, build]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Check out
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+          git -c http.extraheader="AUTHORIZATION: basic $auth" \
+            fetch -q --depth=1 --no-tags origin "$GITHUB_REF"
+          git checkout -q --detach FETCH_HEAD
+          git log -1 --format='%H %s'
+
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Checksums
+        working-directory: dist
+        run: |
+          for archive in *.tar.gz *.zip; do
+            sha256sum "$archive" > "$archive.sha256"
+          done
+          cat ./*.sha256
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp nginx-conf.schema.json dist/
+          prerelease=()
+          [[ "$GITHUB_REF_NAME" == *-* ]] && prerelease=(--prerelease)
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --verify-tag \
+            --title "$GITHUB_REF_NAME" \
+            --generate-notes \
+            "${prerelease[@]}"

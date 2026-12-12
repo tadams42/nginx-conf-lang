@@ -159,3 +159,4 @@ the linked document, and the ones most worth a second look are repeated in
 | D49 | default target version       | the newest stable release known (even minor); a removed directive is offered while the target predates it  | [language-server.md](language-server.md)         |
 | D50 | settings schema dialect      | JSON Schema draft 7; no `"default": null`, which completion would insert                                   | [language-server.md](language-server.md)         |
 | D51 | `--version` commit           | 12 hex digits of `git rev-parse` from a build script, none outside git                                     | [vscode-integration.md](vscode-integration.md)   |
+| D52 | release asset names          | `nginx-conf-<version>-<rust target>`, a directory inside; Linux arm64 cross-built with `rust-lld`          | [vscode-integration.md](vscode-integration.md)   |

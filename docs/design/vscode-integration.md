@@ -39,6 +39,20 @@ Static musl builds matter more here than for most language servers. A main use c
 `/etc/nginx` on a server over Remote-SSH, where the extension and the server binary run on the
 server, often an older distribution with an old glibc.
 
+Each release asset is named after the version (without the `v`) and the Rust target, so the two
+Linux rows and their Alpine twins share one archive (D52):
+
+```text
+nginx-conf-0.1.0-x86_64-unknown-linux-musl.tar.gz         .tar.gz on Linux and macOS
+nginx-conf-0.1.0-x86_64-unknown-linux-musl.tar.gz.sha256  sha256sum output
+nginx-conf-0.1.0-x86_64-pc-windows-msvc.zip               .zip on Windows
+nginx-conf.schema.json
+```
+
+An archive holds one directory of the same name, with `nginx-conf` (`nginx-conf.exe`), `LICENSE`,
+`THIRD_PARTY_NOTICES.md` and `README.md`. A tag with a `-` (`v0.1.0-rc.1`) is published as a
+prerelease. The workflow refuses a tag that isn't `v` plus the Cargo version.
+
 Each archive has a SHA-256 checksum next to it. The binary prints its version and commit with
 `--version`: `nginx-conf 0.1.0 (1e14a266164e)`, the commit as 12 hex digits of `git rev-parse`
 (D51). A build outside a git checkout prints the version alone.

@@ -189,7 +189,28 @@ false`, so `cargo release` never uploads anything and never pushes. Pushing rema
    and leaves the tag behind, and the GitHub release then has no tag to be created from. Check
    with `git ls-remote --tags origin`.
 
-3. TODO
-   - probably want GitHub workflow that triggers on new tag
-     - builds executable(s)
-     - creates GitHub release and attaches built binaries
+3. The tag starts `.github/workflows/release.yml`. It checks that the tag is `v` plus the Cargo
+   version, builds every target, and publishes the GitHub release with the archives, a
+   `.sha256` file for each, and `nginx-conf.schema.json`. A tag with a `-` (`v0.2.0-rc.1`)
+   makes a prerelease. Follow it with `gh run watch`, then check what was published:
+
+   ```sh
+   gh release download v0.2.0 --dir /tmp/release && cd /tmp/release && sha256sum -c ./*.sha256
+   ```
+
+To try the build matrix without releasing anything, start the workflow by hand. It builds and
+uploads the archives as workflow artifacts and publishes nothing:
+
+```sh
+gh workflow run release.yml --ref main
+```
+
+Linux binaries are static musl builds, both cross-built on x86_64. `aarch64` links with `rust-lld`,
+which works because nothing in the dependency tree compiles C. A dependency that does would need a
+cross C toolchain (`cargo-zigbuild`) instead. Locally:
+
+```sh
+rustup target add aarch64-unknown-linux-musl
+CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld \
+  cargo build --release -p nginx-conf --target aarch64-unknown-linux-musl
+```
