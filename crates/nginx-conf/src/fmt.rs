@@ -5,6 +5,7 @@
 use std::collections::HashSet;
 use std::fmt::Write as _;
 use std::io::{self, IsTerminal, Read, Write};
+use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 
 use clap::{Args, ValueEnum};
@@ -191,12 +192,10 @@ fn format_stdin(args: &FmtArgs, name: &str, reporter: &Reporter) -> Outcome {
         reporter.error(name, &error.to_string());
         return Outcome::Failed;
     }
-    let Some((input, output)) = format_bytes(name, bytes, reporter) else {
-        return Outcome::Failed;
+    let (_, output) = match format_bytes(args, name, bytes, reporter) {
+        ControlFlow::Continue(formatted) => formatted,
+        ControlFlow::Break(outcome) => return outcome,
     };
-    if args.check || args.diff {
-        return report_change(args, name, &input, &output, reporter);
-    }
     if let Err(error) = io::stdout().write_all(output.as_bytes()) {
         reporter.error(name, &error.to_string());
         return Outcome::Failed;
@@ -213,12 +212,10 @@ fn format_file(args: &FmtArgs, shown: &Path, real: &Path, reporter: &Reporter) -
             return Outcome::Failed;
         }
     };
-    let Some((input, output)) = format_bytes(&name, bytes, reporter) else {
-        return Outcome::Failed;
+    let (input, output) = match format_bytes(args, &name, bytes, reporter) {
+        ControlFlow::Continue(formatted) => formatted,
+        ControlFlow::Break(outcome) => return outcome,
     };
-    if args.check || args.diff {
-        return report_change(args, &name, &input, &output, reporter);
-    }
     if input == output {
         return Outcome::Done;
     }
@@ -230,25 +227,32 @@ fn format_file(args: &FmtArgs, shown: &Path, real: &Path, reporter: &Reporter) -
     Outcome::Done
 }
 
-/// The input as text and its formatted output, or `None` after reporting why there is none.
-fn format_bytes(name: &str, bytes: Vec<u8>, reporter: &Reporter) -> Option<(String, String)> {
+/// The input as text and its formatted output, for the caller to write. Or, when there is nothing
+/// to write, the outcome: after an error, or after `--check` or `--diff` reported the change.
+fn format_bytes(
+    args: &FmtArgs, name: &str, bytes: Vec<u8>, reporter: &Reporter,
+) -> ControlFlow<Outcome, (String, String)> {
     let Ok(input) = String::from_utf8(bytes) else {
         reporter.error(name, "not valid UTF-8, left unchanged");
-        return None;
+        return ControlFlow::Break(Outcome::Failed);
     };
-    match format(&input) {
-        Ok(output) => Some((input, output)),
+    let output = match format(&input) {
+        Ok(output) => output,
         Err(FormatError::Syntax(errors)) => {
             for error in &errors {
                 reporter.syntax_error(name, &input, error);
             }
-            None
+            return ControlFlow::Break(Outcome::Failed);
         }
         Err(error) => {
             reporter.error(name, &error.to_string());
-            None
+            return ControlFlow::Break(Outcome::Failed);
         }
+    };
+    if args.check || args.diff {
+        return ControlFlow::Break(report_change(args, name, &input, &output, reporter));
     }
+    ControlFlow::Continue((input, output))
 }
 
 /// `--check` and `--diff`: reports a change, if there is one.
