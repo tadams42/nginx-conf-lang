@@ -2,6 +2,7 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::panic::{self, AssertUnwindSafe};
+use std::path::Path;
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
@@ -21,6 +22,7 @@ use lsp_types::{
     FileSystemWatcher, GlobPattern, NumberOrString, OneOf, PublishDiagnosticsParams, Registration,
     RegistrationParams, RelativePattern, Uri,
 };
+use nginx_conf_lang::analysis::check::Finding;
 use nginx_conf_lang::analysis::context::Place;
 use nginx_conf_lang::db::{ContextSet, Database, database};
 use nginx_conf_lang::settings::Settings;
@@ -479,19 +481,23 @@ impl Server {
     fn ensure_workspace(&mut self) {
         if self.ws.dirty {
             let open: Vec<Uri> = self.documents.keys().cloned().collect();
-            let before: Vec<Vec<Problem>> =
-                open.iter().map(|uri| self.open_problems(uri)).collect();
+            let before: Vec<_> = open.iter().map(|uri| self.open_state(uri)).collect();
             let scopes: Vec<_> = self
                 .projects
                 .scopes(&self.settings)
                 .iter()
                 .map(|(dir, folder, settings)| workspace::scope(dir, *folder, settings))
                 .collect();
-            self.ws.rebuild(database(), &scopes);
-            // Documents whose graph problems changed get their diagnostics again. One already due
-            // keeps its time, so a rebuild during typing doesn't cut the debounce short.
+            let projects = &self.projects;
+            let settings = &self.settings;
+            let settings_for =
+                |path: &Path| Settings::effective(projects.settings_for_path(path), settings);
+            self.ws.rebuild(database(), &scopes, &settings_for);
+            // Documents whose graph problems or findings changed get their diagnostics again: an
+            // edit in one file can change another's. One already due keeps its time, so a rebuild
+            // during typing doesn't cut the debounce short.
             for (uri, before) in open.into_iter().zip(before) {
-                if self.open_problems(&uri) != before && !self.due.contains_key(&uri) {
+                if self.open_state(&uri) != before && !self.due.contains_key(&uri) {
                     self.schedule(uri, Duration::ZERO);
                 }
             }
@@ -502,11 +508,18 @@ impl Server {
         self.watch_workspace(&dirs);
     }
 
-    /// The graph's problems in the open document `uri`.
-    fn open_problems(&self, uri: &Uri) -> Vec<Problem> {
-        self.ws
+    /// The graph's problems in the open document `uri`, and what the checks find in it.
+    fn open_state(&self, uri: &Uri) -> (Vec<Problem>, Vec<Finding>) {
+        let problems = self
+            .ws
             .path_of(uri)
-            .map_or_default(|path| self.ws.problems_in(path).into_iter().cloned().collect())
+            .map_or_default(|path| self.ws.problems_in(path).into_iter().cloned().collect());
+        let findings = self.documents.get(uri).map_or_default(|document| {
+            let settings = self.effective.get(uri).unwrap_or(&self.settings);
+            self.ws
+                .findings(database(), self.ws.path_of(uri), &document.parse, settings)
+        });
+        (problems, findings)
     }
 
     /// Publishes the diagnostics of the files the roots reach that aren't open (D10), unless
@@ -534,8 +547,16 @@ impl Server {
             };
             let text = parse.syntax().to_string();
             let problems = self.ws.problems_in(path);
+            let encoding = self.encoding;
             let Ok(found) = guard("diagnostics", || {
-                diagnostics::compute(&ctx, &uri, &text, parse, &problems)
+                let findings = self.ws.findings(db, Some(path), parse, &settings);
+                let locate = |path: &Path, range| self.ws.locate(path, range, encoding);
+                let inputs = diagnostics::Inputs {
+                    problems: &problems,
+                    findings: &findings,
+                    locate:   &locate,
+                };
+                diagnostics::compute(&ctx, &uri, &text, parse, &inputs)
             }) else {
                 continue;
             };
@@ -768,12 +789,20 @@ impl Server {
                 continue;
             };
             let ctx = self.ctx(Some(&uri));
-            let problems = self
-                .ws
-                .path_of(&uri)
-                .map_or_default(|path| self.ws.problems_in(path));
+            let path = self.ws.path_of(&uri);
+            let problems = path.map_or_default(|path| self.ws.problems_in(path));
+            let encoding = self.encoding;
             let Ok(found) = guard("diagnostics", || {
-                diagnostics::compute(&ctx, &uri, &document.text, &document.parse, &problems)
+                let findings = self
+                    .ws
+                    .findings(database(), path, &document.parse, ctx.settings);
+                let locate = |path: &Path, range| self.ws.locate(path, range, encoding);
+                let inputs = diagnostics::Inputs {
+                    problems: &problems,
+                    findings: &findings,
+                    locate:   &locate,
+                };
+                diagnostics::compute(&ctx, &uri, &document.text, &document.parse, &inputs)
             }) else {
                 continue;
             };

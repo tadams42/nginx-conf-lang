@@ -9,17 +9,21 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use lsp_types::{FileChangeType, Uri};
+use lsp_types::{FileChangeType, Location, Uri};
+use nginx_conf_lang::analysis::check::{self, Checks, Finding};
 use nginx_conf_lang::analysis::context::Place;
+use nginx_conf_lang::analysis::tree::ConfigTree;
 use nginx_conf_lang::db::Database;
 use nginx_conf_lang::settings::Settings;
 use nginx_conf_lang::syntax::Parse;
+use nginx_conf_lang::text::Encoding;
 use nginx_conf_lang::workspace::fs::{FileSystem, ROOT_NAME};
 use nginx_conf_lang::workspace::{
     Cache, ContextSource, FileContext, PathMappings, Problem, Scope, Workspace,
 };
 use serde::Serialize;
 
+use super::document::Positions;
 use super::project::{path_to_uri, uri_to_path};
 use crate::disk::Disk;
 
@@ -34,6 +38,8 @@ pub struct WorkspaceState {
     paths:     HashMap<Uri, PathBuf>,
     /// Directories with a watcher already.
     watched:   HashSet<PathBuf>,
+    /// What the checks of the roots' resolved configurations found, by file.
+    findings:  HashMap<PathBuf, Vec<Finding>>,
 }
 
 /// The workspace part of `nginx/status`: the roots reaching a document and its top-level
@@ -105,12 +111,21 @@ impl WorkspaceState {
         self.dirty = true;
     }
 
-    /// Finds the roots and builds their graphs again.
-    pub fn rebuild(&mut self, db: &Database, scopes: &[Scope]) {
+    /// Finds the roots and builds their graphs again, then checks each root's resolved
+    /// configuration under `settings_for` its path.
+    pub fn rebuild(
+        &mut self, db: &Database, scopes: &[Scope], settings_for: &dyn Fn(&Path) -> Settings,
+    ) {
         let mut open: Vec<PathBuf> = self.paths.values().cloned().collect();
         open.sort();
         self.model =
             Workspace::build(&self.disk, &mut self.cache.sources(&self.disk), db, scopes, &open);
+        let mut checks = Checks::new();
+        for graph in self.model.graphs() {
+            let tree = ConfigTree::build(graph, &mut self.cache.sources(&self.disk), db);
+            checks.add(&tree, db, &settings_for(&tree.root));
+        }
+        self.findings = checks.finish();
         for missing in self.model.missing_roots() {
             tracing::warn!("`roots` lists {}, which is no file", missing.display());
         }
@@ -162,6 +177,35 @@ impl WorkspaceState {
             .flat_map(|g| &g.problems)
             .filter(|p| p.file == path)
             .collect()
+    }
+
+    /// What the checks find in the file at canonical path `path` (`None` for a document that is no
+    /// local file), whose tree is `parse`: the roots' findings if a root reaches it, else those of
+    /// the file alone in its own context; then its context pragma's.
+    pub fn findings(
+        &self, db: &Database, path: Option<&Path>, parse: &Parse, settings: &Settings,
+    ) -> Vec<Finding> {
+        let path = path.unwrap_or_else(|| Path::new(""));
+        let context = self.model.file_context(db, path, parse);
+        let mut found = if context.roots.is_empty() {
+            let tree = ConfigTree::single(path, parse, context.top, db);
+            let mut checks = Checks::new();
+            checks.add(&tree, db, settings);
+            checks.finish().remove(path).unwrap_or_default()
+        } else {
+            self.findings.get(path).cloned().unwrap_or_default()
+        };
+        found.extend(check::pragma(path, &parse.tree(), &context));
+        found
+    }
+
+    /// The editor's location of `range` in the file at canonical path `path`.
+    pub fn locate(
+        &self, path: &Path, range: std::ops::Range<usize>, encoding: Encoding,
+    ) -> Option<Location> {
+        let uri = path_to_uri(path)?;
+        let text = self.cache.get(path)?.syntax().to_string();
+        Some(Location::new(uri, Positions::new(&text, encoding).range(range)))
     }
 
     /// The canonical path of the open document `uri`.

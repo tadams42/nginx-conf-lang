@@ -115,12 +115,18 @@ fn formatting_replaces_the_whole_text_or_nothing() {
     assert_eq!(format("http {"), None);
 }
 
+const NO_INPUTS: diagnostics::Inputs<'static> = diagnostics::Inputs {
+    problems: &[],
+    findings: &[],
+    locate:   &|_, _| None,
+};
+
 #[test]
 fn diagnostics_report_syntax_errors_and_the_bom() {
     let fixture = Fixture::new("\u{feff}http { a;\n");
     let found = fixture.with_ctx(|ctx| {
         let doc = &ctx.documents[&fixture.uri];
-        diagnostics::compute(ctx, &fixture.uri, &doc.text, &doc.parse, &[])
+        diagnostics::compute(ctx, &fixture.uri, &doc.text, &doc.parse, &NO_INPUTS)
     });
     let summary: Vec<String> = found
         .iter()
@@ -145,9 +151,74 @@ fn diagnostics_report_syntax_errors_and_the_bom() {
             .unwrap();
     let found = quiet.with_ctx(|ctx| {
         let doc = &ctx.documents[&quiet.uri];
-        diagnostics::compute(ctx, &quiet.uri, &doc.text, &doc.parse, &[])
+        diagnostics::compute(ctx, &quiet.uri, &doc.text, &doc.parse, &NO_INPUTS)
     });
     assert_eq!(found.len(), 1);
+}
+
+#[test]
+fn suppression_comments_then_settings() {
+    use nginx_conf_lang::analysis::check::Finding;
+    use nginx_conf_lang::settings::Severity;
+
+    let text = "# nginx-conf: allow(arity, if-in-location)\ngzip a b;\n\
+                # nginx-conf: allow(duplicate)\ngzip c d;\n";
+    let mut fixture = Fixture::new(text);
+    fixture.settings = serde_json::from_value(
+        serde_json::json!({ "diagnostics": { "severity": { "arity": "warning" } } }),
+    )
+    .unwrap();
+    let finding = |needle: &str| {
+        let start = text.find(needle).unwrap();
+        Finding {
+            file:     std::path::PathBuf::from("/a.conf"),
+            range:    start..start + 4,
+            code:     "arity",
+            severity: Severity::Error,
+            message:  "arity".to_owned(),
+            related:  Vec::new(),
+        }
+    };
+    // The first allow is before the first directive: it covers the whole file.
+    let findings = [finding("gzip a"), finding("gzip c")];
+    let found = fixture.with_ctx(|ctx| {
+        let doc = &ctx.documents[&fixture.uri];
+        let inputs = diagnostics::Inputs {
+            problems: &[],
+            findings: &findings,
+            locate:   &|_, _| None,
+        };
+        diagnostics::compute(ctx, &fixture.uri, &doc.text, &doc.parse, &inputs)
+    });
+    let summary: Vec<String> = found
+        .iter()
+        .map(|d| format!("{:?} {:?} {}: {}", d.code, d.severity, d.range.start.line, d.message))
+        .collect();
+    // `if-in-location` is a lint of a later milestone: never called unused.
+    expect_test::expect![[r#"
+        [
+            "Some(String(\"unused-suppression\")) Some(Hint) 2: `allow(duplicate)` suppresses nothing here",
+        ]
+    "#]]
+    .assert_debug_eq(&summary);
+    // Unsuppressed, the setting's severity.
+    let mut plain = Fixture::new("gzip a b;\n");
+    plain.settings = fixture.settings.clone();
+    let findings = [Finding {
+        range: 0..4,
+        ..finding("gzip a")
+    }];
+    let found = plain.with_ctx(|ctx| {
+        let doc = &ctx.documents[&plain.uri];
+        let inputs = diagnostics::Inputs {
+            problems: &[],
+            findings: &findings,
+            locate:   &|_, _| None,
+        };
+        diagnostics::compute(ctx, &plain.uri, &doc.text, &doc.parse, &inputs)
+    });
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].severity, Some(lsp_types::DiagnosticSeverity::WARNING));
 }
 
 #[test]

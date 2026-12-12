@@ -677,3 +677,51 @@ fn the_workspace_model_gives_files_their_roots_and_contexts() {
     assert_eq!(codes(&published), []);
     assert_eq!(session.shut_down(), 0_i32);
 }
+
+#[test]
+fn correctness_diagnostics_cross_files() {
+    let folder = tempfile::tempdir().unwrap();
+    let dir = folder.path();
+    let folder_uri = format!("file://{}", dir.display());
+    let write = |path: &str, text: &str| {
+        let path = dir.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    write("nginx.conf", "events {}\nhttp {\n  include conf.d/*.conf;\n}\n");
+    write("conf.d/a.conf", "gzip on;\n");
+    write("conf.d/b.conf", "gzip off;\n");
+    let a = format!("{folder_uri}/conf.d/a.conf");
+    let b = format!("{folder_uri}/conf.d/b.conf");
+    let capabilities = json!({ "textDocument": { "publishDiagnostics": {
+        "relatedInformation": true,
+    }}});
+    let (mut session, _) =
+        Session::start_in(&json!([folder_uri]), &capabilities, &Value::Null, Value::Null);
+
+    // A closed file: the second `gzip` of the `http` level is a duplicate, pointing at the first.
+    let published = session.diagnostics(&b);
+    assert_eq!(codes(&published), [("duplicate".to_owned(), 1)]);
+    let related = &published["diagnostics"][0]["relatedInformation"][0];
+    assert_eq!(related["location"]["uri"], json!(a));
+
+    // Editing the first file clears it, open or not.
+    session.open_uri(&a, "gzip on;\n");
+    session.replace(&a, 2_i32, "\n");
+    session.wait_for("textDocument/publishDiagnostics", &b, |p| {
+        p["diagnostics"].as_array().is_some_and(Vec::is_empty)
+    });
+    session.open_uri(&b, "gzip off;\n");
+    session.replace(&a, 3_i32, "gzip on;\n");
+    let published = session.wait_for("textDocument/publishDiagnostics", &b, |p| {
+        !p["diagnostics"].as_array().unwrap().is_empty()
+    });
+    assert_eq!(codes(&published), [("duplicate".to_owned(), 1)]);
+
+    // A suppression comment in the open file.
+    session.replace(&b, 2_i32, "# nginx-conf: allow(duplicate)\ngzip off;\n");
+    session.wait_for("textDocument/publishDiagnostics", &b, |p| {
+        p["version"] == json!(2_i32) && p["diagnostics"].as_array().is_some_and(Vec::is_empty)
+    });
+    assert_eq!(session.shut_down(), 0_i32);
+}
