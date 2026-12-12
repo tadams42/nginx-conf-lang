@@ -337,5 +337,5 @@ Integration points beyond the editor:
 - CI runs `nginx-conf fmt --check`. There is no pre-commit hook or other per-tool integration
   (A59): `fmt` with file arguments and `--check` is the interface such tools call.
 
-- stdin/stdout mode is what Helix, Neovim's `conform.nvim` and similar tools call for formatting
-  when they don't use the language server
+- stdin/stdout mode is what editors and formatter plugins call when they don't use the language
+  server

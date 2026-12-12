@@ -1,8 +1,8 @@
 # Language server
 
 `nginx-conf lsp` speaks LSP over stdio, built on `lsp-server` and `lsp-types` (A13). It is meant for
-VS Code first. Nothing in it is VS Code-specific, so Neovim, Helix, Zed and Emacs work with plain
-configuration.
+VS Code first, but nothing in it is VS Code-specific: any LSP client can start it. This repository
+ships no integration for any editor, and the VS Code extension lives in its own repository (A60).
 
 Priorities: **P0** is needed for a first usable release, **P1** is what makes it "rich", **P2**
 comes later. Milestones are in [roadmap.md](roadmap.md).

@@ -93,6 +93,7 @@ the linked document, and the ones most worth a second look are repeated in
 | A57 | comment reflow scope             | only a paragraph with a line over 100 columns is rewrapped; shorter hand-wrapped lines are never joined (formatter.md rule 33, 2026-12-11)                            |
 | A58 | lists in comments                | reflowed like prose under A57, with a hanging indent under the item's text (formatter.md rules 31 and 33, 2026-12-11)                                                 |
 | A59 | pre-commit                       | no pre-commit hook, `.pre-commit-hooks.yaml` or documented snippet: the CLI (`fmt` with files, `--check`) is the contract and hooks are left to users (2026-12-12)    |
+| A60 | editor integrations              | none here: no editor plugins, configs or setup snippets; the VS Code extension has its own repository (2026-12-12)                                                    |
 
 ### Default (overrule freely)
 

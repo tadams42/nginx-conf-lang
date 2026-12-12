@@ -157,9 +157,3 @@ on the remote side, next to the files.
   extension logs it and relies on `experimental` capabilities, not on version numbers.
 - Custom request params and results are versioned by adding optional fields only. A breaking change
   gets a new method name (`nginx/simulateRequest2`), and the old one stays for a release.
-
-## Other editors
-
-Nothing above is VS Code-only on the server side. The server README should carry copy-paste setups
-for Neovim (`nvim-lspconfig`), Helix (`languages.toml`, with `nginx-conf fmt -` as the external
-formatter or the LSP formatter), Zed and Emacs (`eglot`). Custom requests are optional extras there.
