@@ -103,6 +103,7 @@ jobs:
           - target: aarch64-pc-windows-msvc
             os: windows-latest
             run: skip
+            # Also named in `OPTIONAL` of the release job's Publish step.
             optional: true
     env:
       CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: rust-lld
@@ -223,22 +224,25 @@ jobs:
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
+          # The matrix entries marked `optional: true` in the build job.
           OPTIONAL: aarch64-pc-windows-msvc
         run: |
           cp nginx-conf.schema.json dist/
           prerelease=()
           [[ "$GITHUB_REF_NAME" == *-* ]] && prerelease=(--prerelease)
-          notes=""
+          missing=""
           for target in $OPTIONAL; do
             if ! compgen -G "dist/nginx-conf-*-$target.*" > /dev/null; then
               echo "::warning::the optional target $target failed to build and is left out"
-              notes+="No build for the optional target \`$target\` in this release."$'\n'
+              missing+="No build for the optional target \`$target\` in this release."$'\n'
             fi
           done
+          notes=()
+          [[ -n "$missing" ]] && notes=(--notes "$missing")
           gh release create "$GITHUB_REF_NAME" dist/* \
             --repo "$GITHUB_REPOSITORY" \
             --verify-tag \
             --title "$GITHUB_REF_NAME" \
-            --notes "$notes" \
+            "${notes[@]}" \
             --generate-notes \
             "${prerelease[@]}"
