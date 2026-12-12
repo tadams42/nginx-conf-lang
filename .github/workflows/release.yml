@@ -161,7 +161,8 @@ jobs:
 
   release:
     needs: [version, build]
-    if: startsWith(github.ref, 'refs/tags/v')
+    # Only a pushed tag publishes; a manual run, even on a tag, stays a dry run.
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
       contents: write
