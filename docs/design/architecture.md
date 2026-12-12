@@ -164,6 +164,8 @@ framework.
 | data (de)serialisation | `serde`, `serde_json`, `toml`          |                                                                      |
 | glob for `include`     | `glob` or `globset`                    | must match nginx's `glob(3)` semantics                               |
 | file discovery in CLI  | `ignore`                               | respects `.gitignore`                                                |
+| diff in `fmt --diff`   | `similar`                              | unified diff, colored by hand                                        |
+| atomic writes in CLI   | `tempfile`                             | write to a temporary file in the same directory, then rename         |
 | fuzzy matching         | `strsim`                               | "did you mean" suggestions                                           |
 | regex validation       | `regex-syntax` or `fancy-regex` parser | PCRE is not Rust regex. See [language-server.md](language-server.md) |
 | tests                  | `expect-test`, `proptest`              | dev-dependencies                                                     |
