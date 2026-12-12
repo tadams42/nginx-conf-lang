@@ -59,15 +59,27 @@ None of the tools above offers any of these:
 - **Context per include site**: a snippet gets its context from where it is included.
 - **Rules confirmed against real nginx**: lexer rules and "allowed here" facts are backed by
   recorded `nginx -t` results.
-- **A formatter with no options and a safety net**: argument text never changes, comments are
-  never lost, raw Lua blocks, CRLF and the 100-column wrap are handled.
+- **A formatter with a safety net and only three options** (indentation and line width):
+  argument text never changes, comments are never lost, raw Lua blocks, CRLF and wrapping are
+  handled.
 - **One static binary** for the server, formatter and CI checks, which suits Remote-SSH on old
   distributions.
 
 ## Formatters
 
-Every other formatter has at least an indentation option. Ours has none (A5), which is likely to be
-the most common complaint.
+Every other formatter has at least an indentation option. Ours had none (A5) until 2026-12-12, when
+indent style, indent width and line width became options (A76): the three that rustfmt, ruff,
+Prettier and Biome expose, and nothing more.
+
+Pointing users to prettier-plugin-nginx instead of keeping our formatter was weighed the same day
+and rejected. Our formatter is built, the language server embeds it (A9), and it needs no Node or
+per-project `npm install`, which editing `/etc/nginx` over Remote-SSH doesn't have. It also shares
+the parser with the diagnostics. People who already run Prettier across a repository can make it
+the default formatter for nginx files instead. From the plugin we took the options and the shifting
+of Lua bodies with their block (A79). Not taken: switching alignment off, aligning a whole file,
+switching wrapping off, a separate continuation indent, `# prettier-ignore` for one statement (our
+`fmt off`/`fmt on` covers it), pragmas, a forced blank line around blocks, and leaving long names
+out of alignment (A12 stands).
 
 | formatter                                                                                 | options                                                                                                                        | notes                                                                                          |
 | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
@@ -93,6 +105,8 @@ Adopted (2026-12-12):
 | A68 | `inherit-dropped` for every array-replace directive, six lints adopted from gixy-ng        | M8        | [language-server.md](language-server.md), pitfall lints |
 | A69 | `unreachable-location`, provable cases only                                                | M7        | [language-server.md](language-server.md), diagnostics   |
 | A70 | include refactorings: extract, inline, `include` paths rewritten on file renames           | M5        | [language-server.md](language-server.md), refactorings  |
+| A76 | formatter options: indent style, indent width, line width (prettier-plugin-nginx)          | M4        | [formatter.md](formatter.md)                            |
+| A79 | Lua bodies shifted with their block (prettier-plugin-nginx)                                | M4        | [formatter.md](formatter.md), rule 38                   |
 
 Not planned (A71), though any may come back later:
 
@@ -102,14 +116,15 @@ Not planned (A71), though any may come back later:
 | `nginx-conf check --fix`                        | nginx-lint, ruff          | unattended edits to nginx configs are too risky to trust |
 | ReDoS analysis of regexes                       | JetBrains Pro, gixy-ng    | too much to build and maintain                           |
 | CVE advisor (target version and config pattern) | JetBrains Pro, gixy-ng    | needs an advisory feed kept current                      |
-| `server` → Caddyfile / Traefik converter        | gmm-nginx-vscode          | needs deep knowledge of the target servers (A74)         |
+| `server` → Caddyfile / Traefik converter        | gmm-nginx-vscode          | needs deep knowledge of the target servers (A75)         |
 
-Deliberate differences that stay: no formatter options (A5), and no `nginx -t` from the editor
+Deliberate differences that stay: no formatter options beyond indentation and line width (A76),
+and no `nginx -t` from the editor
 (A11, revisited 2026-12-12), which JetBrains Pro and gmm-nginx-vscode run.
 
 ## Other web servers
 
-Supporting Caddy and Traefik as well was weighed on 2026-12-12 and rejected (A74). Little of this
+Supporting Caddy and Traefik as well was weighed on 2026-12-12 and rejected (A75). Little of this
 project would carry over:
 
 - **Traefik** has no syntax of its own: YAML or TOML files, Docker labels and Kubernetes CRDs.

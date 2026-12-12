@@ -1,14 +1,35 @@
 # Formatter
 
 `nginx-conf fmt` and the language server's `textDocument/formatting` run the same function,
-`nginx_conf_lang::fmt::format(&str) -> Result<String, FormatError>`. It has **no options**:
+`nginx_conf_lang::fmt::format(&str, &Options) -> Result<String, FormatError>`. It has three
+options, the ones nearly every opinionated formatter exposes (rustfmt, ruff, Prettier, Biome), and
+no others (A76):
 
-- indentation is 2 spaces, never tabs, not configurable (A5)
-- the maximum line width is 100 columns, not configurable, for comments and directives alike (A3, A4)
-- no configuration file, no CLI flag that changes output, no `.editorconfig` lookup. The LSP
-  ignores `FormattingOptions` (`tabSize`, `insertSpaces`) sent by the editor
+| option        | values         | default | meaning                                                      |
+| ------------- | -------------- | ------- | ------------------------------------------------------------ |
+| `indentStyle` | `space`, `tab` | `space` | what one level of indentation is made of                     |
+| `indentWidth` | 1 to 8         | `2`     | spaces per level, or the columns a tab counts as (D54)       |
+| `lineWidth`   | 40 to 320      | `100`   | the width directives are wrapped to and comments reflowed to |
 
-Any two installations of the same version produce identical output for identical input.
+Alignment, wrap style, blank lines and comment handling stay fixed. The rules below are written for
+the defaults: "one level" means one indentation unit (2 spaces, or a tab), and "100 columns" means
+the line width.
+
+Where the options come from (A77, A78):
+
+- `format.indentStyle`, `format.indentWidth` and `format.lineWidth` in `nginx-conf.json` or in the
+  editor's settings ([language-server.md](language-server.md#settings-d11)), and `fmt`'s flags
+- built-in defaults, then editor settings, then `nginx-conf.json`, then `fmt`'s flags, later
+  sources winning per key. For these keys the project file beats the editor, the reverse of every
+  other setting (A38), so the editor and `nginx-conf fmt --check` in CI agree whenever the project
+  sets them. Editor settings cover configurations with no project file, such as `/etc/nginx` over
+  Remote-SSH
+- the editor's `FormattingOptions` (`tabSize`, `insertSpaces`) are ignored, and there is no
+  `.editorconfig` lookup
+
+Any two installations of the same version produce identical output for identical input and
+options. The library takes the options as a value and never reads files; finding them is the
+binary's job.
 
 ## Example
 
@@ -66,7 +87,8 @@ http {
 
 ### Indentation and structure
 
-1. Each block level indents by 2 spaces. Top level is column 0.
+1. Each block level indents by one level: 2 spaces by default (`indentStyle`, `indentWidth`). Top
+   level is column 0.
 2. One statement per line. `a; b;` on one line becomes two lines.
 3. `{` goes on the directive's line, after one space. `}` goes on its own line at the directive's
    indentation.
@@ -97,16 +119,19 @@ http {
 
 ### Line width and wrapping (A4, A19)
 
-14. Width is measured in display columns (`unicode-width`) and includes indentation.
-15. A directive whose formatted line (aligned, with `;`) fits in 100 columns is put on one line,
+14. Width is measured in display columns (`unicode-width`) and includes indentation. Each level
+    counts `indentWidth` columns, a tab included (D54). The padding that aligns values (rule 9) is
+    always spaces, so a run lines up however wide the reader's editor shows a tab.
+15. A directive whose formatted line (aligned, with `;`) fits in the line width (100 columns by
+    default) is put on one line,
     even if the input had it on several. Existing line breaks between arguments are not kept.
     Rules 15 and 16 apply to directives ending in `;`. Block headers (`location ~* "..." {`,
     `if (...) {`, `map ... {`) are always one line, whatever their length (A30).
 16. A directive that does not fit is wrapped: the name and first argument stay on the first line
     (at the aligned column), and every further argument goes on its own line, indented one level
-    (2 spaces) deeper than the directive. `;` follows the last argument.
+    deeper than the directive (A21). `;` follows the last argument.
 17. A single token longer than the remaining width is never split. The line is allowed to exceed
-    100 columns. Long URLs and long quoted `log_format` pieces are the usual cases.
+    the line width. Long URLs and long quoted `log_format` pieces are the usual cases.
 18. A quoted string containing a literal newline is kept as is. Its lines are not re-indented,
     because the newlines are part of the value. The same goes for a word with an escaped newline
     (`a\` at the end of a line): nginx has no line continuation, so the newline is part of the
@@ -157,8 +182,8 @@ reflowed.
 26. A comment on its own line is indented to the level of the statement that follows it. At the end
     of a block it is indented to the level of the block's contents.
 27. A trailing comment (`listen 80; # public`) stays on its line, after one space.
-28. A trailing comment is never moved or reflowed, even when it makes the line longer than 100
-    columns (F4). Like an unbreakable token (rule 17), it is allowed to overflow. The trailing
+28. A trailing comment is never moved or reflowed, even when it makes the line longer than the line
+    width (F4). Like an unbreakable token (rule 17), it is allowed to overflow. The trailing
     comment is also left out of the width test in rules 15 and 16, so a long comment never forces a
     directive to wrap. When a directive does wrap, its trailing comment stays after the `;`.
 29. A comment between the arguments of a multi-line directive forces the wrapped layout (rule 16),
@@ -217,14 +242,15 @@ depend on which modules the database knows.
     indented to its text starts a new paragraph.
 32. A line ending in `:` ends its paragraph. (`Example:` followed by a commented-out directive is
     common, and joining them would be wrong even if the next line were prose.)
-33. A paragraph is rewrapped only when one of its lines is longer than 100 columns at its new
+33. A paragraph is rewrapped only when one of its lines is longer than the line width at its new
     indentation (A57). Otherwise its lines are kept as written, however short, so hand-wrapped
     comments, licence headers and lines like "Self signed certs ... / Don't use them in production!"
     stay as they are. A rewrapped paragraph's words are joined with single spaces and filled
-    greedily so that indentation plus `#` plus the text fits in 100 columns. Every line keeps the
+    greedily so that indentation plus `#` plus the text fits in the line width. Every line keeps the
     first line's spaces after `#`. List items wrap with a hanging indent under their text (A58).
-34. A word that cannot fit is placed alone on its line and may exceed 100 columns (URLs).
-35. Comments inside Lua bodies are part of the verbatim body and never touched.
+34. A word that cannot fit is placed alone on its line and may exceed the line width (URLs).
+35. Comments inside Lua bodies are part of the body: never normalised or reflowed, only moved with
+    it (rule 38).
 
 A break is never put where a second run of the formatter would read the lines differently, since
 formatting must be idempotent (D39): a line must keep its class (a list item's first line stays a
@@ -244,13 +270,21 @@ none is, it takes words past the width until one is.
     inside a nested block or after a statement doesn't end the region. This is for hand-aligned
     tables and generated sections. Kept by decision A27.
 
-### Embedded Lua (A20)
+### Embedded Lua (A20, A79)
 
 37. The `*_by_lua_block {` line is formatted like any block directive.
-38. The body is emitted byte for byte. The formatter does not re-indent it, even when the enclosing
-    block's indentation changes. Lua long strings (`[[...]]`) make any re-indentation risky. The
-    one exception is spaces and tabs after the `{` when nothing else follows on that line: they
-    are trailing whitespace and dropped (A54). No Lua token can be open there.
+38. The body is shifted as a unit (A79). The indentation every non-blank line starts with (the
+    longest run of spaces and tabs common to all of them, compared byte for byte) is replaced by the
+    indentation of the block's contents, one level deeper than the directive. The rest of each
+    line, the indentation of lines relative to each other, and blank lines are kept byte for byte.
+    Only lines after the body's first line break count, so text on the `{` line never moves. A body
+    on one line is unchanged.
+    - A body containing `[[`, `[=`, `\z` or a backslash right before a line break is kept byte for
+      byte as a whole (D55). Each can open a Lua string that spans lines, and the shift would change
+      the string. Spotting them needs no Lua lexer, and a `[[` that opens no string only costs the
+      shift.
+    - Spaces and tabs after the `{` when nothing else follows on that line are trailing whitespace
+      and dropped (A54). No Lua token can be open there.
 39. The closing `}` is put at the directive's indentation if it is alone on its line. A one-line
     block (`content_by_lua_block { ngx.say("ok") }`) stays on one line, and rule 4 doesn't apply.
 
@@ -274,7 +308,9 @@ input:
 - the sequence of non-trivia tokens (words, quoted strings, `;`, `{`, `}`, raw bodies, the BOM)
   must be identical, byte for byte. A raw body is compared without the whitespace rules 38 and 39
   change: spaces and tabs before its first line break when nothing precedes them, and after its
-  last line break when nothing follows them
+  last line break when nothing follows them. When rule 38 shifted the body, its lines are compared
+  without their leading spaces and tabs, and the check confirms on its own that the body holds none
+  of the sequences that make rule 38 keep a body as it is
 - the sequence of comment words (the text after each comment's `#`, split on whitespace, so the
   marker normalisation of rule 30 and reflow don't change it) must be identical
 
@@ -283,7 +319,9 @@ mismatch instead of output, so a bug costs a refused format, never a changed con
 cheap (two linear scans) and stays on in release builds.
 
 Tests additionally check idempotence, `format(format(x)) == format(x)`, on every fixture, on the
-corpus and under fuzzing.
+corpus and under fuzzing. Fixtures run with the default options unless they name others. The
+property test and the fuzz target draw the options at random, and the corpus is also formatted
+with tabs and with a line width of 80.
 
 ## Command line
 
@@ -296,7 +334,13 @@ nginx-conf fmt [OPTIONS] [PATH]...
   --check         don't write; list files that would change; exit 1 if any would
   --diff          don't write; print a unified diff; exit 1 if any file would change
   --stdin-filepath <PATH>
-                  name used in messages when reading stdin
+                  name used in messages when reading stdin, and where its settings are looked for
+  --indent-style <space|tab>
+  --indent-width <N>
+  --line-width <N>
+                  the formatter options; each overrides `nginx-conf.json` (A78)
+  --config <FILE> use this settings file instead of discovering `nginx-conf.json`
+  --no-config     ignore any `nginx-conf.json`
   --color <auto|always|never>
   -q, --quiet     only errors (and the output: the diff, stdin mode's text)
   -V, --version
@@ -320,7 +364,14 @@ What goes where (A56):
 - `--color` colors the diff and the `error` label. `auto` means: when the stream is a terminal and
   `NO_COLOR` is not set.
 
-No flag changes the output. Every flag is about which files to touch and how to report.
+Only the three option flags change the output. They are for one-off runs and scripts. CI should
+rely on `nginx-conf.json`, which the editor reads too. Every other flag is about which files to
+touch and how to report.
+
+Each file's settings come from the nearest `nginx-conf.json` found by walking up from the file's
+directory to the enclosing git repository root or the filesystem root, whichever comes first (D56).
+Stdin is looked up from the `--stdin-filepath` directory, or the current directory without it.
+Only the `format` keys are used; an invalid file is an error for the files it covers (exit code 2).
 
 Directory search picks up `nginx.conf`, `*.conf`, `*.nginx`, `*.conf.template` and the files of
 standard nginx layouts (`sites-available/*`, `sites-enabled/*`, `conf.d/*`, `snippets/*`).

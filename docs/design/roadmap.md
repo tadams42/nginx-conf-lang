@@ -55,6 +55,9 @@ The formatter is useful on its own, so this can be released before the server ex
 - Docker templates (`*.template`, `*.stream-template`): envsubst placeholders are not unknown
   variables, default context from the suffix ([workspace-model.md](workspace-model.md), A67)
 - 20k-line benchmark
+- formatter options (A76 to A79): `format.indentStyle`, `format.indentWidth`, `format.lineWidth`
+  from `nginx-conf.json` and editor settings, the `fmt` flags and per-file settings lookup, Lua
+  bodies shifted with their block
 - left over from M3: `nginx-conf --version` also prints the nginx version range of the embedded
   database ([language-server.md](language-server.md), "Logging"), and `--version --verbose` prints
   the licence notices ([cli.md](cli.md), "Licence notice"). The crate licences are generated only

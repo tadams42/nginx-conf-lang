@@ -35,7 +35,8 @@ the level set by `NGINX_CONF_LOG`.
 ## `nginx-conf fmt`
 
 The formatter. Options, exit codes and file discovery are in [formatter.md](formatter.md#command-line).
-No option changes the output.
+Only `--indent-style`, `--indent-width` and `--line-width` change the output. They override the
+`format` keys of `nginx-conf.json` (A78).
 
 ## `nginx-conf check`
 

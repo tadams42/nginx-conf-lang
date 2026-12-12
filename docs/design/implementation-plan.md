@@ -37,6 +37,8 @@ S1 foundation ──▶ S2 lexer ──▶ S3 parser ──▶ S6 fmt layout ─
                                                                      dogfooding checkpoint
                                                                                   │
                          S10 ─▶ S11 ─▶ S12 ─▶ S13 ─▶ S14 ─▶ S15 ─▶ S16 ─▶ S17
+                          │
+                          └──▶ S18 formatter options
                          (X2.. extension sessions run alongside, as server features land)
 ```
 
@@ -121,6 +123,7 @@ Update the status column at the end of each session.
 | S9  | release workflow                                                   | M3      | S8         | done   |
 | X1  | extension repo: skeleton (own repository)                          | -       | S9         | todo   |
 | S10 | workspace model: roots, include graph, contexts, `nginx-conf.json` | M4      | S8         | todo   |
+| S18 | formatter options: settings, `fmt` flags, Lua bodies shifted       | M4      | S10        | todo   |
 | S11 | `ConfigTree` and correctness diagnostics                           | M4      | S10        | todo   |
 | S12 | symbol tables, goto, references, rename                            | M5      | S11        | todo   |
 | S13 | argument completion, links, signature help, code actions, `check`  | M5      | S12        | todo   |
@@ -220,6 +223,16 @@ them. Two notes from now:
   matching logic.
 - S17 is the one place where a multi-agent workflow pays off: many independent modules with the same
   shape of work.
+
+**S18. Formatter options.** Docs: `formatter.md` (the options at the top, rules 1, 14 to 17, 33,
+38, safety net, command line), `language-server.md` (settings, project settings file).
+Needs S10's `nginx-conf.json` loading. Write the fixtures first: pairs for tabs, an indent width of 4, a
+line width of 80, and Lua bodies that shift and ones the guard keeps. `fmt::Options` passed to
+`format`, replacing `INDENT` and `WIDTH`. The safety net's rule for shifted Lua bodies. Property
+test and fuzz target with random options, corpus under tabs and width 80. The `format` keys in
+`Settings`, with the reversed precedence, and the regenerated schema. `textDocument/formatting`
+resolves the options per document. `fmt`'s flags and per-file settings lookup. Then tell the
+extension: its `null`-default declarations need the three new keys.
 
 ## Review prompt (fresh session, at milestone end)
 

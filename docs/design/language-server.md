@@ -383,8 +383,13 @@ rules below. An object that doesn't parse is logged and ignored, keeping the set
 | `inlayHints.effectiveValues` | bool     | `false`                  |                                                              |
 | `lints.enable`               | bool     | `false` until lints ship |                                                              |
 | `checkPaths`                 | bool     | `false`                  | warn when files named by path arguments don't exist (A34)    |
+| `format.indentStyle`         | string   | `"space"`                | `space` or `tab` (A76)                                       |
+| `format.indentWidth`         | number   | `2`                      | spaces per level, or the columns a tab counts as             |
+| `format.lineWidth`           | number   | `100`                    | the width directives wrap and comments reflow to             |
 
-There are deliberately **no formatter settings** (A5).
+The `format.*` keys are the formatter's only options (A76, [formatter.md](formatter.md)).
+`textDocument/formatting` ignores the editor's `FormattingOptions` (`tabSize`, `insertSpaces`), so
+the output depends on these settings alone.
 
 ### Project settings file (A38)
 
@@ -415,13 +420,14 @@ diagnostic is disabled. Relative paths (`roots`, `pathMappings` values, `extraDi
 against the directory holding the file.
 
 **Which keys.** The project keys: `roots`, `pathMappings`, `version`, `modules`,
-`extraDirectives`, `checkPaths`, `diagnostics.disabled`, `diagnostics.severity` and `lints.*`.
-Editor presentation keys (`inlayHints.*`, `diagnostics.workspace`) are editor-only. In the file
-they produce a warning and are ignored. There is no formatter section, because the formatter has
-no settings (A5).
+`extraDirectives`, `checkPaths`, `diagnostics.disabled`, `diagnostics.severity`, `lints.*` and
+`format.*`. Editor presentation keys (`inlayHints.*`, `diagnostics.workspace`) are editor-only. In
+the file they produce a warning and are ignored.
 
 **Precedence.** Built-in defaults, then `nginx-conf.json`, then editor settings, with later sources
-winning per key. Editor settings only win where the user actually set them. VS Code returns
+winning per key. Editor settings only win where the user actually set them. The `format.*` keys
+are the exception (A77): for them `nginx-conf.json` wins over editor settings, so formatting in the
+editor matches `nginx-conf fmt` in CI whenever the project sets them. VS Code returns
 declared defaults for unset keys, so the extension declares every project key with a `null`
 default, and the server treats `null` as "not set". Objects (`pathMappings`,
 `diagnostics.severity`) merge per entry. Lists replace as a whole.
