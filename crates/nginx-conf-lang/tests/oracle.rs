@@ -250,10 +250,11 @@ fn parser_agrees_with_cases() {
             };
             let what = format!("{}: {:?}", path.display(), case.name);
             let errors = parse(&case.snippet).errors().to_vec();
-            let syntax_error = recorded
-                .messages
-                .iter()
-                .any(|m| SYNTAX_ERRORS.iter().any(|e| m.contains(e)));
+            // A message about one of the case's other files (`in <prefix>/a.conf:1`) is not
+            // about the snippet.
+            let syntax_error = recorded.messages.iter().any(|m| {
+                SYNTAX_ERRORS.iter().any(|e| m.contains(e)) && !m.contains(" in <prefix>/")
+            });
             if recorded.status == Expect::Ok && !errors.is_empty() {
                 problems.push(format!("{what}: nginx accepts it, the parser says {errors:?}"));
             }

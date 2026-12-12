@@ -6,3 +6,4 @@ pub mod fmt;
 pub mod settings;
 pub mod syntax;
 pub mod text;
+pub mod workspace;

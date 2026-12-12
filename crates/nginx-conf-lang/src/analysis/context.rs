@@ -1,14 +1,17 @@
-//! Which directives may appear where, from one file alone.
+//! Which directives may appear where in a file.
 //!
 //! The context of a block comes from the directive that opens it: `server` in `http` opens
 //! `http-server`, and `if` opens `http-if-in-server` or `http-if-in-location` depending on where
 //! it is. The top level of a file is the open question: a file is often included somewhere
-//! (`conf.d/*.conf` into `http`), and only the workspace model can tell where. Until then
-//! [`file_contexts`] infers it from what the file itself holds.
+//! (`conf.d/*.conf` into `http`), and the workspace model (`crate::workspace`) tells where. For a
+//! file no root includes, the file's own [`pragma`], a template's suffix ([`template`]) or
+//! [`infer`] give it (`workspace-model.md`, "Orphans").
+
+use std::path::Path;
 
 use crate::db::{Body, Context, ContextSet, Database, Directive, TableKind};
 use crate::syntax::ast::{self, AstNode};
-use crate::syntax::{SyntaxKind, SyntaxNode};
+use crate::syntax::{NodeOrToken, SyntaxKind, SyntaxNode};
 
 /// What may appear at a place in a file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -136,11 +139,11 @@ pub fn file_contexts(db: &Database, file: &ast::SourceFile) -> ContextSet {
     set
 }
 
-/// What may appear at byte `offset` of `file`: in the innermost block whose braces enclose it,
-/// or at the top level.
+/// What may appear at byte `offset` of `file`, whose top level is `top`: in the innermost block
+/// whose braces enclose it, or at the top level.
 #[must_use]
-pub fn place_at(db: &Database, file: &ast::SourceFile, offset: usize) -> Place {
-    let mut place = Place::Directives(file_contexts(db, file));
+pub fn place_at(db: &Database, file: &ast::SourceFile, offset: usize, top: Place) -> Place {
+    let mut place = top;
     let mut level: Vec<ast::Directive> = file.directives().collect();
     loop {
         let Place::Directives(contexts) = place else {
@@ -181,6 +184,167 @@ fn encloses(directive: &ast::Directive, offset: usize) -> bool {
     after && before
 }
 
+/// The contexts a `# nginx-conf: context=...` pragma names: those of the data files
+/// (`http-server`), and for the http contexts also the name without `http-` (`server`).
+///
+/// # Errors
+///
+/// The first name that is no context.
+pub fn parse_contexts(list: &str) -> Result<ContextSet, String> {
+    let mut set = ContextSet::EMPTY;
+    for name in list.split(',').map(str::trim) {
+        let context = name
+            .parse::<Context>()
+            .or_else(|_| format!("http-{name}").parse::<Context>())
+            .map_err(|_unknown| format!("unknown context {name:?}"))?;
+        set = set.with(context);
+    }
+    Ok(set)
+}
+
+/// A `# nginx-conf: context=...` pragma before the first directive of `file` (A33), with the byte
+/// range of its comment: the contexts it names, or why it names none.
+#[must_use]
+pub fn pragma(
+    file: &ast::SourceFile,
+) -> Option<(std::ops::Range<usize>, Result<ContextSet, String>)> {
+    for element in file.syntax().children_with_tokens() {
+        let token = match element {
+            NodeOrToken::Node(node) if node.kind() == SyntaxKind::Directive => return None,
+            NodeOrToken::Node(_) => continue,
+            NodeOrToken::Token(token) => token,
+        };
+        if token.kind() != SyntaxKind::Comment {
+            continue;
+        }
+        let Some(rest) = crate::fmt::control(token.text()) else {
+            continue;
+        };
+        let Some(list) = rest.trim().strip_prefix("context") else {
+            continue;
+        };
+        let Some(list) = list.trim_start().strip_prefix('=') else {
+            continue;
+        };
+        let range = usize::from(token.text_range().start())..usize::from(token.text_range().end());
+        return Some((range, parse_contexts(list)));
+    }
+    None
+}
+
+/// The default context of a Docker template no root includes (A67): `http` for `*.template`,
+/// `stream` for `*.stream-template`.
+#[must_use]
+pub fn template(path: &Path) -> Option<Context> {
+    let name = path.file_name()?.to_str()?;
+    if name.ends_with(".stream-template") {
+        Some(Context::Stream)
+    } else if name.ends_with(".template") {
+        Some(Context::Http)
+    } else {
+        None
+    }
+}
+
+/// The contexts of an orphan's top level, inferred from its contents (`workspace-model.md`,
+/// "Orphans"). [`ContextSet::ANY`] is `Unknown`: nothing tells.
+///
+/// In order: a directive allowed only in `main` (`events`, `http`, `worker_processes`) makes
+/// `main`; `server` blocks make `http`, or `stream` if they hold stream markers and no
+/// `location`; `location`, `listen` or `server_name` make `http-server`, or `stream-server` with
+/// stream markers and no `location`; `upstream`, `map` or `log_format` make `http`, or `stream`
+/// with markers. Anything else gets the contexts every directive at its top level allows
+/// ([`file_contexts`]), the http ones when that leaves both http and stream ones, unless there are
+/// stream markers. The stream markers are `proxy_pass` with an address but no scheme and `listen`
+/// with `udp`.
+#[must_use]
+pub fn infer(db: &Database, file: &ast::SourceFile) -> ContextSet {
+    let top: Vec<(String, ast::Directive)> = file
+        .directives()
+        .filter_map(|d| Some((name(&d)?, d)))
+        .collect();
+    let has = |names: &[&str]| top.iter().any(|(n, _)| names.contains(&n.as_str()));
+    let main_only = top.iter().any(|(n, d)| {
+        let entries = db.named(n);
+        !entries.is_empty()
+            && entries
+                .iter()
+                .filter(|e| e.is_block() == has_block(d))
+                .all(|e| e.contexts == ContextSet::EMPTY.with(Context::Main))
+            && entries.iter().any(|e| e.is_block() == has_block(d))
+    });
+    if main_only {
+        return ContextSet::EMPTY.with(Context::Main);
+    }
+    let stream = stream_markers(file.syntax());
+    let location = file
+        .syntax()
+        .descendants()
+        .filter_map(ast::Directive::cast)
+        .any(|d| name(&d).as_deref() == Some("location"));
+    let one = |context: Context| ContextSet::EMPTY.with(context);
+    let servers = top
+        .iter()
+        .any(|(n, d)| n == "server" && d.block().is_some());
+    if servers {
+        return one(if stream && !location {
+            Context::Stream
+        } else {
+            Context::Http
+        });
+    }
+    if has(&["location", "listen", "server_name"]) {
+        let context = if stream && !location {
+            Context::StreamServer
+        } else {
+            Context::HttpServer
+        };
+        return one(context);
+    }
+    if has(&["upstream", "map", "log_format"]) {
+        return one(if stream {
+            Context::Stream
+        } else {
+            Context::Http
+        });
+    }
+    let set = file_contexts(db, file);
+    if set.is_any() {
+        return set;
+    }
+    let http: ContextSet = set
+        .iter()
+        .filter(|c| c.name().starts_with("http"))
+        .collect();
+    let streams: ContextSet = set
+        .iter()
+        .filter(|c| c.name().starts_with("stream"))
+        .collect();
+    match (http.is_empty(), streams.is_empty()) {
+        (false, false) if stream => streams,
+        (false, false) => http,
+        _ => set,
+    }
+}
+
+/// Whether the tree holds `proxy_pass` to an address without a scheme, or `listen ... udp`: stream
+/// configuration, not http.
+fn stream_markers(root: &SyntaxNode) -> bool {
+    root.descendants()
+        .filter_map(ast::Directive::cast)
+        .any(|d| {
+            let args: Vec<String> = d.args().map(|a| a.text()).collect();
+            match name(&d).as_deref() {
+                Some("proxy_pass") => {
+                    args.first()
+                        .is_some_and(|a| !a.contains("://") && !a.starts_with('$'))
+                }
+                Some("listen") => args.iter().skip(1).any(|a| a == "udp"),
+                _ => false,
+            }
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -191,7 +355,83 @@ mod tests {
     fn place(fixture: &str) -> Place {
         let offset = fixture.find("$0").unwrap();
         let text = fixture.replacen("$0", "", 1);
-        place_at(database(), &parse(&text).tree(), offset)
+        let file = parse(&text).tree();
+        let top = Place::Directives(file_contexts(database(), &file));
+        place_at(database(), &file, offset, top)
+    }
+
+    fn inferred(text: &str) -> ContextSet { infer(database(), &parse(text).tree()) }
+
+    fn set(names: &[&str]) -> ContextSet { ContextSet::from_names(names).unwrap() }
+
+    #[test]
+    fn the_inference_table() {
+        assert_eq!(inferred("worker_processes 2;\nevents {}\n"), set(&["main"]));
+        assert_eq!(inferred("http { }\n"), set(&["main"]));
+        assert_eq!(inferred("server { location / { } }\n"), set(&["http"]));
+        // `http` wins when nothing tells.
+        assert_eq!(inferred("upstream b { }\nserver { }\n"), set(&["http"]));
+        assert_eq!(
+            inferred("server { listen 53 udp; proxy_pass dns; }\n"),
+            set(&["stream"])
+        );
+        assert_eq!(inferred("location / { }\n"), set(&["http-server"]));
+        assert_eq!(inferred("listen 80;\nserver_name a;\n"), set(&["http-server"]));
+        assert_eq!(
+            inferred("listen 53 udp;\nproxy_pass b:53;\n"),
+            set(&["stream-server"])
+        );
+        assert_eq!(inferred("map $a $b { }\n"), set(&["http"]));
+        assert_eq!(inferred("log_format x '$a';\n"), set(&["http"]));
+        assert_eq!(
+            inferred("proxy_set_header A b;\nadd_header B c;\n"),
+            set(&["http", "http-server", "http-location"])
+        );
+        // Http wins over the stream contexts `proxy_connect_timeout` also has.
+        assert_eq!(
+            inferred("proxy_connect_timeout 1s;\n"),
+            set(&["http", "http-server", "http-location"])
+        );
+        assert_eq!(
+            inferred("proxy_connect_timeout 1s;\nproxy_pass b:1;\n"),
+            set(&["stream-server"])
+        );
+        assert!(inferred("").is_any());
+        assert!(inferred("include a.conf;\n").is_any());
+    }
+
+    fn pragma_of(text: &str) -> Option<Result<ContextSet, String>> {
+        pragma(&parse(text).tree()).map(|(_, contexts)| contexts)
+    }
+
+    #[test]
+    fn the_context_pragma() {
+        assert_eq!(
+            pragma_of("# nginx-conf: context=server\nroot /;\n"),
+            Some(Ok(set(&["http-server"])))
+        );
+        assert_eq!(
+            pragma_of("# licence\n\n#nginx-conf: context = http, stream-server\n"),
+            Some(Ok(set(&["http", "stream-server"])))
+        );
+        assert_eq!(
+            pragma_of("# nginx-conf: context=location,http-location"),
+            Some(Ok(set(&["http-location"])))
+        );
+        assert_eq!(
+            pragma_of("# nginx-conf: context=srever\n"),
+            Some(Err("unknown context \"srever\"".to_owned()))
+        );
+        // Only before the first directive.
+        assert_eq!(pragma_of("root /;\n# nginx-conf: context=server\n"), None);
+        assert_eq!(pragma_of("# nginx-conf: allow(x)\n"), None);
+    }
+
+    #[test]
+    fn template_suffixes() {
+        assert_eq!(template(Path::new("/t/default.conf.template")), Some(Context::Http));
+        assert_eq!(template(Path::new("/t/dns.stream-template")), Some(Context::Stream));
+        assert_eq!(template(Path::new("/t/default.conf")), None);
     }
 
     fn contexts(names: &[&str]) -> Place {

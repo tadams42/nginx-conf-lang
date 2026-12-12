@@ -8,6 +8,7 @@
 
 mod check;
 mod comment;
+pub(crate) use comment::control;
 mod layout;
 
 use std::fmt;

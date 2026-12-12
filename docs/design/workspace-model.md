@@ -21,13 +21,18 @@ missing file or a cycle does.
 
 Discovery, in order:
 
-1. **`roots` setting**, from `nginx-conf.json` or the editor (A38). A list of files. If set,
-   nothing is discovered.
-2. **Workspace scan.** Every file named `nginx.conf` in a workspace folder (respecting
-   `.gitignore`, skipping `node_modules`, `target`, `.git`) is a root.
-3. **Walk-up.** For a file outside every root found so far, walk up its ancestor directories
+1. **`roots` setting**, from `nginx-conf.json` or the editor (A38). A list of files. If set (and
+   not empty), nothing is discovered for the files it covers, the walk up included. A listed file
+   that doesn't exist is logged and skipped. Relative paths in the editor's settings resolve
+   against each workspace folder, as does a leading `${workspaceFolder}` (D72).
+2. **Workspace scan.** Every file named `nginx.conf` in a workspace folder is a root. `.gitignore`
+   files are respected whether or not the folder is a git repository, and `node_modules`, `target`
+   and `.git` are skipped; other hidden directories (`.devcontainer`) are scanned (D71).
+3. **Walk-up.** For an open file no root found so far reaches, walk up its ancestor directories
    looking for `nginx.conf`. This covers opening `/etc/nginx/sites-enabled/foo` directly, without a
-   workspace, for example over Remote-SSH.
+   workspace, for example over Remote-SSH. Inside a workspace folder the walk stops at the folder's
+   top, so an unrelated `nginx.conf` above the repository isn't picked up; outside every folder it
+   runs to the file system root (D72).
 4. Files still without a root are **orphans** (see below).
 
 A file can be reached from several roots. That is normal in repositories holding configs for
@@ -49,9 +54,12 @@ deployed prefixes to workspace paths:
 { "pathMappings": { "/etc/nginx": "${workspaceFolder}/deploy/nginx" } }
 ```
 
-Mappings apply to `include` and to other path arguments used for document links. Without a
-mapping, an absolute include that resolves to nothing gives an information-level diagnostic
-suggesting the setting, once per root, not once per include.
+Mappings apply to `include` and to other path arguments used for document links. The longest
+deployed prefix covering a path wins, matched on whole path components (`/etc/nginx` doesn't
+cover `/etc/nginxx`). Without a mapping, an absolute include that resolves to nothing (a missing
+path, or a glob matching nothing) gives an information-level `root-unmapped` diagnostic suggesting
+the setting, once per root, not once per include, and none of those includes gets
+`include-not-found`: the configuration is meant for another machine, and one hint says so (A90).
 
 ## Include graph
 
@@ -63,18 +71,32 @@ Built from the parsed files of each root:
   not an error. The order is byte order, as musl's `glob` (the Alpine images) sorts. glibc sorts
   by the collation of nginx's locale, which byte order matches in the `C` locale. A wildcard doesn't match a leading `.`. A plain path that doesn't exist is a warning on the
   `include` line.
-- Cycles are reported on the `include` that closes the cycle, and the edge is not followed.
+- Cycles are reported on the `include` that closes the cycle, and the edge is not followed. A file
+  already being included further up is a cycle; the same file included twice side by side is not.
+  nginx itself has no cycle check: it recurses until it runs out of file descriptors.
+- Files are known by their path with links resolved, so `sites-enabled/site`, a link into
+  `sites-available/`, is one file whichever name the editor opens. The prefix is the directory of
+  the root's path as nginx is started with it, not of the file a link leads to (D69).
+- An `include` in a table block (`map`, `geo`, `types`) includes table entries: the file's top level
+  is that table, not a context (D68).
 - Includes are followed regardless of the file extension (`fastcgi_params`, `mime.types`,
   `snippets/ssl`). Followed files are parsed even when the editor doesn't treat them as nginx
   files.
 - Files that are not open in the editor are read from disk and refreshed through
-  `workspace/didChangeWatchedFiles`.
+  `workspace/didChangeWatchedFiles`. The server watches the children of every directory holding a
+  reached file, a missing include target or a directory a glob lists, and every `nginx.conf` in
+  the workspace folders for the scan; an editor without relative patterns gets one `**/*` watcher
+  instead. Each reached file gets its `syntax` and include diagnostics whether or not it is open
+  (D10), with the settings of the innermost workspace folder holding it, unless
+  `diagnostics.workspace` is off (D74).
 
 ## Context of a file
 
 A file's context is the set of contexts at its include sites. Each include site gives one, so a file
 included from two `server` blocks has one context (`HttpServer`) reached twice, and a file included
-from both `http` and `server` has two contexts.
+from both `http` and `server` has two contexts. A root's top level is `main`. A file no root
+includes takes its pragma, then its template suffix, then the inference below. `nginx/status`
+reports which of these it was (A91).
 
 What each feature does with more than one context:
 
@@ -96,9 +118,11 @@ location / { ... }
 ```
 
 Accepted values are the context names in [directive-db.md](directive-db.md), written in lowercase
-with dashes (`main`, `http`, `server`, `location`, `stream-server`, ...), and several can be listed,
-comma-separated. The pragma beats inference. When a root does include the file, the include sites
-win, and a mismatch with the pragma gets a hint, since the pragma has gone stale.
+with dashes (`main`, `http`, `http-server`, `stream-server`, ...), and for the http contexts also
+the name without `http-` (`server`, `location`, `if-in-location`, `upstream`, ...). Several can be
+listed, comma-separated, with spaces around the commas and the `=` allowed (D70). The pragma beats
+inference. When a root does include the file, the include sites win, and a mismatch with the pragma
+gets a hint, since the pragma has gone stale.
 
 Without a pragma, the server makes its best guess:
 
@@ -115,8 +139,12 @@ In `Unknown` context the server turns off context diagnostics and completion off
 directive. An orphan file shows a status bar note ("no root, context inferred: server") through the
 `nginx/status` notification, so the user knows why diagnostics are weaker.
 
-Stream and mail contexts are inferred the same way, from `proxy_pass` without a scheme, `listen ...
-udp`, and similar markers. When a file could be either http or stream, `Http` wins.
+Stream contexts are inferred the same way, from the stream markers `proxy_pass` with an address but
+no scheme and `listen ... udp`: with a marker and no `location`, `server` blocks make `Stream`,
+`listen` or `server_name` make `StreamServer`, and `upstream`, `map` or `log_format` make `Stream`.
+Mail is not inferred. When a file could be either http or stream, `Http` wins: the last row keeps
+only the http contexts when both remain, unless there is a marker (D73). The rows are checked in
+order, so a file with `events` and `server` is `Main`.
 
 ## Docker templates (A67)
 

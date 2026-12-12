@@ -232,6 +232,23 @@ pub enum TableKind {
     OtelExporter,
 }
 
+impl TableKind {
+    /// The name in the data files: `map`, `charset_map`, ...
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::CharsetMap => "charset_map",
+            Self::Geo => "geo",
+            Self::Map => "map",
+            Self::SplitClients => "split_clients",
+            Self::Types => "types",
+            Self::NumMap => "num_map",
+            Self::Match => "match",
+            Self::OtelExporter => "otel_exporter",
+        }
+    }
+}
+
 /// How many arguments a directive takes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Arity {

@@ -12,7 +12,7 @@ use crate::syntax::{SyntaxKind, lex};
 
 /// The rest of a control line after `nginx-conf:`, or `None` for any other comment. Spaces and
 /// tabs between `#` and `nginx-conf:` are allowed (D35).
-fn control(comment: &str) -> Option<&str> {
+pub(crate) fn control(comment: &str) -> Option<&str> {
     comment
         .strip_prefix('#')?
         .trim_start_matches([' ', '\t'])

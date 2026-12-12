@@ -154,3 +154,98 @@ input = "91f6862a04e02c55"
 version = "nginx/1.30.9"
 status = "error"
 messages = ['[emerg] open() "<prefix>/loop.conf" failed (24: No file descriptors available) in <prefix>/loop.conf:1']
+
+[[case]]
+name = "`?` makes a glob"
+context = "server"
+snippet = 'include conf.d/?.conf;'
+files = { "conf.d/a.conf" = "root /a;\n", "conf.d/b.conf" = "root /b;\n" }
+expect = "error"
+message = '"root" directive is duplicate in <prefix>/conf.d/b.conf:1'
+
+[case.recorded]
+input = "c1db06e1a3234091"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] "root" directive is duplicate in <prefix>/conf.d/b.conf:1']
+
+[[case]]
+name = "`[` makes a glob"
+context = "server"
+snippet = 'include conf.d/[ab].conf;'
+files = { "conf.d/a.conf" = "root /a;\n", "conf.d/b.conf" = "root /b;\n", "conf.d/c.conf" = "root /c;\n" }
+expect = "error"
+message = '"root" directive is duplicate in <prefix>/conf.d/b.conf:1'
+
+[case.recorded]
+input = "b64c96d8c4f36498"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] "root" directive is duplicate in <prefix>/conf.d/b.conf:1']
+
+[[case]]
+name = "a wildcard in a directory component"
+context = "server"
+snippet = 'include sites-*/*.conf;'
+files = { "sites-a/x.conf" = "root /a;\n", "sites-b/x.conf" = "root /b;\n" }
+expect = "error"
+message = '"root" directive is duplicate in <prefix>/sites-b/x.conf:1'
+
+[case.recorded]
+input = "9aa2d4eb94747915"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] "root" directive is duplicate in <prefix>/sites-b/x.conf:1']
+
+[[case]]
+name = "a file included in a map holds map entries"
+context = "http"
+snippet = 'map $uri $m { include map.conf; }'
+files = { "map.conf" = "/a 1;\ndefault 0;\n" }
+expect = "ok"
+
+[case.recorded]
+input = "eb61d34f9b89deb5"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "a file included in a geo block holds geo entries"
+context = "http"
+snippet = 'geo $g { include geo.conf; }'
+files = { "geo.conf" = "127.0.0.1 1;\ndefault 0;\n" }
+expect = "ok"
+
+[case.recorded]
+input = "00248adcdc2d16fb"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "a file included in types holds types"
+context = "http"
+snippet = 'types { include types.conf; }'
+files = { "types.conf" = "text/plain txt;\n" }
+expect = "ok"
+
+[case.recorded]
+input = "2bab830149fedce2"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "a block can't run past the end of an included file"
+context = "http"
+snippet = 'include open.conf;'
+files = { "open.conf" = "server {\n" }
+expect = "error"
+message = 'unexpected end of file, expecting "}" in <prefix>/open.conf:2'
+
+[case.recorded]
+input = "d9e0ce5f117f8036"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] unexpected end of file, expecting "}" in <prefix>/open.conf:2']
