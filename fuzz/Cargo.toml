@@ -1,5 +1,5 @@
 # Fuzz targets for `cargo +nightly fuzz` (cargo-fuzz). A workspace of its own, since it needs
-# nightly and libFuzzer: CI never builds it. See DEV_NOTES.md.
+# nightly and libFuzzer: CI never builds it. See docs/development_notes.md.
 [package]
 name = "nginx-conf-lang-fuzz"
 version = "0.0.0"

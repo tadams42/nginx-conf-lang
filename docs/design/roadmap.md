@@ -6,8 +6,8 @@ extension can start after M3, because by then the server is worth bundling.
 ## M0. Syntax
 
 - merge the placeholder crates `nginx-conf-ls` and `nginx-conf-fmt` into one binary crate
-  `crates/nginx-conf` with subcommands (A31), and update `CLAUDE.md`, `DEV_NOTES.md`, `README.md`
-  and the `self-clean` alias to match
+  `crates/nginx-conf` with subcommands (A31), and update `CLAUDE.md`,
+  `docs/development_notes.md`, `README.md` and the `self-clean` alias to match
 - `xtask` crate with `cargo xtask oracle`, CI workflow
 - lexer with all rules from [syntax.md](syntax.md), each rule with a test confirmed against real
   `nginx -t`

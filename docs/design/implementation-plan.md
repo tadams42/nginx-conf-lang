@@ -148,9 +148,10 @@ The session-specific prompts:
 **S1. Foundation.** Docs: `architecture.md`, `cli.md`, `roadmap.md`.
 Merge the placeholder crates into `crates/nginx-conf` (bin) with `lsp`, `fmt`, `check`, `simulate`
 subcommands that report "not implemented yet". A bare run prints help. Update `CLAUDE.md`,
-`DEV_NOTES.md`, `README.md` and the `self-clean` alias. Add the `xtask` crate and the `cargo xtask`
-alias. Add the CI workflow. Build `cargo xtask oracle` and the offline oracle test runner as
-described under "Verification", with a handful of seed cases from the lexical rules in `syntax.md`.
+`docs/development_notes.md`, `README.md` and the `self-clean` alias. Add the `xtask` crate and the
+`cargo xtask` alias. Add the CI workflow. Build `cargo xtask oracle` and the offline oracle test
+runner as described under "Verification", with a handful of seed cases from the lexical rules in
+`syntax.md`.
 
 **S2. Lexer.** Docs: `syntax.md`.
 Before writing the lexer, have one subagent read `src/core/ngx_conf_file.c` (`ngx_conf_read_token`)

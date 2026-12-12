@@ -2,7 +2,8 @@
 
 This file records what an edit breaks with **no compiler, test or CI signal**. Anything a red
 build, a failing test or a comment at the point of edit already tells you is deliberately not
-repeated here. `DEV_NOTES.md` has the longer human-oriented notes, including the release steps.
+repeated here. `docs/development_notes.md` has the longer human-oriented notes, including the
+release steps.
 
 ## What this repository is
 
