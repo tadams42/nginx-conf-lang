@@ -459,11 +459,12 @@ default, and the server treats `null` as "not set". Objects (`pathMappings`,
 dynamically, and re-reads it on change. With relative patterns it watches `nginx-conf.json` in each
 workspace folder and each directory a walk up looked in. Without them it watches
 `**/nginx-conf.json`, which editors apply inside the workspace folders only, so a file outside them
-is read again only when a document opens or closes (D64). A file that fails to parse or validate
-gets an error on itself, at the offending token, and `health: "error"` in `nginx/status`, and the
-server carries on as if the file didn't exist. An editor-only key gets a warning on itself and
-`health: "warning"`, and the rest of the file applies. The status notification also names the
-settings file in effect, so "why is this diagnostic off?" has a visible answer.
+is read again only when a document opens or closes (D64). A client that can't register watchers at
+run time gets none, and every file is read again only when a document opens or closes. A file that
+fails to parse or validate gets an error on itself, at the offending token, and `health: "error"` in
+`nginx/status`, and the server carries on as if the file didn't exist. An editor-only key gets a
+warning on itself and `health: "warning"`, and the rest of the file applies. The status notification
+also names the settings file in effect, so "why is this diagnostic off?" has a visible answer.
 
 **Schema.** The Rust settings struct derives a JSON Schema (`schemars`, draft 7). The schema is
 committed as `nginx-conf.schema.json` at the repository root, attached to releases, and contributed
