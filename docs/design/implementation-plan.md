@@ -294,7 +294,11 @@ case. Run the diagnostics over the corpus: nginx runs every file in it, so each 
 there is a bug in the check or the database, unless the file needs a module the database lacks.
 Last, the 20k-line benchmark from the roadmap, with the numbers in the commit message. S10 left
 two pragma diagnostics for here: the hint when include sites contradict a pragma, and an error for
-a pragma naming no context (`analysis::context::pragma` returns it).
+a pragma naming no context (`analysis::context::pragma` returns it). Known gaps from S10: URIs of
+files the editor didn't open are built from resolved paths (a linked workspace folder, or macOS's
+`/var` → `/private/var`, gives URIs the editor doesn't know); closed files under a walk-up root
+outside the folders get the server's settings, not that root's `nginx-conf.json`; the
+`**/nginx.conf` watcher isn't registered for folders added later.
 
 **S20. `--version` extras.** Docs: `cli.md` ("Licence notice"), `language-server.md` ("Logging"),
 D57. Can run in a worktree alongside any other M4 session.

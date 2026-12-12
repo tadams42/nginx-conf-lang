@@ -26,6 +26,7 @@ use nginx_conf_lang::db::{ContextSet, Database, database};
 use nginx_conf_lang::settings::Settings;
 use nginx_conf_lang::settings::project::FILE_NAME;
 use nginx_conf_lang::text::Encoding;
+use nginx_conf_lang::workspace::Problem;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -477,6 +478,9 @@ impl Server {
     /// that aren't open, and the watchers.
     fn ensure_workspace(&mut self) {
         if self.ws.dirty {
+            let open: Vec<Uri> = self.documents.keys().cloned().collect();
+            let before: Vec<Vec<Problem>> =
+                open.iter().map(|uri| self.open_problems(uri)).collect();
             let scopes: Vec<_> = self
                 .projects
                 .scopes(&self.settings)
@@ -484,16 +488,25 @@ impl Server {
                 .map(|(dir, folder, settings)| workspace::scope(dir, *folder, settings))
                 .collect();
             self.ws.rebuild(database(), &scopes);
-            // The graph problems of open documents may have changed.
-            let open: Vec<Uri> = self.documents.keys().cloned().collect();
-            for uri in open {
-                self.schedule(uri, Duration::ZERO);
+            // Documents whose graph problems changed get their diagnostics again. One already due
+            // keeps its time, so a rebuild during typing doesn't cut the debounce short.
+            for (uri, before) in open.into_iter().zip(before) {
+                if self.open_problems(&uri) != before && !self.due.contains_key(&uri) {
+                    self.schedule(uri, Duration::ZERO);
+                }
             }
         }
         self.update_documents();
         self.publish_closed();
         let dirs = self.ws.new_watch_dirs();
         self.watch_workspace(&dirs);
+    }
+
+    /// The graph's problems in the open document `uri`.
+    fn open_problems(&self, uri: &Uri) -> Vec<Problem> {
+        self.ws
+            .path_of(uri)
+            .map_or_default(|path| self.ws.problems_in(path).into_iter().cloned().collect())
     }
 
     /// Publishes the diagnostics of the files the roots reach that aren't open (D10), unless

@@ -75,14 +75,24 @@ impl WorkspaceState {
         self.dirty = true;
     }
 
-    /// A watched file changed on disk.
+    /// A watched file changed on disk. Only a change the graphs can see marks the model stale:
+    /// to a file they reach or miss, in a directory a glob lists, or to an `nginx.conf`. Others,
+    /// which the `**/*` watcher of editors without relative patterns reports too, are ignored.
     pub fn file_changed(&mut self, uri: &Uri, kind: FileChangeType) {
         let Some(path) = uri_to_path(uri.as_str()) else {
             return;
         };
+        let canonical = self.disk.canonicalize(&path);
+        let root_name = path.file_name().is_some_and(|n| n == ROOT_NAME);
+        let watched = self.model.watched();
+        let seen =
+            |p: &Path| watched.contains(p) || p.parent().is_some_and(|d| watched.contains(d));
+        if !(root_name || seen(&path) || seen(&canonical)) {
+            return;
+        }
         self.cache.forget(&path);
-        self.cache.forget(&self.disk.canonicalize(&path));
-        if kind != FileChangeType::CHANGED && path.file_name().is_some_and(|n| n == ROOT_NAME) {
+        self.cache.forget(&canonical);
+        if kind != FileChangeType::CHANGED && root_name {
             self.disk.forget_scans();
         }
         self.dirty = true;

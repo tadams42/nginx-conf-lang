@@ -631,6 +631,28 @@ fn the_workspace_model_gives_files_their_roots_and_contexts() {
         json!({ "source": "inferred", "contexts": ["http-server"] })
     );
 
+    // A request during typing rebuilds the workspace, but doesn't cut the debounce short.
+    session.replace(&snippet, 2_i32, "location / {\n");
+    session.request(
+        "textDocument/semanticTokens/full",
+        json!({ "textDocument": { "uri": snippet } }),
+    );
+    session.poll();
+    assert!(
+        !session.has_diagnostics(&snippet, 2_i32),
+        "diagnostics before the debounce"
+    );
+    let published = session.wait_for("textDocument/publishDiagnostics", &snippet, |p| {
+        p["version"] == json!(2_i32)
+    });
+    assert_eq!(codes(&published), [("syntax".to_owned(), 1)]);
+
+    // A change to a file the graphs don't know changes nothing.
+    session.notify(
+        "workspace/didChangeWatchedFiles",
+        json!({ "changes": [{ "uri": format!("{folder_uri}/README.md"), "type": 2_i32 }] }),
+    );
+
     // The missing file appears: the watched-file event clears the warning.
     write("missing.conf", "\n");
     session.notify(
