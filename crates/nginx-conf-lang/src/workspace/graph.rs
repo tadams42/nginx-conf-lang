@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use super::fs::{FileSystem, Kind};
 use super::{Root, glob};
 use crate::analysis::args::unquote;
-use crate::analysis::context::{Place, body_place, name};
+use crate::analysis::context::{Place, Step, name, step};
 use crate::db::{Context, ContextSet, Database};
 use crate::syntax::Parse;
 use crate::syntax::ast::{self, AstNode};
@@ -237,15 +237,12 @@ impl Walk<'_> {
         &mut self, file: &Path, directives: impl Iterator<Item = ast::Directive>, place: Place,
     ) {
         for directive in directives {
-            if name(&directive).as_deref() == Some("include") && !matches!(place, Place::Raw) {
-                self.include(file, &directive, place);
-                continue;
+            let name = name(&directive).unwrap_or_default();
+            match step(self.db, &directive, &name, place) {
+                Step::Include => self.include(file, &directive, place),
+                Step::Block(block, inner) => self.level(file, block.directives(), inner),
+                Step::Leaf => {}
             }
-            let (Some(block), Place::Directives(contexts)) = (directive.block(), place) else {
-                continue;
-            };
-            let inner = body_place(self.db, &directive, contexts);
-            self.level(file, block.directives(), inner);
         }
     }
 

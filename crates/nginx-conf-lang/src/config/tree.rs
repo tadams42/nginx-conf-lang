@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
-use crate::analysis::context::{Place, body_place, name};
+use crate::analysis::context::{self, Place, Step, name, step};
 use crate::db::{Context, ContextSet, Database};
 use crate::syntax::Parse;
 use crate::syntax::ast::{self, AstNode};
@@ -74,7 +74,7 @@ impl Node {
 
     /// Whether this is an `include` the tree looks through.
     #[must_use]
-    pub fn is_include(&self) -> bool { self.name == "include" && self.place != Place::Raw }
+    pub fn is_include(&self) -> bool { context::is_include(&self.name, self.place) }
 }
 
 /// The resolved configuration of one root, or of one file no root reaches.
@@ -108,7 +108,7 @@ impl ConfigTree {
                 ..Self::default()
             },
             db,
-            sources,
+            sources: Some(sources),
             edges,
             stack: Vec::new(),
             file_ids: HashMap::new(),
@@ -122,14 +122,20 @@ impl ConfigTree {
     /// file no root reaches, so its includes have no prefix to resolve against.
     #[must_use]
     pub fn single(path: &Path, parse: &Parse, top: Place, db: &Database) -> Self {
-        let mut tree = Self {
-            root: path.to_path_buf(),
-            files: vec![path.to_path_buf()],
-            ..Self::default()
+        let mut builder = Builder {
+            tree: Self {
+                root: path.to_path_buf(),
+                ..Self::default()
+            },
+            db,
+            sources: None,
+            edges: HashMap::new(),
+            stack: Vec::new(),
+            file_ids: HashMap::new(),
         };
-        let file = FileId(0);
-        tree.top = Builder::level_of(&mut tree, db, file, parse.tree().directives(), top, None);
-        tree
+        let file = builder.file_id(path);
+        builder.tree.top = builder.level(file, path, parse.tree().directives(), top, None);
+        builder.tree
     }
 
     /// The top-level directives of the root, `include`s not looked through.
@@ -199,7 +205,9 @@ fn canonical_root(graph: &IncludeGraph) -> Option<PathBuf> {
 struct Builder<'a, 'g> {
     tree:     ConfigTree,
     db:       &'a Database,
-    sources:  &'a mut dyn Sources,
+    /// Where included files are read from; `None` for a single file, whose includes aren't
+    /// followed.
+    sources:  Option<&'a mut dyn Sources>,
     edges:    HashMap<(&'g Path, Range<usize>, Place), Vec<&'g Path>>,
     /// The files being walked, outermost first: an include of one of them is not followed again.
     stack:    Vec<PathBuf>,
@@ -222,7 +230,7 @@ impl Builder<'_, '_> {
         if self.stack.iter().any(|p| p == path) {
             return Vec::new();
         }
-        let Ok(parse) = self.sources.parse(path) else {
+        let Some(Ok(parse)) = self.sources.as_mut().map(|s| s.parse(path)) else {
             return Vec::new();
         };
         let file = self.file_id(path);
@@ -243,53 +251,26 @@ impl Builder<'_, '_> {
             };
             ids.push(id);
             let node = self.tree.node(id);
-            let (include, range, directive) =
-                (node.is_include(), node.range(), node.directive.clone());
-            let children = if include {
-                let key = (path, range, place);
-                let targets: Vec<PathBuf> = self
-                    .edges
-                    .get(&key)
-                    .map_or_default(|t| t.iter().map(|p| p.to_path_buf()).collect());
-                let mut children = Vec::new();
-                for target in targets {
-                    children.extend(self.file(&target, place, Some(id)));
-                }
-                children
-            } else {
-                match (directive.block(), place) {
-                    (Some(block), Place::Directives(contexts)) => {
-                        let inner = body_place(self.db, &directive, contexts);
-                        self.level(file, path, block.directives(), inner, Some(id))
+            let children = match step(self.db, &node.directive, &node.name, place) {
+                Step::Include => {
+                    let key = (path, node.range(), place);
+                    let targets: Vec<PathBuf> = self
+                        .edges
+                        .get(&key)
+                        .map_or_default(|t| t.iter().map(|p| p.to_path_buf()).collect());
+                    let mut children = Vec::new();
+                    for target in targets {
+                        children.extend(self.file(&target, place, Some(id)));
                     }
-                    _ => Vec::new(),
+                    children
                 }
+                Step::Block(block, inner) => {
+                    self.level(file, path, block.directives(), inner, Some(id))
+                }
+                Step::Leaf => Vec::new(),
             };
             if let Some(slot) = self.tree.nodes.get_mut(id.index()) {
                 slot.children = children;
-            }
-        }
-        ids
-    }
-
-    /// The level of a single file, includes not followed.
-    fn level_of(
-        tree: &mut ConfigTree, db: &Database, file: FileId,
-        directives: impl Iterator<Item = ast::Directive>, place: Place, parent: Option<NodeId>,
-    ) -> Vec<NodeId> {
-        let mut ids = Vec::new();
-        for directive in directives {
-            let Some(id) = Self::push(tree, file, directive, place, parent) else {
-                break;
-            };
-            ids.push(id);
-            let directive = tree.node(id).directive.clone();
-            if let (Some(block), Place::Directives(contexts)) = (directive.block(), place) {
-                let inner = body_place(db, &directive, contexts);
-                let children = Self::level_of(tree, db, file, block.directives(), inner, Some(id));
-                if let Some(slot) = tree.nodes.get_mut(id.index()) {
-                    slot.children = children;
-                }
             }
         }
         ids

@@ -100,6 +100,37 @@ pub fn body_place(db: &Database, directive: &ast::Directive, contexts: ContextSe
     table.map_or(Place::Directives(ContextSet::ANY), Place::Table)
 }
 
+/// What a walk over one level does with a directive.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Step {
+    /// An `include` to follow: the files it names continue the level.
+    Include,
+    /// A block of directives to walk, in its place.
+    Block(ast::Block, Place),
+    /// Nothing below it holds directives: no block, a table block, a raw block.
+    Leaf,
+}
+
+/// Whether a directive named `name` in `place` is an `include` that brings in files: not inside a
+/// raw block, where it is not nginx syntax.
+#[must_use]
+pub fn is_include(name: &str, place: Place) -> bool { name == "include" && place != Place::Raw }
+
+/// What to do with `directive`, named `name`, in `place`, when walking a level as nginx reads it.
+/// The include graph, the resolved configuration and its checks all walk this way.
+#[must_use]
+pub fn step(db: &Database, directive: &ast::Directive, name: &str, place: Place) -> Step {
+    if is_include(name, place) {
+        return Step::Include;
+    }
+    match (directive.block(), place) {
+        (Some(block), Place::Directives(contexts)) => {
+            Step::Block(block, body_place(db, directive, contexts))
+        }
+        _ => Step::Leaf,
+    }
+}
+
 /// The contexts a block of `body` opens when its directive is in `context`: `if` opens the `if`
 /// context of where it is.
 fn narrow(body: ContextSet, context: Context) -> ContextSet {
