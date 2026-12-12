@@ -200,8 +200,8 @@ directive hover with context from the current file only. A few end-to-end stdio 
 Release workflow on `v*` tags: every target in the table, static musl on Linux, checksums,
 `THIRD_PARTY_NOTICES.md` in each archive, `nginx-conf.schema.json` attached. Do a test release.
 
-**X1. Extension skeleton** (run in the extension's own repository). Docs: this repository's
-`vscode-integration.md`.
+**X1. Extension skeleton** (run in the extension's own repository). Docs: its `docs/design.md`,
+and this repository's `vscode-integration.md`.
 Language contribution, TextMate grammar with embedded Lua, `language-configuration.json`, editor
 defaults, language client starting `nginx-conf lsp`, `server.path`, per-target VSIX packaging from a
 pinned server release.
