@@ -35,6 +35,11 @@ attaches it to the GitHub release, together with `THIRD_PARTY_NOTICES.md`:
 | `win32-x64`    | `x86_64-pc-windows-msvc`     |                                  |
 | `win32-arm64`  | `aarch64-pc-windows-msvc`    | optional                         |
 
+An optional target that fails to build is left out of the release, and the release notes say so;
+every other target failing stops the release. The same targets are listed in the build matrix of
+`.github/workflows/release.yml` and in `targets` of `crates/nginx-conf/about.toml`. Nothing checks
+that the three agree, so a change to one changes all three.
+
 Static musl builds matter more here than for most language servers. A main use case is editing
 `/etc/nginx` on a server over Remote-SSH, where the extension and the server binary run on the
 server, often an older distribution with an old glibc.

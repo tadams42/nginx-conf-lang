@@ -116,6 +116,7 @@ the linked document, and the ones most worth a second look are repeated in
 | A79 | Lua bodies and indentation       | shifted as a unit to the block's content indentation; the Lua itself is never reformatted (formatter.md rule 38, 2026-12-12)                                          |
 | A80 | when formatter options land      | session S18, after S10 builds `nginx-conf.json` loading, in M4 (implementation-plan.md, 2026-12-12)                                                                   |
 | A81 | nginx facts in handlers          | in the library's `analysis`, not the binary: target version and modules, argument words, what a position points at (architecture.md, 2026-12-12)                      |
+| A82 | optional release target          | a failed `win32-arm64` build is left out of the release and named in its notes; any other failure stops it (vscode-integration.md, 2026-12-12)                        |
 
 ### Default (overrule freely)
 

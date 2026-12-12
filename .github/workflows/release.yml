@@ -73,9 +73,13 @@ jobs:
     needs: prepare
     name: build ${{ matrix.target }}
     runs-on: ${{ matrix.os }}
+    # An optional target that fails leaves the job green, so the release goes ahead without it.
+    continue-on-error: ${{ matrix.optional == true }}
     strategy:
       fail-fast: false
       matrix:
+        # The targets of the table in docs/design/vscode-integration.md. Keep them in step with
+        # it and with `targets` in crates/nginx-conf/about.toml; nothing checks that they agree.
         include:
           # Static musl binaries, so they run on any distribution (D13). Both are cross-built on
           # x86_64; nothing in the dependency tree compiles C, so `rust-lld` links aarch64.
@@ -94,10 +98,12 @@ jobs:
           - target: x86_64-pc-windows-msvc
             os: windows-latest
             run: ""
-          # Optional in the target table: cross-built, and not run.
+          # Optional in the target table: cross-built, and not run. If it fails, the release
+          # leaves it out and says so in its notes.
           - target: aarch64-pc-windows-msvc
             os: windows-latest
             run: skip
+            optional: true
     env:
       CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: rust-lld
       ARCHIVE: nginx-conf-${{ needs.prepare.outputs.version }}-${{ matrix.target }}
@@ -217,13 +223,22 @@ jobs:
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
+          OPTIONAL: aarch64-pc-windows-msvc
         run: |
           cp nginx-conf.schema.json dist/
           prerelease=()
           [[ "$GITHUB_REF_NAME" == *-* ]] && prerelease=(--prerelease)
+          notes=""
+          for target in $OPTIONAL; do
+            if ! compgen -G "dist/nginx-conf-*-$target.*" > /dev/null; then
+              echo "::warning::the optional target $target failed to build and is left out"
+              notes+="No build for the optional target \`$target\` in this release."$'\n'
+            fi
+          done
           gh release create "$GITHUB_REF_NAME" dist/* \
             --repo "$GITHUB_REPOSITORY" \
             --verify-tag \
             --title "$GITHUB_REF_NAME" \
+            --notes "$notes" \
             --generate-notes \
             "${prerelease[@]}"

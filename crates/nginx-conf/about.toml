@@ -6,7 +6,8 @@ accepted = [
     "MIT",
     "Unicode-3.0",
 ]
-# Every release target (`docs/design/vscode-integration.md`): their dependency graphs differ.
+# Every release target: their dependency graphs differ. Keep in step with the table in
+# docs/design/vscode-integration.md and the build matrix in .github/workflows/release.yml.
 targets = [
     "x86_64-unknown-linux-musl",
     "aarch64-unknown-linux-musl",
