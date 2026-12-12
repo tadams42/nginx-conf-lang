@@ -24,7 +24,7 @@ use nginx_conf_lang::workspace::{
 use serde::Serialize;
 
 use super::document::Positions;
-use super::project::{path_to_uri, uri_to_path};
+use super::uri::{path_to_uri, uri_to_path};
 use crate::disk::Disk;
 
 #[derive(Debug, Default)]

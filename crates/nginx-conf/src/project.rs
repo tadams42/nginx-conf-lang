@@ -3,7 +3,7 @@
 //!
 //! - The language server reads it at the top of each workspace folder, and for a file outside every
 //!   folder walks up from the file's directory to the filesystem root (`lsp::project`, which walks
-//!   the path and the URI together).
+//!   the path and the URI together through [`walk_up`]).
 //! - The command line walks up from each file's directory to the enclosing git repository root or
 //!   the filesystem root, whichever comes first (D56), caching the answer per directory
 //!   ([`Lookup`]).
@@ -28,6 +28,38 @@ pub fn load(path: &Path) -> io::Result<Loaded> {
     let dir = path.parent().unwrap_or_else(|| Path::new(""));
     let file = project::read(&text, dir);
     Ok(Loaded { text, file })
+}
+
+/// How [`walk_up`] treats a directory before looking in it.
+pub enum Visit {
+    /// Look in it, then go on up.
+    Look,
+    /// Look in it, and stop there (the git root, for the command line).
+    LookLast,
+    /// Don't look: the answer for it is known (a cache, or the end of the walk).
+    Known(Option<PathBuf>),
+}
+
+/// The settings file nearest directory `dir`: walking up its ancestors, nearest first, the first
+/// that holds `nginx-conf.json` (a file, not a directory of that name). `visit` is told of each
+/// directory before it is looked in, and says how to go on. Both the command line and the
+/// server's walk for files outside every folder go this way.
+pub fn walk_up(dir: &Path, mut visit: impl FnMut(&Path) -> Visit) -> Option<PathBuf> {
+    for ancestor in dir.ancestors() {
+        let last = match visit(ancestor) {
+            Visit::Known(answer) => return answer,
+            Visit::Look => false,
+            Visit::LookLast => true,
+        };
+        let candidate = ancestor.join(FILE_NAME);
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+        if last {
+            break;
+        }
+    }
+    None
 }
 
 /// The command line's lookup: the settings file of each directory, walking up to the git root
@@ -57,22 +89,17 @@ impl Lookup {
     /// the way up.
     fn find(&mut self, dir: &Path) -> Option<PathBuf> {
         let mut walked = Vec::new();
-        let mut found = None;
-        for ancestor in dir.ancestors() {
+        let found = walk_up(dir, |ancestor| {
             if let Some(cached) = self.dirs.get(ancestor) {
-                found.clone_from(cached);
-                break;
+                return Visit::Known(cached.clone());
             }
             walked.push(ancestor.to_path_buf());
-            let candidate = ancestor.join(FILE_NAME);
-            if candidate.is_file() {
-                found = Some(candidate);
-                break;
-            }
             if ancestor.join(".git").exists() {
-                break;
+                Visit::LookLast
+            } else {
+                Visit::Look
             }
-        }
+        });
         for dir in walked {
             self.dirs.insert(dir, found.clone());
         }

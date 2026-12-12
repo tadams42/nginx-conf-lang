@@ -16,6 +16,7 @@ mod server;
 mod symbols;
 #[cfg(test)]
 mod tests;
+mod uri;
 mod workspace;
 
 use std::fs::File;

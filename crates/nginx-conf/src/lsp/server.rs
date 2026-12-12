@@ -34,8 +34,9 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use super::document::Document;
-use super::project::{Projects, STATUS, StatusParams, path_to_uri};
-use super::workspace::{self, WorkspaceState};
+use super::project::{Projects, STATUS, StatusParams};
+use super::uri::path_to_uri;
+use super::workspace::WorkspaceState;
 use super::{
     Client, completion, diagnostics, folding, formatting, hover, semantic_tokens, symbols,
 };
@@ -495,12 +496,7 @@ impl Server {
         if self.ws.dirty {
             let open: Vec<Uri> = self.documents.keys().cloned().collect();
             let before: Vec<_> = open.iter().map(|uri| self.open_state(uri)).collect();
-            let scopes: Vec<_> = self
-                .projects
-                .scopes(&self.settings)
-                .iter()
-                .map(|(dir, folder, settings)| workspace::scope(dir, *folder, settings))
-                .collect();
+            let scopes = self.projects.scopes(&self.settings);
             let projects = &self.projects;
             let settings = &self.settings;
             let settings_for =
@@ -619,8 +615,8 @@ impl Server {
                 .projects
                 .scopes(&self.settings)
                 .into_iter()
-                .filter(|(dir, folder, _)| *folder && !self.root_watched.contains(dir))
-                .map(|(dir, _, _)| dir)
+                .filter(|scope| scope.folder && !self.root_watched.contains(&scope.dir))
+                .map(|scope| scope.dir)
                 .collect();
             for dir in folders {
                 if let Some(base) = path_to_uri(&dir) {
