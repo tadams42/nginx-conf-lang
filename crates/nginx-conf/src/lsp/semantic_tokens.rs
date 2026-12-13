@@ -1,11 +1,14 @@
 //! `textDocument/semanticTokens/full` (`language-server.md`, "Semantic tokens").
 //!
-//! The syntactic part of the legend: what a file shows alone, with the directive database for
-//! known names. Upstream and named-location references (`function`) wait for symbol tables (M5),
-//! envsubst placeholders (`macro`) for template detection (M4). Raw bodies get no tokens: the
-//! editor's Lua grammar colours them.
+//! What a file shows alone, with the directive database for known names and for what directives
+//! define and use (`analysis::symbols`): upstream and named-location names (`function`), variable
+//! definitions (`declaration`). Envsubst placeholders (`macro`) need the resolved configuration,
+//! since a variable is one only if nothing defines it. Raw bodies get no tokens: the editor's Lua
+//! grammar colours them.
 
+use std::collections::HashSet;
 use std::ops::Range;
+use std::path::Path;
 
 use lsp_server::ResponseError;
 use lsp_types::{
@@ -15,7 +18,9 @@ use lsp_types::{
 use nginx_conf_lang::analysis::args::{
     self, IF_OPERATORS, IF_REGEX_OPERATORS, LOCATION_MODIFIERS, looks_numeric,
 };
-use nginx_conf_lang::analysis::context::{Place, body_place, name};
+use nginx_conf_lang::analysis::context::{Place, body_place, name, template};
+use nginx_conf_lang::analysis::symbols::{Kind, Role, occurrences};
+use nginx_conf_lang::config::symbols::Resolution;
 use nginx_conf_lang::db::Database;
 use nginx_conf_lang::syntax::ast::{self, AstNode};
 use nginx_conf_lang::syntax::{SyntaxKind, SyntaxToken};
@@ -48,9 +53,7 @@ token_types! {
     Regexp => SemanticTokenType::REGEXP,
     Operator => SemanticTokenType::OPERATOR,
     EnumMember => SemanticTokenType::ENUM_MEMBER,
-    #[expect(dead_code, reason = "upstream and named-location references wait for M5")]
     Function => SemanticTokenType::FUNCTION,
-    #[expect(dead_code, reason = "envsubst placeholders wait for template detection in M4")]
     Macro => SemanticTokenType::MACRO,
     Comment => SemanticTokenType::COMMENT,
     // Names the database doesn't know, rendered like an error by default.
@@ -82,15 +85,39 @@ pub fn legend() -> SemanticTokensLegend {
 pub fn full(
     ctx: &Ctx<'_>, params: &SemanticTokensParams,
 ) -> Result<Option<SemanticTokensResult>, ResponseError> {
-    let document = ctx.document(&params.text_document.uri)?;
+    let uri = &params.text_document.uri;
+    let document = ctx.document(uri)?;
     let lines = WideLines::new(&document.text, ctx.encoding);
-    let mut found = classify(ctx.db, &document.parse.tree(), ctx.top);
+    let placeholders = placeholders(ctx, ctx.ws.path_of(uri), &document.parse);
+    let mut found = classify(ctx.db, &document.parse.tree(), ctx.top, &placeholders);
     found.sort_by_key(|t| t.range.start);
     let data = encode(&found, &lines);
     Ok(Some(SemanticTokensResult::Tokens(SemanticTokens {
         result_id: None,
         data,
     })))
+}
+
+/// Where the envsubst placeholders of a Docker template at `path` start: variables neither the
+/// database nor its resolved configurations define.
+fn placeholders(
+    ctx: &Ctx<'_>, path: Option<&Path>, parse: &nginx_conf_lang::syntax::Parse,
+) -> HashSet<usize> {
+    let mut found = HashSet::new();
+    let Some(path) = path.filter(|p| template(p).is_some()) else {
+        return found;
+    };
+    for (tree, symbols) in ctx.ws.configurations(ctx.db, Some(path), parse).iter() {
+        for symbol in symbols.all() {
+            if symbol.key.kind == Kind::Variable
+                && tree.path(symbol.file) == path
+                && symbols.resolve(tree, symbol, ctx.db, ctx.settings) == Resolution::Placeholder
+            {
+                found.insert(symbol.span.start);
+            }
+        }
+    }
+    found
 }
 
 /// A classified byte range.
@@ -105,7 +132,9 @@ fn span(token: &SyntaxToken) -> Range<usize> {
     usize::from(token.text_range().start())..usize::from(token.text_range().end())
 }
 
-fn classify(db: &Database, file: &ast::SourceFile, top: Place) -> Vec<Classified> {
+fn classify(
+    db: &Database, file: &ast::SourceFile, top: Place, placeholders: &HashSet<usize>,
+) -> Vec<Classified> {
     let mut found = Vec::new();
     for element in file.syntax().descendants_with_tokens() {
         if let Some(token) = element
@@ -115,22 +144,22 @@ fn classify(db: &Database, file: &ast::SourceFile, top: Place) -> Vec<Classified
             push(&mut found, span(token), Type::Comment, 0);
         }
     }
-    level(db, file.directives(), top, &mut found);
+    level(db, file.directives(), top, placeholders, &mut found);
     found
 }
 
 /// Classifies the directives of one level, which is `place`, and the levels inside them.
 fn level(
     db: &Database, directives: impl Iterator<Item = ast::Directive>, place: Place,
-    found: &mut Vec<Classified>,
+    placeholders: &HashSet<usize>, found: &mut Vec<Classified>,
 ) {
     for directive in directives {
-        classify_directive(db, &directive, matches!(place, Place::Table(_)), found);
+        classify_directive(db, &directive, place, placeholders, found);
         let (Some(block), Place::Directives(contexts)) = (directive.block(), place) else {
             continue;
         };
         let inner = body_place(db, &directive, contexts);
-        level(db, block.directives(), inner, found);
+        level(db, block.directives(), inner, placeholders, found);
     }
 }
 
@@ -144,11 +173,36 @@ fn push(found: &mut Vec<Classified>, range: Range<usize>, kind: Type, modifiers:
     }
 }
 
-/// Classifies a directive's name and arguments. In a table (`in_table`) the name is an entry's
-/// key, which gets no token.
+/// What a directive's variables are: where the ones it defines and the placeholders start.
+struct Marks<'a> {
+    definitions:  HashSet<usize>,
+    placeholders: &'a HashSet<usize>,
+}
+
+/// Classifies a directive's name and arguments, which is in `place`. In a table the name is an
+/// entry's key, which gets no token.
 fn classify_directive(
-    db: &Database, directive: &ast::Directive, in_table: bool, found: &mut Vec<Classified>,
+    db: &Database, directive: &ast::Directive, place: Place, placeholders: &HashSet<usize>,
+    found: &mut Vec<Classified>,
 ) {
+    let in_table = matches!(place, Place::Table(_));
+    let mut marks = Marks {
+        definitions: HashSet::new(),
+        placeholders,
+    };
+    for occurrence in occurrences(db, directive, place) {
+        let definition = occurrence.role == Role::Definition;
+        match occurrence.kind {
+            Kind::Upstream | Kind::NamedLocation => {
+                let modifiers = if definition { DECLARATION } else { 0 };
+                push(found, occurrence.span, Type::Function, modifiers);
+            }
+            Kind::Variable if definition => {
+                marks.definitions.insert(occurrence.span.start);
+            }
+            Kind::Variable | Kind::Ref(_) => {}
+        }
+    }
     let mut push = |range: Range<usize>, kind, modifiers| push(found, range, kind, modifiers);
     let (Some(name_node), Some(directive_name)) = (directive.name(), name(directive)) else {
         return;
@@ -196,10 +250,10 @@ fn classify_directive(
         match token.kind() {
             SyntaxKind::QuotedString => {
                 let mut at = range.start;
-                for (variable, modifiers) in variables(db, text, range.start) {
+                for (variable, kind, modifiers) in variables(db, text, range.start, &marks) {
                     push(at..variable.start, Type::String, 0);
                     at = variable.end;
-                    push(variable, Type::Variable, modifiers);
+                    push(variable, kind, modifiers);
                 }
                 push(at..range.end, Type::String, 0);
             }
@@ -208,17 +262,8 @@ fn classify_directive(
             }
             SyntaxKind::Word if looks_numeric(text) => push(range, Type::Number, 0),
             SyntaxKind::Word => {
-                let defines = matches!(directive_name.as_str(), "set" | "map") && {
-                    let definition = if directive_name == "set" { 0 } else { 1 };
-                    index == definition
-                };
-                for (variable, modifiers) in variables(db, text, range.start) {
-                    let modifiers = if defines {
-                        modifiers | DECLARATION
-                    } else {
-                        modifiers
-                    };
-                    push(variable, Type::Variable, modifiers);
+                for (variable, kind, modifiers) in variables(db, text, range.start, &marks) {
+                    push(variable, kind, modifiers);
                 }
             }
             _ => {}
@@ -226,14 +271,26 @@ fn classify_directive(
     }
 }
 
-/// The variables in `text`, which starts at byte `base`, with their modifiers: an embedded
-/// variable gets `defaultLibrary`.
-fn variables(db: &Database, text: &str, base: usize) -> Vec<(Range<usize>, u32)> {
+/// The variables in `text`, which starts at byte `base`, with their type and modifiers: a
+/// placeholder is a `macro`; an embedded variable gets `defaultLibrary`, a definition
+/// `declaration`.
+fn variables(
+    db: &Database, text: &str, base: usize, marks: &Marks<'_>,
+) -> Vec<(Range<usize>, Type, u32)> {
     args::variables(text, base)
         .into_iter()
         .map(|v| {
-            let embedded = !db.variable(v.name).is_empty();
-            (v.range, if embedded { DEFAULT_LIBRARY } else { 0 })
+            if marks.placeholders.contains(&v.range.start) {
+                return (v.range, Type::Macro, 0);
+            }
+            let mut modifiers = 0;
+            if !db.variable(&v.name.to_ascii_lowercase()).is_empty() {
+                modifiers |= DEFAULT_LIBRARY;
+            }
+            if marks.definitions.contains(&v.range.start) {
+                modifiers |= DECLARATION;
+            }
+            (v.range, Type::Variable, modifiers)
         })
         .collect()
 }
@@ -288,7 +345,7 @@ mod tests {
     fn tokens(text: &str) -> Vec<String> {
         let file = parse(text).tree();
         let top = Place::Directives(file_contexts(database(), &file));
-        let mut found = classify(database(), &file, top);
+        let mut found = classify(database(), &file, top, &HashSet::new());
         found.sort_by_key(|t| t.range.start);
         found
             .iter()
@@ -383,12 +440,44 @@ mod tests {
     }
 
     #[test]
+    fn upstreams_and_named_locations_are_functions() {
+        let text = "http { upstream b { } server { location @fb { } location / {\n  \
+                    try_files $uri @fb; proxy_pass http://b/x; } } }";
+        let functions: Vec<String> = tokens(text)
+            .into_iter()
+            .filter(|t| t.starts_with("Function"))
+            .collect();
+        assert_eq!(
+            functions,
+            [
+                "Function b +declaration",
+                "Function @fb +declaration",
+                "Function @fb",
+                "Function b",
+            ]
+        );
+    }
+
+    #[test]
+    fn placeholders_are_macros() {
+        let text = "listen ${NGINX_PORT};";
+        let file = parse(text).tree();
+        let top = Place::Directives(file_contexts(database(), &file));
+        let found = classify(database(), &file, top, &HashSet::from([7]));
+        assert!(
+            found
+                .iter()
+                .any(|t| t.kind == Type::Macro && t.range == (7..20))
+        );
+    }
+
+    #[test]
     fn tokens_spanning_lines_are_cut() {
         let text = "a \"x\r\n𝄞y\";";
         let lines = WideLines::new(text, nginx_conf_lang::text::Encoding::Utf16);
         let file = parse(text).tree();
         let top = Place::Directives(file_contexts(database(), &file));
-        let mut found = classify(database(), &file, top);
+        let mut found = classify(database(), &file, top, &HashSet::new());
         found.sort_by_key(|t| t.range.start);
         let data = encode(&found, &lines);
         let simple: Vec<(u32, u32, u32)> = data

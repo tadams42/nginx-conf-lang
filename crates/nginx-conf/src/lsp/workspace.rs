@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use lsp_types::{FileChangeType, Location, Uri};
 use nginx_conf_lang::analysis::context::Place;
 use nginx_conf_lang::config::check::{self, Checks, Finding};
+use nginx_conf_lang::config::symbols::Symbols;
 use nginx_conf_lang::config::tree::ConfigTree;
 use nginx_conf_lang::db::Database;
 use nginx_conf_lang::settings::Settings;
@@ -40,6 +41,8 @@ pub struct WorkspaceState {
     watched:   HashSet<PathBuf>,
     /// What the checks of the roots' resolved configurations found, by file.
     findings:  HashMap<PathBuf, Vec<Finding>>,
+    /// Each root's resolved configuration and its names.
+    trees:     Vec<(ConfigTree, Symbols)>,
     /// Each scope directory that resolves to another path (a link, macOS's `/var`), by its
     /// resolved path, deepest first: files under it get URIs under the path the editor knows.
     aliases:   Vec<(PathBuf, PathBuf)>,
@@ -133,9 +136,12 @@ impl WorkspaceState {
         self.model =
             Workspace::build(&self.disk, &mut self.cache.sources(&self.disk), db, scopes, &open);
         let mut checks = Checks::new();
+        self.trees.clear();
         for graph in self.model.graphs() {
             let tree = ConfigTree::build(graph, &mut self.cache.sources(&self.disk), db);
-            checks.add(&tree, db, &settings_for(&tree.root));
+            let symbols = Symbols::build(&tree, db);
+            checks.add_with(&tree, &symbols, db, &settings_for(&tree.root));
+            self.trees.push((tree, symbols));
         }
         self.findings = checks.finish();
         for missing in self.model.missing_roots() {
@@ -211,6 +217,46 @@ impl WorkspaceState {
         found
     }
 
+    /// Every root's resolved configuration and its names.
+    pub fn trees(&self) -> &[(ConfigTree, Symbols)] { &self.trees }
+
+    /// The resolved configurations the file at canonical path `path` (`None` for a document that
+    /// is no local file), whose tree is `parse`, is part of: each root's that reaches it, or for a
+    /// file no root reaches, its own alone.
+    pub fn configurations(
+        &self, db: &Database, path: Option<&Path>, parse: &Parse,
+    ) -> Configurations<'_> {
+        let path = path.unwrap_or_else(|| Path::new(""));
+        let roots: Vec<&(ConfigTree, Symbols)> = self
+            .trees
+            .iter()
+            .filter(|(tree, _)| tree.files().iter().any(|f| f == path))
+            .collect();
+        if roots.is_empty() {
+            let top = self.model.file_context(db, path, parse).top;
+            let tree = ConfigTree::single(path, parse, top, db);
+            let symbols = Symbols::build(&tree, db);
+            Configurations::Alone(Box::new((tree, symbols)))
+        } else {
+            Configurations::Roots(roots)
+        }
+    }
+
+    /// The files the `include` at byte `offset` of the file at canonical path `path` brings in,
+    /// in nginx's order, each once.
+    pub fn include_targets(&self, path: &Path, offset: usize) -> Vec<&Path> {
+        let mut targets: Vec<&Path> = Vec::new();
+        let edges = self.model.graphs().iter().flat_map(|g| &g.edges);
+        for edge in edges.filter(|e| {
+            e.site.file == path && e.site.range.start <= offset && offset <= e.site.range.end
+        }) {
+            if !targets.contains(&edge.target.as_path()) {
+                targets.push(&edge.target);
+            }
+        }
+        targets
+    }
+
     /// The editor's location of `range` in the file at canonical path `path`.
     pub fn locate(
         &self, path: &Path, range: std::ops::Range<usize>, encoding: Encoding,
@@ -263,6 +309,27 @@ impl WorkspaceState {
         dirs.into_iter()
             .filter(|d| self.watched.insert(d.clone()))
             .collect()
+    }
+}
+
+/// The resolved configurations a file is part of: borrowed from the last rebuild, or built for a
+/// file no root reaches.
+pub enum Configurations<'a> {
+    Roots(Vec<&'a (ConfigTree, Symbols)>),
+    Alone(Box<(ConfigTree, Symbols)>),
+}
+
+impl Configurations<'_> {
+    pub fn iter(&self) -> impl Iterator<Item = (&ConfigTree, &Symbols)> {
+        let (roots, alone) = match self {
+            Self::Roots(roots) => (roots.as_slice(), None),
+            Self::Alone(both) => (&[][..], Some(&**both)),
+        };
+        roots
+            .iter()
+            .copied()
+            .chain(alone)
+            .map(|(tree, symbols)| (tree, symbols))
     }
 }
 

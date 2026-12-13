@@ -10,6 +10,7 @@ mod document;
 mod folding;
 mod formatting;
 mod hover;
+mod navigation;
 mod project;
 mod semantic_tokens;
 mod server;
@@ -125,6 +126,13 @@ fn capabilities(encoding: Encoding) -> ServerCapabilities {
         )),
         completion_provider: Some(CompletionOptions::default()),
         hover_provider: Some(HoverProviderCapability::Simple(true)),
+        definition_provider: Some(OneOf::Left(true)),
+        references_provider: Some(OneOf::Left(true)),
+        rename_provider: Some(OneOf::Right(lsp_types::RenameOptions {
+            prepare_provider:           Some(true),
+            work_done_progress_options: lsp_types::WorkDoneProgressOptions::default(),
+        })),
+        workspace_symbol_provider: Some(OneOf::Left(true)),
         workspace: Some(WorkspaceServerCapabilities {
             workspace_folders: Some(WorkspaceFoldersServerCapabilities {
                 supported:            Some(true),

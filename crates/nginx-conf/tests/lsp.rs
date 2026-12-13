@@ -853,3 +853,121 @@ fn a_linked_folder_keeps_its_uris_and_added_folders_are_scanned() {
     assert!(scanned, "{:?}", session.requests);
     assert_eq!(session.shut_down(), 0_i32);
 }
+
+/// The `(uri, start line, start character)` of each location in a response.
+fn places(found: &Value) -> Vec<(String, u64, u64)> {
+    found
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| {
+            (
+                l["uri"].as_str().unwrap().to_owned(),
+                l["range"]["start"]["line"].as_u64().unwrap(),
+                l["range"]["start"]["character"].as_u64().unwrap(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn cross_references_across_files() {
+    let folder = tempfile::tempdir().unwrap();
+    let dir = folder.path();
+    let folder_uri = format!("file://{}", dir.display());
+    let write = |path: &str, text: &str| {
+        let path = dir.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    write(
+        "nginx.conf",
+        "events {}\nhttp {\n  upstream backend { server 127.0.0.1:9; }\n  map $uri $Route { default 1; }\n  include conf.d/*.conf;\n}\n",
+    );
+    write(
+        "conf.d/site.conf",
+        "server {\n  location / {\n    proxy_pass http://backend/;\n    return 200 $route$nope;\n  }\n}\n",
+    );
+    let root = format!("{folder_uri}/nginx.conf");
+    let site = format!("{folder_uri}/conf.d/site.conf");
+    let (mut session, result) =
+        Session::start_in(&json!([folder_uri]), &json!({}), &Value::Null, Value::Null);
+    let capabilities = &result["capabilities"];
+    assert_eq!(capabilities["definitionProvider"], json!(true));
+    assert_eq!(capabilities["renameProvider"]["prepareProvider"], json!(true));
+
+    // The unknown variable, and nothing for the one `map` defines in another file.
+    let published = session.diagnostics(&site);
+    assert_eq!(codes(&published), [("unknown-variable".to_owned(), 1)]);
+    assert_eq!(
+        published["diagnostics"][0]["range"]["start"],
+        json!({ "line": 3_i32, "character": 21_i32 })
+    );
+
+    let at = |uri: &str, line: u32, character: u32| json!({ "textDocument": { "uri": uri }, "position": { "line": line, "character": character } });
+    // Goto definition, from a closed file's name to the root.
+    session.open_uri(&site, &std::fs::read_to_string(dir.join("conf.d/site.conf")).unwrap());
+    let found = session.request("textDocument/definition", at(&site, 3, 17));
+    assert_eq!(places(&found), [(root.clone(), 3, 11)]);
+    let found = session.request("textDocument/definition", at(&site, 2, 25));
+    assert_eq!(places(&found), [(root.clone(), 2, 11)]);
+    // An `include`: the files it brings in.
+    session.open_uri(&root, &std::fs::read_to_string(dir.join("nginx.conf")).unwrap());
+    let found = session.request("textDocument/definition", at(&root, 4, 6));
+    assert_eq!(places(&found), [(site.clone(), 0, 0)]);
+
+    // References, with and without the declaration.
+    let mut params = at(&site, 3, 17);
+    params["context"] = json!({ "includeDeclaration": true });
+    let found = session.request("textDocument/references", params.clone());
+    assert_eq!(places(&found), [(root.clone(), 3, 11), (site.clone(), 3, 15)]);
+    params["context"] = json!({ "includeDeclaration": false });
+    let found = session.request("textDocument/references", params);
+    assert_eq!(places(&found), [(site.clone(), 3, 15)]);
+
+    // Rename: every place, `$` kept, the name's case as typed.
+    let found = session.request("textDocument/prepareRename", at(&site, 3, 17));
+    assert_eq!(found["placeholder"], json!("route"));
+    let mut params = at(&site, 3, 17);
+    params["newName"] = json!("$path_kind");
+    let edit = session.request("textDocument/rename", params);
+    let changes = &edit["changes"];
+    assert_eq!(changes[&root][0]["newText"], json!("path_kind"));
+    assert_eq!(
+        changes[&root][0]["range"]["start"],
+        json!({ "line": 3_i32, "character": 12_i32 })
+    );
+    assert_eq!(
+        changes[&site][0]["range"]["start"],
+        json!({ "line": 3_i32, "character": 16_i32 })
+    );
+    // An embedded variable can't be renamed, and a bad name is refused.
+    session.replace(&site, 2_i32, "server { return 200 $host$route; }\n");
+    let refused = session.request_raw("textDocument/prepareRename", at(&site, 0, 22));
+    assert!(
+        refused
+            .response_result
+            .unwrap_err()
+            .message
+            .contains("nginx defines")
+    );
+    let mut params = at(&site, 0, 27);
+    params["newName"] = json!("two words");
+    assert!(
+        session
+            .request_raw("textDocument/rename", params)
+            .response_result
+            .is_err()
+    );
+
+    // Workspace symbols: servers, upstreams, named locations.
+    let found = session.request("workspace/symbol", json!({ "query": "back" }));
+    let names: Vec<&str> = found
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["upstream backend"]);
+    assert_eq!(session.shut_down(), 0_i32);
+}

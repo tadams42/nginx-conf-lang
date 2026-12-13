@@ -147,7 +147,7 @@ Update the status column at the end of each session.
 | S10 | workspace model: roots, include graph, contexts, `nginx/status`   | M4      | S19        | done   |
 | S11 | `ConfigTree`, correctness diagnostics, templates, benchmark       | M4      | S10        | done   |
 | S20 | `--version` extras: nginx range, licence notices                  | M4      | -          | done   |
-| S12 | symbol tables, goto, references, rename                           | M5      | S11        | todo   |
+| S12 | symbol tables, goto, references, rename                           | M5      | S11        | done   |
 | S13 | argument completion, links, signature help, code actions, `check` | M5      | S12        | todo   |
 | S14 | versions, effective values, custom views, regex validation        | M6      | S13        | todo   |
 | S15 | request simulator                                                 | M7      | S11        | todo   |
@@ -335,6 +335,12 @@ checkpoint after M4, when using M4 day to day can reorder and shape them. Notes 
   matching logic.
 - S17 is the one place where a multi-agent workflow pays off: many independent modules with the same
   shape of work.
+- S12 leaves for later: nginx also stops at a zone or `log_format` name nothing defines
+  (`"proxy_cache" zone "x" is unknown`, `unknown log format "x"`; oracle cases in
+  `symbols.toml`), which no code reports yet; the `unused-variable`, `unused-upstream` and
+  `not-an-upstream` hints; goto from `$1` to its regex. A `$` in a directive that compiles
+  nothing is text only for the few the oracle or the corpus showed (`server_name`, `error_log`,
+  `lua_package_path`, ...).
 - S11 leaves for later: about 90 custom handlers return "is duplicate" only on a conflict, and only
   the 7 the corpus showed and stream `limit_conn` are overlaid (D80): an oracle pass over the rest
   settles them. The value checks stay lenient (D77) until the database tells a size from an

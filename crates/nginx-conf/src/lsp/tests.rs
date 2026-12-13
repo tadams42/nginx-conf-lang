@@ -16,6 +16,7 @@ use nginx_conf_lang::workspace::Workspace;
 
 use super::document::{Document, Positions};
 use super::server::{Ctx, guard};
+use super::workspace::WorkspaceState;
 use super::{Client, diagnostics, folding, formatting, symbols};
 
 /// One open document, from a text with an optional `$0` cursor marker.
@@ -27,6 +28,8 @@ pub struct Fixture {
     /// Whether the client shows related information.
     pub related:  bool,
     documents:    HashMap<Uri, Document>,
+    /// An empty workspace: the document is a file no root reaches.
+    ws:           WorkspaceState,
 }
 
 impl Fixture {
@@ -47,6 +50,7 @@ impl Fixture {
             settings: Settings::default(),
             related: true,
             documents,
+            ws: WorkspaceState::default(),
         }
     }
 
@@ -71,6 +75,7 @@ impl Fixture {
                 .top,
             db:        database(),
             documents: &self.documents,
+            ws:        &self.ws,
         };
         f(&ctx)
     }

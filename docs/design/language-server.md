@@ -128,6 +128,29 @@ and the outer entries it discards. The `inherit` field in the directive database
 ([directive-db.md](directive-db.md)) drives this. An opt-in inlay hint shows the effective value of
 selected directives at the end of a `location` header.
 
+## Goto, references and rename
+
+They read the symbol tables of the resolved configurations (`config::symbols`): variables,
+upstreams, named locations, zones and `log_format` names, keyed as nginx scopes them (see
+"Names used" under the catalogue). A file several roots reach, or one included in two places, is
+looked up in each, and what they find is merged, each place once (A107).
+
+- **Definition** of a name lists every place that defines it: two `set`s of one variable are two.
+  On an `include` it lists the files the include brings in, in nginx's order. An embedded variable
+  has none.
+- **References** list the uses, and the definitions too when the editor asks for them.
+- **Rename** edits the name only, so `${name}`, `@name` and `keys_zone=name:10m` keep their shape.
+  `prepareRename` refuses an embedded variable and an envsubst placeholder with a message saying
+  why, and a new name that the kind can't take (a variable of other than letters, digits and `_`,
+  or one starting with a digit, which would read as a capture; `:` or `/` in an upstream or zone)
+  is refused (D90).
+- An upstream is used by a URL argument whose host has no port (`proxy_pass http://b/`,
+  `fastcgi_pass b`): nginx rejects `http://b:8080` when `b` is an upstream, so that form is no use
+  of it (D91).
+- **Workspace symbols** are the virtual servers (named by `server_name`, else their first
+  `listen`), upstreams and named locations of every root, matched by a case-insensitive
+  substring of the query.
+
 ## Diagnostics catalogue
 
 Every diagnostic has a stable code (shown in the editor, used to disable it in settings and in
@@ -332,16 +355,19 @@ Legend (standard types where they fit, custom ones declared in the legend):
 nginx expands variables in single-quoted strings too, since the quotes are gone before it compiles
 a value (`log_format main '$remote_addr ...'`).
 
-Until arguments are typed by the directive database (M5), some types come from the token's shape
-and position (D48): `number` for a word of digits, unit letters and at most one `.` (`80`, `10m`,
+Until arguments are typed by the directive database, some types come from the token's shape and
+position (D48): `number` for a word of digits, unit letters and at most one `.` (`80`, `10m`,
 `1h30m`, not `127.0.0.1`), `enumMember` for `on` and `off`, `regexp` for a `location` pattern after
-`~` or `~*`, the right side of a regex operator in `if`, and the first argument of `rewrite`, and
-`declaration` for the variable `set` and `map` define. The keys of table entries (`text/html` in
-`types`, `default` in `map`) are no directives and get no token, except `include`, which tables
-allow; their values are classified like arguments. Every token is cut at line breaks, since
-clients need not support tokens that span lines. `function` and `macro` wait for symbol tables (M5):
-a placeholder is a variable neither the database nor the `ConfigTree` defines, which M4 uses only to
-skip the value checks of a template.
+`~` or `~*`, the right side of a regex operator in `if`, and the first argument of `rewrite`. The
+keys of table entries (`text/html` in `types`, `default` in `map`) are no directives and get no
+token, except `include`, which tables allow; their values are classified like arguments. Every
+token is cut at line breaks, since clients need not support tokens that span lines.
+
+What a directive defines and uses comes from the same reading as the symbol tables
+(`analysis::symbols`): `declaration` for a variable it defines (`set`, `map`, `geo`, ...),
+`function` for an upstream or named-location name, `declaration` too where it is defined
+(`upstream b`, `location @b`). A placeholder (`macro`) is a variable neither the database nor any
+resolved configuration of the file defines, so it alone needs the file's roots.
 
 The TextMate grammar in the extension gives immediate colouring before the server starts. Semantic
 tokens then refine it (known vs unknown names, variables inside strings, regexes). Lua bodies get

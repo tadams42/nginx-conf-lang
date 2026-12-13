@@ -14,8 +14,9 @@ use lsp_types::notification::{
     PublishDiagnostics,
 };
 use lsp_types::request::{
-    Completion, DocumentSymbolRequest, FoldingRangeRequest, Formatting, HoverRequest,
-    RegisterCapability, Request as _, SemanticTokensFullRequest, Shutdown, WorkspaceConfiguration,
+    Completion, DocumentSymbolRequest, FoldingRangeRequest, Formatting, GotoDefinition,
+    HoverRequest, PrepareRenameRequest, References, RegisterCapability, Rename, Request as _,
+    SemanticTokensFullRequest, Shutdown, WorkspaceConfiguration, WorkspaceSymbolRequest,
 };
 use lsp_types::{
     ConfigurationItem, ConfigurationParams, Diagnostic, DidChangeWatchedFilesRegistrationOptions,
@@ -38,7 +39,8 @@ use super::project::{Projects, STATUS, StatusParams};
 use super::uri::path_to_uri;
 use super::workspace::WorkspaceState;
 use super::{
-    Client, completion, diagnostics, folding, formatting, hover, semantic_tokens, symbols,
+    Client, completion, diagnostics, folding, formatting, hover, navigation, semantic_tokens,
+    symbols,
 };
 
 /// How long diagnostics wait for edits to settle (`architecture.md`, "Threading").
@@ -60,6 +62,8 @@ pub struct Ctx<'a> {
     /// What may appear at the top level of the document the request is about, from the
     /// workspace model.
     pub top:       Place,
+    /// The workspace model, the roots' resolved configurations and their names.
+    pub ws:        &'a WorkspaceState,
 }
 
 impl Ctx<'_> {
@@ -307,6 +311,7 @@ impl Server {
             db,
             documents: &self.documents,
             top,
+            ws: &self.ws,
         }
     }
 
@@ -342,7 +347,7 @@ impl Server {
     }
 
     fn handle_request(&self, request: Request) -> Result<serde_json::Value, ResponseError> {
-        // Every request so far is about one document.
+        // Every request but `workspace/symbol` is about one document.
         let document = request
             .params
             .pointer("/textDocument/uri")
@@ -358,6 +363,15 @@ impl Server {
             }
             Completion::METHOD => answer(request, |p| completion::complete(&ctx, &p)),
             HoverRequest::METHOD => answer(request, |p| hover::hover(&ctx, &p)),
+            GotoDefinition::METHOD => answer(request, |p| navigation::definition(&ctx, &p)),
+            References::METHOD => answer(request, |p| navigation::references(&ctx, &p)),
+            PrepareRenameRequest::METHOD => {
+                answer(request, |p| navigation::prepare_rename(&ctx, &p))
+            }
+            Rename::METHOD => answer(request, |p| navigation::rename(&ctx, &p)),
+            WorkspaceSymbolRequest::METHOD => {
+                answer(request, |p| navigation::workspace_symbols(&ctx, &p))
+            }
             method => Err(error(ErrorCode::MethodNotFound, format!("unknown method {method}"))),
         }
     }
@@ -553,6 +567,7 @@ impl Server {
                 db,
                 documents: &self.documents,
                 top: Place::Directives(ContextSet::ANY),
+                ws: &self.ws,
             };
             let text = parse.syntax().to_string();
             let problems = self.ws.problems_in(path);

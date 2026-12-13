@@ -1,5 +1,7 @@
-//! `textDocument/hover` (`language-server.md`, "Hover"). So far directive names: their syntax,
-//! default, contexts, module, version and documentation.
+//! `textDocument/hover` (`language-server.md`, "Hover"): directive names (their syntax, default,
+//! contexts, module, version and documentation), and the names directives define and use: an
+//! embedded variable's documentation, the defining lines of anything else, a note on an envsubst
+//! placeholder.
 
 use std::fmt::Write as _;
 
@@ -8,8 +10,11 @@ use lsp_types::{Hover, HoverContents, HoverParams, MarkupContent, MarkupKind};
 use nginx_conf_lang::analysis::availability::target_version;
 use nginx_conf_lang::analysis::context::{Place, name, place_at, resolve};
 use nginx_conf_lang::analysis::cursor::name_at;
+use nginx_conf_lang::analysis::symbols::{Kind, Protocol, Role};
+use nginx_conf_lang::config::symbols::Resolution;
 use nginx_conf_lang::db::{Directive, Version};
 
+use super::navigation::{Hit, lookup};
 use super::server::Ctx;
 
 pub fn hover(ctx: &Ctx<'_>, params: &HoverParams) -> Result<Option<Hover>, ResponseError> {
@@ -18,7 +23,7 @@ pub fn hover(ctx: &Ctx<'_>, params: &HoverParams) -> Result<Option<Hover>, Respo
     let lines = document.lines(ctx.encoding);
     let at = lines.offset(position.position);
     let Some((directive, name_range)) = name_at(&document.parse.syntax(), at) else {
-        return Ok(None);
+        return name_hover(ctx, params);
     };
     let start = name_range.start;
     let mut entries = match place_at(ctx.db, &document.parse.tree(), start, ctx.top) {
@@ -45,6 +50,81 @@ pub fn hover(ctx: &Ctx<'_>, params: &HoverParams) -> Result<Option<Hover>, Respo
         }),
         range:    Some(lines.range(name_range)),
     }))
+}
+
+/// The hover of a name a directive defines or uses, if the cursor is on one.
+fn name_hover(ctx: &Ctx<'_>, params: &HoverParams) -> Result<Option<Hover>, ResponseError> {
+    let position = &params.text_document_position_params;
+    let uri = &position.text_document.uri;
+    let found = lookup(ctx, uri, position.position)?;
+    let Some(first) = found.under.first() else {
+        return Ok(None);
+    };
+    let value = match (first.key.kind, first.resolution) {
+        (Kind::Variable, Resolution::Embedded) => embedded(ctx, first),
+        (Kind::Variable, Resolution::Placeholder) => {
+            format!(
+                "```nginx\n${}\n```\n\nAn envsubst placeholder: the official Docker image \
+                 replaces it from the container's environment when the container starts.",
+                first.name
+            )
+        }
+        _ => {
+            let definitions: Vec<&Hit> = found
+                .related
+                .iter()
+                .filter(|h| h.role == Role::Definition)
+                .collect();
+            if definitions.is_empty() {
+                return Ok(None);
+            }
+            definitions
+                .iter()
+                .take(MAX_DEFINITIONS)
+                .map(|h| {
+                    let file = h.path.file_name().unwrap_or_default().to_string_lossy();
+                    let at = if file.is_empty() {
+                        format!("line {}", h.line)
+                    } else {
+                        format!("{file}:{}", h.line)
+                    };
+                    format!("```nginx\n{}\n```\n{at}", h.header)
+                })
+                .collect::<Vec<_>>()
+                .join("\n\n")
+        }
+    };
+    let document = ctx.document(uri)?;
+    Ok(Some(Hover {
+        contents: HoverContents::Markup(MarkupContent {
+            kind: MarkupKind::Markdown,
+            value,
+        }),
+        range:    Some(document.lines(ctx.encoding).range(first.span.clone())),
+    }))
+}
+
+/// How many definitions a hover shows.
+const MAX_DEFINITIONS: usize = 5;
+
+/// The documentation of the embedded variable `hit` names, of its protocol.
+fn embedded(ctx: &Ctx<'_>, hit: &Hit) -> String {
+    let mut text = format!("```nginx\n${}\n```", hit.name);
+    for variable in ctx
+        .db
+        .variable(&hit.key.name)
+        .into_iter()
+        .filter(|v| Protocol::of_module(&v.module) == hit.key.protocol)
+    {
+        let _ = write!(text, "\n\n**Module:** `{}`", variable.module);
+        if let Some(doc) = &variable.doc {
+            let _ = write!(text, "\n\n{doc}");
+        }
+        if let Some(url) = &variable.doc_url {
+            let _ = write!(text, "\n\n[Documentation]({url})");
+        }
+    }
+    text
 }
 
 /// The hover text of one directive.
@@ -154,5 +234,33 @@ mod tests {
     fn nothing_on_arguments_or_unknown_names() {
         assert_eq!(hover_text("events {}\nhttp { sendfile o$0n; }"), None);
         assert_eq!(hover_text("events {}\nhttp { foo_b$0ar 1; }"), None);
+        assert_eq!(hover_text("events {}\nhttp { return 200 $nope$0; }"), None);
+    }
+
+    #[test]
+    fn variables_show_their_docs_or_definitions() {
+        let text = hover_text("server { return 200 $ho$0st; }").unwrap();
+        assert!(text.starts_with("```nginx\n$host\n```"), "{text}");
+        assert!(text.contains("ngx_http_core_module"), "{text}");
+        let text = hover_text(
+            "http {\n  map $uri $mine { }\n  server {\n    set $mine 1;\n    return 200 $MI$0NE;\n  \
+             }\n}\n",
+        )
+        .unwrap();
+        assert_eq!(
+            text,
+            "```nginx\nmap $uri $mine { ... }\n```\nline 2\n\n```nginx\nset $mine 1;\n```\nline 4"
+        );
+        // A stream file: http's `$host` is no variable there.
+        assert_eq!(hover_text("stream { server { return $ho$0st; } }"), None);
+    }
+
+    #[test]
+    fn upstreams_show_their_definition() {
+        let text = hover_text(
+            "upstream backend { }\nserver { location / { proxy_pass http://back$0end; } }",
+        )
+        .unwrap();
+        assert_eq!(text, "```nginx\nupstream backend { ... }\n```\nline 1");
     }
 }
