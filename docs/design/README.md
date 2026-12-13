@@ -239,3 +239,5 @@ the linked document, and the ones most worth a second look are repeated in
 | D92 | `check` output               | human lines, related places folded in, a count on stderr; JSON positions from 1; info as GitHub notices    | [cli.md](cli.md)                                 |
 | D93 | `check` settings             | one object for the run, flags over the file; a mapping's local side relative to the current directory      | [cli.md](cli.md)                                 |
 | D94 | which quick fixes            | `;`/`}` only where the parser knows the spot; the nearest value within 2 edits; a duplicate's whole line   | [language-server.md](language-server.md)         |
+| D95 | document links               | a non-glob `include`'s file; a `Path` argument only when the file exists, relative ones against the root   | [language-server.md](language-server.md)         |
+| D96 | signature parameters         | words of the syntax line, alternatives and bracket groups joined; the first line that fits is active       | [language-server.md](language-server.md)         |

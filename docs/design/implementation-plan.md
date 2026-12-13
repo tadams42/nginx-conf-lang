@@ -148,7 +148,7 @@ Update the status column at the end of each session.
 | S11 | `ConfigTree`, correctness diagnostics, templates, benchmark      | M4      | S10        | done   |
 | S20 | `--version` extras: nginx range, licence notices                 | M4      | -          | done   |
 | S12 | symbol tables, goto, references, rename                          | M5      | S11        | done   |
-| S13 | `check`, document links, signature help, quick fixes             | M5      | S12        | todo   |
+| S13 | `check`, document links, signature help, quick fixes             | M5      | S12        | done   |
 | S21 | argument completion                                              | M5      | S13        | todo   |
 | S22 | include refactorings, `willRenameFiles`                          | M5      | S21        | todo   |
 | S14 | versions, effective values, custom views, regex validation       | M6      | S22        | todo   |

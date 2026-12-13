@@ -56,6 +56,41 @@ pub fn name_slot(root: &SyntaxNode, offset: usize) -> Option<Range<usize>> {
     }
 }
 
+/// If `offset` is among the arguments of a directive, that directive and the index of the argument
+/// there: the one the cursor is in or at the end of, or the next one when the cursor is in the
+/// space after the name or an argument. On the name, past the `;` or `{`, in a comment and in a raw
+/// body it is `None`. An unterminated directive runs on over line breaks, as nginx reads it.
+#[must_use]
+pub fn argument_at(root: &SyntaxNode, offset: usize) -> Option<(ast::Directive, usize)> {
+    let token = root
+        .token_at_offset(TextSize::try_from(offset).ok()?)
+        .left_biased()?;
+    let start = usize::from(token.text_range().start());
+    if token.kind() == SyntaxKind::Comment && offset > start {
+        return None;
+    }
+    // The last token before the cursor that nginx reads: a name or an argument, if the cursor is
+    // among the arguments.
+    let last = if token.kind().is_trivia() || token.kind() == SyntaxKind::Bom {
+        previous_significant(&token)?
+    } else {
+        token
+    };
+    let holder = last.parent()?;
+    if !matches!(holder.kind(), SyntaxKind::Name | SyntaxKind::Arg) {
+        return None;
+    }
+    let directive = holder.parent().and_then(ast::Directive::cast)?;
+    if holder.kind() == SyntaxKind::Name && offset <= usize::from(last.text_range().end()) {
+        return None;
+    }
+    let index = directive
+        .args()
+        .filter(|arg| usize::from(arg.syntax().text_range().end()) < offset)
+        .count();
+    Some((directive, index))
+}
+
 /// The bytes of `token`.
 fn span(token: &SyntaxToken) -> Range<usize> {
     usize::from(token.text_range().start())..usize::from(token.text_range().end())
@@ -91,6 +126,41 @@ mod tests {
         assert_eq!(at("http { send$0file on; }", name).as_deref(), Some("sendfile"));
         assert_eq!(at("http { sendfile$0 on; }", name).as_deref(), Some("sendfile"));
         assert_eq!(at("http { sendfile o$0n; }", name), None);
+    }
+
+    #[test]
+    fn arguments_under_or_after_the_cursor() {
+        let arg = |root: &SyntaxNode, offset| {
+            argument_at(root, offset).map(|(directive, index)| {
+                let name = directive.name().map_or_default(|n| n.text());
+                format!("{name} {index}")
+            })
+        };
+        let at = |fixture: &str| {
+            let offset = fixture.find("$0").unwrap();
+            arg(&parse(&fixture.replacen("$0", "", 1)).syntax(), offset)
+        };
+        assert_eq!(at("http { gzip $0 }").as_deref(), Some("gzip 0"));
+        assert_eq!(at("http { gzip o$0n; }").as_deref(), Some("gzip 0"));
+        assert_eq!(at("http { gzip on$0; }").as_deref(), Some("gzip 0"));
+        assert_eq!(at("http { gzip on $0; }").as_deref(), Some("gzip 1"));
+        assert_eq!(at("listen 80 \"$0x\";").as_deref(), Some("listen 1"));
+        // Unterminated: the next line's words are its arguments, as nginx reads them.
+        assert_eq!(at("gzip $0\nsendfile on;").as_deref(), Some("gzip 0"));
+        assert_eq!(at("gzip on\n$0").as_deref(), Some("gzip 1"));
+        // Not among arguments.
+        for fixture in [
+            "http { gzi$0p on; }",
+            "http { gzip$0 on; }",
+            "http { gzip on;$0 }",
+            "http { $0}",
+            "http {$0 gzip on; }",
+            "gzip on; # a $0comment",
+            "content_by_lua_block { ngx.say($0) }",
+            "$0",
+        ] {
+            assert_eq!(at(fixture), None, "{fixture}");
+        }
     }
 
     #[test]

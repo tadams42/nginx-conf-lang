@@ -14,10 +14,10 @@ use lsp_types::notification::{
     PublishDiagnostics,
 };
 use lsp_types::request::{
-    CodeActionRequest, Completion, DocumentSymbolRequest, FoldingRangeRequest, Formatting,
-    GotoDefinition, HoverRequest, PrepareRenameRequest, References, RegisterCapability, Rename,
-    Request as _, SemanticTokensFullRequest, Shutdown, WorkspaceConfiguration,
-    WorkspaceSymbolRequest,
+    CodeActionRequest, Completion, DocumentLinkRequest, DocumentSymbolRequest, FoldingRangeRequest,
+    Formatting, GotoDefinition, HoverRequest, PrepareRenameRequest, References, RegisterCapability,
+    Rename, Request as _, SemanticTokensFullRequest, Shutdown, SignatureHelpRequest,
+    WorkspaceConfiguration, WorkspaceSymbolRequest,
 };
 use lsp_types::{
     ConfigurationItem, ConfigurationParams, Diagnostic, DidChangeWatchedFilesRegistrationOptions,
@@ -39,8 +39,8 @@ use super::project::{Projects, STATUS, StatusParams};
 use super::uri::path_to_uri;
 use super::workspace::WorkspaceState;
 use super::{
-    Client, code_action, completion, diagnostics, folding, formatting, hover, navigation,
-    semantic_tokens, symbols,
+    Client, code_action, completion, diagnostics, folding, formatting, hover, links, navigation,
+    semantic_tokens, signature, symbols,
 };
 
 /// How long diagnostics wait for edits to settle (`architecture.md`, "Threading").
@@ -363,6 +363,10 @@ impl Server {
             }
             Completion::METHOD => answer(request, |p| completion::complete(&ctx, &p)),
             HoverRequest::METHOD => answer(request, |p| hover::hover(&ctx, &p)),
+            DocumentLinkRequest::METHOD => answer(request, |p| links::links(&ctx, &p)),
+            SignatureHelpRequest::METHOD => {
+                answer(request, |p| signature::signature_help(&ctx, &p))
+            }
             CodeActionRequest::METHOD => answer(request, |p| code_action::actions(&ctx, &p)),
             GotoDefinition::METHOD => answer(request, |p| navigation::definition(&ctx, &p)),
             References::METHOD => answer(request, |p| navigation::references(&ctx, &p)),

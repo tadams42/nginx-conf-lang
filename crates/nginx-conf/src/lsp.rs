@@ -11,10 +11,12 @@ mod document;
 mod folding;
 mod formatting;
 mod hover;
+mod links;
 mod navigation;
 mod project;
 mod semantic_tokens;
 mod server;
+mod signature;
 mod symbols;
 #[cfg(test)]
 mod tests;
@@ -127,6 +129,15 @@ fn capabilities(encoding: Encoding) -> ServerCapabilities {
         )),
         completion_provider: Some(CompletionOptions::default()),
         hover_provider: Some(HoverProviderCapability::Simple(true)),
+        document_link_provider: Some(lsp_types::DocumentLinkOptions {
+            resolve_provider:           Some(false),
+            work_done_progress_options: lsp_types::WorkDoneProgressOptions::default(),
+        }),
+        signature_help_provider: Some(lsp_types::SignatureHelpOptions {
+            trigger_characters:         Some(vec![" ".to_owned()]),
+            retrigger_characters:       None,
+            work_done_progress_options: lsp_types::WorkDoneProgressOptions::default(),
+        }),
         code_action_provider: Some(lsp_types::CodeActionProviderCapability::Options(
             lsp_types::CodeActionOptions {
                 code_action_kinds: Some(vec![lsp_types::CodeActionKind::QUICKFIX]),

@@ -151,6 +151,27 @@ looked up in each, and what they find is merged, each place once (A107).
   `listen`), upstreams and named locations of every root, matched by a case-insensitive
   substring of the query.
 
+## Links and signature help
+
+**Document links** open what a path names, when it names one file (D95):
+
+- an `include` without a glob opens the file the include graph found for it, path mappings
+  applied, so a missing file or a file no root reaches gets none;
+- a `Path` argument (in the directive database, so far `access_log` and the `*_cache_path`
+  directives) opens the file it names when that file exists: a relative path against the
+  directory of each root reaching the document, an absolute one through the root's path
+  mappings. A value with a variable gets none. Directories get none either: the editor can't open
+  them.
+
+**Signature help** shows the syntax lines of the directive whose arguments the cursor is among,
+one signature per line, as hover finds the directive. A line's parameters are its words after the
+name, with `|` alternatives and a bracketed group spanning words (`[ = | ~ ]`) kept as one, and a
+lone `...` repeating the word before it. The cursor's argument fills the parameter of the same
+index, the repeating last one past the end; the active signature is the first line that takes that
+many arguments. With more arguments than a line takes, no parameter of it is highlighted (D96).
+It triggers on a space and answers `null` on a name, past a `;` or `{`, in a comment and in a Lua
+body. An unterminated directive takes the next line's words as arguments, as nginx reads it.
+
 ## Diagnostics catalogue
 
 Every diagnostic has a stable code (shown in the editor, used to disable it in settings and in

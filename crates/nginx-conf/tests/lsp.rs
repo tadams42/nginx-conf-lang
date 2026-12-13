@@ -1021,3 +1021,57 @@ fn template_placeholders_are_coloured_and_explained() {
     assert!(value.contains("envsubst placeholder"), "{value}");
     assert_eq!(session.shut_down(), 0_i32);
 }
+
+#[test]
+fn includes_and_path_arguments_link_to_their_files() {
+    let folder = tempfile::tempdir().unwrap();
+    let dir = folder.path();
+    let folder_uri = format!("file://{}", dir.display());
+    let write = |path: &str, text: &str| {
+        let path = dir.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    let root_text = "events {}\nhttp {\n  include conf.d/site.conf;\n  include conf.d/*.conf;\n  \
+                     include /etc/nginx/mime.types;\n  access_log logs/a.log;\n  access_log \
+                     logs/$host.log;\n  access_log /var/log/none.log;\n}\n";
+    write("nginx.conf", root_text);
+    write("conf.d/site.conf", "server {}\n");
+    write("deploy/mime.types", "types {}\n");
+    write("logs/a.log", "");
+    let root = format!("{folder_uri}/nginx.conf");
+    let options = json!({ "pathMappings": { "/etc/nginx": format!("{}/deploy", dir.display()) } });
+    let (mut session, result) =
+        Session::start_in(&json!([folder_uri]), &json!({}), &options, Value::Null);
+    assert_eq!(
+        result["capabilities"]["documentLinkProvider"]["resolveProvider"],
+        json!(false)
+    );
+    session.open_uri(&root, root_text);
+    let found = session.request(
+        "textDocument/documentLink",
+        json!({ "textDocument": { "uri": root } }),
+    );
+    let links: Vec<(i64, i64, String)> = found
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|link| {
+            (
+                link["range"]["start"]["line"].as_i64().unwrap(),
+                link["range"]["start"]["character"].as_i64().unwrap(),
+                link["target"].as_str().unwrap().replace(&folder_uri, ""),
+            )
+        })
+        .collect();
+    // No link for the glob, the value with a variable, or the log file that isn't there.
+    assert_eq!(
+        links,
+        [
+            (2, 10, "/conf.d/site.conf".to_owned()),
+            (4, 10, "/deploy/mime.types".to_owned()),
+            (5, 13, "/logs/a.log".to_owned()),
+        ]
+    );
+    assert_eq!(session.shut_down(), 0_i32);
+}

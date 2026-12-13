@@ -243,6 +243,39 @@ impl WorkspaceState {
         targets
     }
 
+    /// The `include`s in the file at canonical path `path`, by the range of the directive, each
+    /// with the files it brings in, in nginx's order.
+    pub fn include_sites(&self, path: &Path) -> Vec<(std::ops::Range<usize>, Vec<&Path>)> {
+        let mut sites: Vec<(std::ops::Range<usize>, Vec<&Path>)> = Vec::new();
+        let edges = self.model.graphs().iter().flat_map(|g| &g.edges);
+        for edge in edges.filter(|e| e.site.file == path) {
+            let target = edge.target.as_path();
+            match sites
+                .iter_mut()
+                .find(|(range, _)| *range == edge.site.range)
+            {
+                Some((_, targets)) if !targets.contains(&target) => targets.push(target),
+                Some(_) => {}
+                None => sites.push((edge.site.range.clone(), vec![target])),
+            }
+        }
+        sites
+    }
+
+    /// The file a path argument `value` names in the configuration of the root at `root`: a
+    /// relative path against the root's directory, an absolute one through the root's path
+    /// mappings. `None` when that is no file on disk.
+    pub fn path_argument(&self, root: &Path, value: &str) -> Option<PathBuf> {
+        let graph = self.model.graphs().iter().find(|g| g.root.path == root)?;
+        let value = Path::new(value);
+        let path = if value.is_absolute() {
+            graph.root.mappings.apply(value).0
+        } else {
+            root.parent()?.join(value)
+        };
+        (self.disk.kind(&path) == Some(nginx_conf_lang::workspace::fs::Kind::File)).then_some(path)
+    }
+
     /// The editor's location of `range` in the file at canonical path `path`.
     pub fn locate(
         &self, path: &Path, range: std::ops::Range<usize>, encoding: Encoding,

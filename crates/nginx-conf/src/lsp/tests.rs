@@ -341,3 +341,71 @@ fn code_actions_offer_the_fixes_of_the_diagnostics_in_range() {
     assert_eq!(titles(all, Some(vec![CodeActionKind::QUICKFIX])).len(), 2);
     assert!(titles(all, Some(vec![CodeActionKind::REFACTOR])).is_empty());
 }
+
+#[test]
+fn signature_help_highlights_the_parameter_of_the_cursors_argument() {
+    use lsp_types::{ParameterLabel, SignatureHelpParams};
+
+    use super::signature;
+
+    let help = |text: &str| {
+        let fixture = Fixture::new(text);
+        let params = SignatureHelpParams {
+            context:                       None,
+            text_document_position_params: fixture.position(),
+            work_done_progress_params:     WorkDoneProgressParams::default(),
+        };
+        fixture.with_ctx(|ctx| {
+            let help = signature::signature_help(ctx, &params).unwrap()?;
+            let active = help.active_signature.unwrap_or_default();
+            let shown = help
+                .signatures
+                .iter()
+                .enumerate()
+                .map(|(number, s)| {
+                    let label = &s.label;
+                    let highlighted = s
+                        .active_parameter
+                        .and_then(|a| s.parameters.as_ref()?.get(usize::try_from(a).ok()?))
+                        .map_or_default(|p| {
+                            let ParameterLabel::LabelOffsets([start, end]) = p.label else {
+                                return String::new();
+                            };
+                            label
+                                .get(usize::try_from(start).unwrap()..usize::try_from(end).unwrap())
+                                .unwrap_or_default()
+                                .to_owned()
+                        });
+                    let mark = if number == usize::try_from(active).unwrap() {
+                        ">"
+                    } else {
+                        " "
+                    };
+                    format!("{mark} {label} [{highlighted}]")
+                })
+                .collect::<Vec<_>>();
+            Some(shown)
+        })
+    };
+    expect_test::expect![[r#"
+        Some(
+            [
+                "> gzip_types mime-type ...; [mime-type ...]",
+            ],
+        )
+    "#]]
+    .assert_debug_eq(&help("http {\n  gzip_types text/css $0\n}\n"));
+    // Several syntax lines: the first that takes the arguments so far is the active one.
+    expect_test::expect![[r#"
+        Some(
+            [
+                "> return code [text]; [[text]]",
+                "  return code URL; [URL]",
+                "  return URL; []",
+            ],
+        )
+    "#]]
+    .assert_debug_eq(&help("server {\n  return 200 $0;\n}\n"));
+    assert_eq!(help("http {\n  gzip$0 on;\n}\n"), None);
+    assert_eq!(help("http {\n  gzip on; $0\n}\n"), None);
+}
