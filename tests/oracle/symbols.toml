@@ -226,6 +226,19 @@ status = "ok"
 messages = []
 
 [[case]]
+name = "$0 is a variable named 0, not a capture"
+context = "location"
+snippet = 'return 200 "$0";'
+expect = "error"
+message = 'unknown "0" variable'
+
+[case.recorded]
+input = "abac4bbed60d318d"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] unknown "0" variable']
+
+[[case]]
 name = "a number in braces is a variable name, not a capture"
 context = "location"
 snippet = 'return 200 "${2}";'

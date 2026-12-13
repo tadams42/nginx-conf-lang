@@ -173,22 +173,15 @@ pub fn occurrences_named(
     found
 }
 
-/// Whether `$name`, in braces or not, is a numbered capture (`$1`) rather than a variable.
-/// `${1}` is a variable named `1`.
-fn is_capture(name: &str, braced: bool) -> bool {
-    !braced && name.starts_with(|c: char| c.is_ascii_digit())
-}
-
 /// The variable references in `token`, skipping captures.
 fn variable_refs(token: &crate::syntax::SyntaxToken, found: &mut Vec<Occurrence>) {
     let text = token.text();
     let base = usize::from(token.text_range().start());
     for variable in variables(text, base) {
-        let braced = text.as_bytes().get(variable.range.start - base + 1) == Some(&b'{');
-        if is_capture(variable.name, braced) {
+        if variable.is_capture() {
             continue;
         }
-        let offset = if braced { 2 } else { 1 };
+        let offset = if variable.braced { 2 } else { 1 };
         let start = variable.range.start + offset;
         found.push(Occurrence {
             kind:  Kind::Variable,

@@ -33,14 +33,26 @@ pub fn looks_numeric(text: &str) -> bool {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VariableRef<'a> {
     /// The bytes of `$name` or `${name}`.
-    pub range: Range<usize>,
+    pub range:  Range<usize>,
     /// The name, without `$` and braces.
-    pub name:  &'a str,
+    pub name:   &'a str,
+    /// Whether the name is in braces, `${name}`.
+    pub braced: bool,
+}
+
+impl VariableRef<'_> {
+    /// Whether this is a numbered regex capture, `$1` to `$9`, rather than a variable. `${1}` and
+    /// `$0` are variables named `1` and `0`, as nginx reads them.
+    #[must_use]
+    pub fn is_capture(&self) -> bool {
+        !self.braced && self.name.starts_with(|c: char| ('1'..='9').contains(&c))
+    }
 }
 
 /// The variable references in `text`, which starts at byte `base`: `$name` and `${name}`, the
-/// name of letters, digits and `_`. nginx expands them in quoted strings of both kinds, as quotes
-/// are gone before it compiles a value.
+/// name of letters, digits and `_`, and the captures `$1` to `$9`, one digit each, so `$1x` is
+/// `$1` and the text `x`. nginx expands them in quoted strings of both kinds, as quotes are gone
+/// before it compiles a value.
 #[must_use]
 pub fn variables(text: &str, base: usize) -> Vec<VariableRef<'_>> {
     let bytes = text.as_bytes();
@@ -52,7 +64,8 @@ pub fn variables(text: &str, base: usize) -> Vec<VariableRef<'_>> {
             i += 1;
             continue;
         }
-        let (name, end) = if bytes.get(i + 1) == Some(&b'{') {
+        let braced = bytes.get(i + 1) == Some(&b'{');
+        let (name, end) = if braced {
             let close = bytes
                 .get(i + 2..)
                 .and_then(|rest| rest.iter().position(|b| *b == b'}'));
@@ -60,6 +73,8 @@ pub fn variables(text: &str, base: usize) -> Vec<VariableRef<'_>> {
                 Some(len) => (text.get(i + 2..i + 2 + len).unwrap_or_default(), i + 3 + len),
                 None => ("", i + 1),
             }
+        } else if bytes.get(i + 1).is_some_and(|b| (b'1'..=b'9').contains(b)) {
+            (text.get(i + 1..i + 2).unwrap_or_default(), i + 2)
         } else {
             let len = bytes
                 .get(i + 1..)
@@ -73,6 +88,7 @@ pub fn variables(text: &str, base: usize) -> Vec<VariableRef<'_>> {
             found.push(VariableRef {
                 range: base + i..base + end,
                 name,
+                braced,
             });
         }
         i = end.max(i + 1);
@@ -126,5 +142,14 @@ mod tests {
             .map(|v| (v.range, v.name))
             .collect();
         assert_eq!(found, [(11..15, "b"), (16..18, "1"), (18..20, "a")]);
+    }
+
+    #[test]
+    fn captures_are_one_digit_from_1() {
+        let found: Vec<(&str, bool)> = variables("$12$0x${3}", 0)
+            .into_iter()
+            .map(|v| (v.name, v.is_capture()))
+            .collect();
+        assert_eq!(found, [("1", true), ("0x", false), ("3", false)]);
     }
 }

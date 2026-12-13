@@ -248,8 +248,8 @@ How the checks run (M4: `unknown-directive`, `plus-only`, `wrong-context`, `bloc
   symbol table (`config::symbols`): a variable is known if anything in the protocol's configuration
   defines it (`set`, `map`, `geo`, a named capture in any regex, `set_by_lua*`, ..., and any whole
   `$name` argument of a directive the database doesn't know or whose module is off, A109) or it is
-  embedded in that protocol (http's `$host` is unknown in `stream`), whatever its case; `$1` is a
-  capture, never unknown. `$` in a regex, a table's key, a `location`, Lua or Perl code (D87) or a
+  embedded in that protocol (http's `$host` is unknown in `stream`), whatever its case; `$1` to `$9` are
+  captures, never unknown, one digit each (`$0` and `${1}` are variables, as nginx reads them). `$` in a regex, a table's key, a `location`, Lua or Perl code (D87) or a
   directive that compiles nothing (`server_name`, `error_log`) is text. A named location is looked
   up in the `server` holding the reference; one used at `http` level is looked up in whichever
   server a request reaches, so it isn't checked (D88). Neither is reported in a file no root

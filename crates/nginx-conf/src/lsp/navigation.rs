@@ -150,8 +150,7 @@ pub fn placeholders(ctx: &Ctx<'_>, uri: &Uri) -> Vec<Placeholder> {
         let text = token.text();
         let base = usize::from(token.text_range().start());
         for variable in args::variables(text, base) {
-            let braced = text.as_bytes().get(variable.range.start - base + 1) == Some(&b'{');
-            if !braced && variable.name.starts_with(|c: char| c.is_ascii_digit()) {
+            if variable.is_capture() {
                 continue;
             }
             let name = variable.name.to_ascii_lowercase();
