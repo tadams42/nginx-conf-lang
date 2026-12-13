@@ -754,11 +754,6 @@ name = "protocol"
 args = [{ type = "enum", values = ["imap", "pop3", "smtp"] }]
 
 [[directive]]
-module = "ngx_http_v2_module"
-name = "http2_push_preload"
-args = [{ type = "flag" }]
-
-[[directive]]
 module = "ngx_http_js_module"
 name = "js_engine"
 args = [{ type = "enum", values = ["njs", "qjs"] }]

@@ -111,7 +111,7 @@ pub fn request(
     let start = usize::from(directive.syntax().text_range().start());
     let place = place_at(db, file, start, top);
     let args: Vec<ast::Arg> = directive.args().collect();
-    let word = Slot::at(&text, args.get(index), offset);
+    let word = Slot::at(&text, args.get(index), offset)?;
     let typed = word.typed(&text, offset);
 
     if let Some(name_start) = variable_start(typed) {
@@ -269,21 +269,21 @@ struct Slot {
 }
 
 impl Slot {
-    fn at(text: &str, arg: Option<&ast::Arg>, offset: usize) -> Self {
+    /// The slot of `arg` at `offset`, or `None` when the cursor is outside its quotes: before
+    /// the opening one or after the closing one, where nothing can be inserted into it.
+    fn at(text: &str, arg: Option<&ast::Arg>, offset: usize) -> Option<Self> {
+        let empty = Self {
+            start: offset,
+            end:   offset,
+        };
         let Some(arg) = arg else {
-            return Self {
-                start: offset,
-                end:   offset,
-            };
+            return Some(empty);
         };
         let token = arg.token();
         let range = token.text_range();
         let (mut start, mut end) = (usize::from(range.start()), usize::from(range.end()));
         if offset < start || end < offset {
-            return Self {
-                start: offset,
-                end:   offset,
-            };
+            return Some(empty);
         }
         if token.kind() == SyntaxKind::QuotedString {
             let quote = text.get(start..=start).unwrap_or_default();
@@ -291,12 +291,11 @@ impl Slot {
             if end > start && text.get(end - 1..end) == Some(quote) {
                 end -= 1;
             }
+            if offset < start || end < offset {
+                return None;
+            }
         }
-        let start = start.min(offset);
-        Self {
-            start,
-            end: end.max(offset),
-        }
+        Some(Self { start, end })
     }
 
     fn typed<'t>(&self, text: &'t str, offset: usize) -> &'t str {
@@ -661,8 +660,10 @@ mod tests {
         let protocols = labels("http { ssl_protocols TLSv1.2 $0; }");
         assert!(protocols.contains(&"TLSv1.3".to_owned()));
         assert!(!protocols.contains(&"TLSv1.2".to_owned()));
-        // Inside quotes, the quotes stay.
+        // Inside quotes, the quotes stay; outside them, nothing goes into the argument.
         assert_eq!(at("http { gzip \"o$0\"; }").unwrap().0, "o");
+        assert_eq!(at("http { gzip $0\"on\"; }"), None);
+        assert_eq!(at("http { gzip \"on\"$0; }"), None);
         // Untyped and empty: nothing.
         assert_eq!(at("http { server_name $0 }"), None);
     }

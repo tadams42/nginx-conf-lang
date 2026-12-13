@@ -253,7 +253,9 @@ source states in machine-readable form, and the decisions on the cross-check rep
   `*_by_lua_file` ones in the module file), but not the URIs of `try_files` and `index` or the
   cookie paths of `proxy_cookie_path` and `userid_path`; `Flag` or `Enum` for the custom handlers
   that take only fixed words (`starttls`, `protocol`, `js_engine`, `least_time`, ...), each value
-  check confirmed by an oracle case except the nginx-acme, nginx-otel and Lua ones; and the
+  check confirmed by an oracle case except nginx-otel's, which the oracle has no image for. Not
+  for an obsolete directive nginx ignores whatever its value (`http2_push_preload`,
+  `lua_load_resty_core`, oracle cases too); and the
   `Options` of `listen` (http, stream, mail) and of `server` in `upstream`, NGINX Plus parameters
   left out. Those `Options` drive completion only: the value check doesn't read `Options`, so an
   unknown parameter is still not reported (D28).

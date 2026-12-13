@@ -345,6 +345,71 @@ status = "ok"
 messages = []
 
 [[case]]
+name = "custom handler, any value: http2_push_preload"  # obsolete: no kind, no value check
+context = "server"
+snippet = 'http2_push_preload maybe;'
+expect = "ok"
+
+[case.recorded]
+input = "0a276baff0dab1a2"
+version = "nginx/1.30.9"
+status = "ok"
+messages = ['[warn] the "http2_push_preload" directive is obsolete, ignored at snippet line 1']
+
+[[case]]
+name = "custom handler, fixed words: lua_code_cache"
+openresty = "1.31.9.1"
+context = "http"
+snippet = 'lua_code_cache maybe;'
+expect = "error"
+message = 'invalid value'
+
+[case.recorded]
+input = "b70e52dbf621ea29"
+version = "openresty/1.31.9.1"
+status = "error"
+messages = ['[emerg] invalid value "maybe" in "lua_code_cache" directive, it must be "on" or "off" at snippet line 1']
+
+[[case]]
+name = "custom handler, any value: lua_load_resty_core"  # deprecated, a no-op: no kind, no value check
+openresty = "1.31.9.1"
+context = "http"
+snippet = 'lua_load_resty_core maybe;'
+expect = "ok"
+
+[case.recorded]
+input = "8640edfc50552cb5"
+version = "openresty/1.31.9.1"
+status = "ok"
+messages = ["[warn] lua_load_resty_core is deprecated (the lua-resty-core library is required since ngx_lua v0.10.16) at snippet line 1"]
+
+[[case]]
+name = "custom handler, fixed words: common_name_in_csr"
+context = "acme-issuer"
+snippet = 'common_name_in_csr maybe;'
+expect = "error"
+message = 'invalid value'
+
+[case.recorded]
+input = "fc6bec6b67abc4e0"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] invalid value "maybe" in "common_name_in_csr" directive, it must be "on" or "off" at snippet line 1']
+
+[[case]]
+name = "custom handler, fixed words: acme ssl_verify"
+context = "acme-issuer"
+snippet = 'ssl_verify maybe;'
+expect = "error"
+message = 'invalid value'
+
+[case.recorded]
+input = "2f0bc19ea59337d0"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] invalid value "maybe" in "ssl_verify" directive, it must be "on" or "off" at snippet line 1']
+
+[[case]]
 name = "size: kilobytes"
 context = "http"
 snippet = 'client_body_buffer_size 16k;'

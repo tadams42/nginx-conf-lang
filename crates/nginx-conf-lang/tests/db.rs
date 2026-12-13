@@ -663,3 +663,15 @@ fn a_failed_module_file_adds_nothing() {
     let err = db.add_module_file(&twice).err().map(|e| e.to_string());
     assert!(err.is_some_and(|e| e.contains("exists already")));
 }
+
+/// `data/mime.types` is nginx's `conf/mime.types`, which `tests/corpus/vendor.py` vendors: a new
+/// vendoring run that changes it fails here until the copy follows.
+#[test]
+fn mime_types_are_nginx_s() {
+    let corpus = data_dir().join("../../../tests/corpus/nginx/mime.types");
+    assert_eq!(
+        read(&data_dir().join("mime.types")),
+        read(&corpus),
+        "copy tests/corpus/nginx/mime.types to crates/nginx-conf-lang/data/mime.types"
+    );
+}
