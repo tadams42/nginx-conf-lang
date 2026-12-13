@@ -159,7 +159,7 @@ impl Settings {
 }
 
 /// The errors of a settings file that can't be used, each as `PATH:LINE:COLUMN: error: message`.
-fn report_settings_file(path: &Path, loaded: &Result<Loaded, String>, reporter: &Reporter) {
+pub fn report_settings_file(path: &Path, loaded: &Result<Loaded, String>, reporter: &Reporter) {
     let name = path.display().to_string();
     match loaded {
         Err(message) => reporter.error(&name, message),
@@ -461,7 +461,7 @@ fn write_atomically(path: &Path, text: &str) -> io::Result<()> {
     Ok(())
 }
 
-struct Reporter {
+pub struct Reporter {
     quiet:        bool,
     color_stdout: bool,
     color_stderr: bool,
@@ -474,6 +474,16 @@ const BOLD: &str = "\x1b[1m";
 const RESET: &str = "\x1b[0m";
 
 impl Reporter {
+    /// A reporter of errors on stderr, for other commands: colored on a terminal unless
+    /// `NO_COLOR` is set.
+    pub fn for_errors() -> Self {
+        Self {
+            quiet:        false,
+            color_stdout: false,
+            color_stderr: use_color(Color::Auto, io::stderr().is_terminal()),
+        }
+    }
+
     /// `error`, in bold red if stderr gets color.
     fn error_label(&self) -> String {
         if self.color_stderr {
@@ -483,7 +493,7 @@ impl Reporter {
         }
     }
 
-    fn error(&self, name: &str, message: &str) {
+    pub fn error(&self, name: &str, message: &str) {
         let label = self.error_label();
         eprintln!("{name}: {label}: {message}");
     }

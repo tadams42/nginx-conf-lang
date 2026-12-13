@@ -61,6 +61,32 @@ nginx-conf check [OPTIONS] [PATH]...
 Exit codes: `0` nothing at or above the `--deny` severity, `1` diagnostics found, `2` usage or I/O
 error. In-file `# nginx-conf: allow(...)` comments apply as in the editor.
 
+What is checked: every file the roots reach, and nothing else (A112). A `PATH` is always a root,
+its context `main`, even when it is a snippet such as `conf.d/site.conf` (A113). Without `PATH`
+the roots come from the `roots` setting, else from the scan of the current directory for
+`nginx.conf` files; when none is found, or a named root is no file, `check` exits with `2`. A file
+no root reaches is not checked: the editor checks such a file alone, in its inferred context,
+once it is opened, but in CI a wrong inference would only be noise.
+
+What is printed: errors and warnings, and information and hints only when `--deny` is lowered to
+them (A111). The diagnostics are the editor's, from the same library code, sorted by file and
+position, files shown relative to the current directory (D92):
+
+- `human`: one line each, `PATH:LINE:COLUMN: severity[code]: message`, with what the related
+  places add folded into the message, as for an editor without related information. Line and
+  column count from 1, the column in characters, as `fmt`'s messages do. A count of what was
+  printed (`2 errors, 1 warning`) goes to stderr, so stdout stays one diagnostic per line.
+- `json`: one array of objects with `file`, `line`, `column`, `endLine`, `endColumn`,
+  `severity` (`error`, `warning`, `info`, `hint`), `code`, `message`, and `related`, a list of
+  objects with the same position keys and a `message`. Nothing on stderr.
+- `github`: one workflow command each, `::error`, `::warning`, or `::notice` for information and
+  hints, with `file`, `line`, `col`, `endLine`, `endColumn` and the title `nginx-conf <code>`.
+
+One settings object holds for the whole run (D93): the settings file's, with the flags over it.
+The local side of `--path-mapping` is relative to the current directory; the deployed side must
+be absolute, or `check` exits with `2`. A settings file with errors stops the run: its errors are
+printed at their positions, as `fmt` prints them, and `check` exits with `2`.
+
 `check` and `simulate` read the same `nginx-conf.json` the editor uses (A38,
 [language-server.md](language-server.md#project-settings-file-a38)), so CI and the editor agree
 without extra flags. Without `--config`, they look in the current directory and then walk up to the

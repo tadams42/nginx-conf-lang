@@ -108,12 +108,11 @@ fn help_subcommand_exits_0() {
 }
 
 #[test]
-fn subcommands_report_not_implemented() {
-    // `fmt` and `lsp` are implemented, see `tests/fmt.rs` and `tests/lsp.rs`.
-    for args in [&["check"][..], &["simulate", "http://example.com/"]] {
-        let out = run(args);
-        assert_eq!(out.status.code(), Some(2_i32), "{args:?}");
-        let stderr = String::from_utf8_lossy(&out.stderr);
-        assert!(stderr.contains("not implemented yet"), "{args:?}: {stderr}");
-    }
+fn simulate_reports_not_implemented() {
+    // `fmt`, `lsp` and `check` are implemented, see `tests/fmt.rs`, `tests/lsp.rs` and
+    // `tests/check.rs`.
+    let out = run(&["simulate", "http://example.com/"]);
+    assert_eq!(out.status.code(), Some(2_i32));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("not implemented yet"), "{stderr}");
 }

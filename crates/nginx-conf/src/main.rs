@@ -1,7 +1,8 @@
 //! `nginx-conf`: language server, formatter and checks for Nginx configuration files.
 //!
-//! The subcommands are described in `docs/design/cli.md`. `fmt` and `lsp` are implemented.
+//! The subcommands are described in `docs/design/cli.md`. All but `simulate` are implemented.
 
+mod check;
 mod disk;
 mod fmt;
 mod lsp;
@@ -56,10 +57,7 @@ enum Command {
     /// Format files, or stdin to stdout.
     Fmt(fmt::FmtArgs),
     /// Report diagnostics, for CI.
-    Check {
-        /// Root config files. Without any, roots are discovered from the current directory.
-        paths: Vec<PathBuf>,
-    },
+    Check(check::CheckArgs),
     /// Show which server and location handle a request.
     Simulate {
         /// The request URL, e.g. `https://api.example.com/v1/users/42?x=1`.
@@ -72,7 +70,7 @@ impl Command {
         match self {
             Self::Lsp { .. } => "lsp",
             Self::Fmt(_) => "fmt",
-            Self::Check { .. } => "check",
+            Self::Check(_) => "check",
             Self::Simulate { .. } => "simulate",
         }
     }
@@ -112,7 +110,8 @@ fn main() -> ExitCode {
         Command::Fmt(args) if args.version => return print_version(false),
         Command::Fmt(args) => return ExitCode::from(fmt::run(args).code()),
         Command::Lsp { log_file } => return lsp::run(log_file.as_deref()),
-        Command::Check { .. } | Command::Simulate { .. } => {}
+        Command::Check(args) => return ExitCode::from(check::run(args)),
+        Command::Simulate { .. } => {}
     }
     eprintln!("nginx-conf {}: not implemented yet", command.name());
     ExitCode::from(EXIT_USAGE)

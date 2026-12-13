@@ -21,9 +21,7 @@ use nginx_conf_lang::settings::Settings;
 use nginx_conf_lang::syntax::Parse;
 use nginx_conf_lang::text::Encoding;
 use nginx_conf_lang::workspace::fs::{FileSystem, ROOT_NAME};
-use nginx_conf_lang::workspace::{
-    Cache, ContextSource, FileContext, PathMappings, Problem, Scope, Workspace,
-};
+use nginx_conf_lang::workspace::{Cache, ContextSource, FileContext, Problem, Scope, Workspace};
 use serde::Serialize;
 
 use super::document::Positions;
@@ -318,64 +316,5 @@ impl Configurations<'_> {
             .copied()
             .chain(alone)
             .map(|(tree, symbols)| (tree, symbols))
-    }
-}
-
-/// The library's scope for a directory and its settings: relative `roots` and `pathMappings`
-/// values resolve against `dir`, and a leading `${workspaceFolder}` is `dir` too.
-/// (`nginx-conf.json` already resolved its own against its directory.)
-pub fn scope(dir: &Path, folder: bool, settings: &Settings) -> Scope {
-    let resolve = |path: &str| {
-        let path = path.strip_prefix("${workspaceFolder}").map_or_else(
-            || PathBuf::from(path),
-            |rest| dir.join(rest.trim_start_matches(['/', '\\'])),
-        );
-        dir.join(path)
-    };
-    Scope {
-        dir: dir.to_path_buf(),
-        roots: settings
-            .roots
-            .as_ref()
-            .filter(|r| !r.is_empty())
-            .map(|r| r.iter().map(|p| resolve(p)).collect()),
-        mappings: PathMappings::new(
-            settings
-                .path_mappings
-                .iter()
-                .flatten()
-                .map(|(deployed, local)| (PathBuf::from(deployed), resolve(local))),
-        ),
-        folder,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn editor_paths_resolve_against_the_folder() {
-        let settings: Settings = serde_json::from_value(serde_json::json!({
-            "roots": ["deploy/nginx.conf", "${workspaceFolder}/b/nginx.conf", "/abs/nginx.conf"],
-            "pathMappings": { "/etc/nginx": "${workspaceFolder}/deploy" },
-        }))
-        .unwrap();
-        let scope = scope(Path::new("/w"), true, &settings);
-        assert_eq!(
-            scope.roots.unwrap(),
-            [
-                PathBuf::from("/w/deploy/nginx.conf"),
-                PathBuf::from("/w/b/nginx.conf"),
-                PathBuf::from("/abs/nginx.conf"),
-            ]
-        );
-        assert_eq!(
-            scope.mappings.apply(Path::new("/etc/nginx/a.conf")),
-            (PathBuf::from("/w/deploy/a.conf"), true)
-        );
-        // An empty list discovers, like an unset one.
-        let empty: Settings = serde_json::from_value(serde_json::json!({ "roots": [] })).unwrap();
-        assert!(super::scope(Path::new("/w"), true, &empty).roots.is_none());
     }
 }

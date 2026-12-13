@@ -24,8 +24,8 @@ use serde::Serialize;
 
 use super::document::Positions;
 use super::uri::{dir_uri, parent_uri, uri_to_path};
-use super::workspace::{self, ContextStatus};
-use crate::project::{Loaded, Visit, load, walk_up};
+use super::workspace::ContextStatus;
+use crate::project::{Loaded, Visit, load, scope, walk_up};
 
 /// What the editor shows as the source of the diagnostics on the file.
 const SOURCE: &str = "nginx-conf";
@@ -258,7 +258,7 @@ impl Projects {
             .iter()
             .map(|folder| {
                 let settings = Settings::effective(loaded(&folder.path.join(FILE_NAME)), base);
-                workspace::scope(&folder.path, true, &settings)
+                scope(&folder.path, true, &settings)
             })
             .collect();
         let outside: HashSet<&PathBuf> = self
@@ -270,7 +270,7 @@ impl Projects {
         for path in outside {
             if let Some(dir) = path.parent() {
                 let settings = Settings::effective(loaded(path), base);
-                scopes.push(workspace::scope(dir, false, &settings));
+                scopes.push(scope(dir, false, &settings));
             }
         }
         scopes

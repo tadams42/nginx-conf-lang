@@ -1,0 +1,457 @@
+//! `nginx-conf check` (`cli.md`): the language server's diagnostics without an editor, for CI.
+//!
+//! The roots are the `PATH`s and `--root`s, each a main configuration whatever its name (A113),
+//! or else what the editor would find in the current directory: the `roots` setting, then the scan
+//! for `nginx.conf` files. Every file the roots reach is checked, and nothing else (A112). The
+//! diagnostics are the library's ([`Checked::diagnostics`]), so they are the editor's. Errors and
+//! warnings are printed, info and hints only when `--deny` asks for them (A111).
+
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+use std::ops::Range;
+use std::path::{Path, PathBuf};
+
+use clap::{Args, ValueEnum};
+use nginx_conf_lang::config::checked::Checked;
+use nginx_conf_lang::config::diagnostics::Diagnostic;
+use nginx_conf_lang::db::{Version, database};
+use nginx_conf_lang::settings::{Settings, Severity};
+use nginx_conf_lang::text::Lines;
+use nginx_conf_lang::workspace::{Cache, Scope, Workspace};
+use serde::Serialize;
+
+use crate::disk::Disk;
+use crate::fmt::{Reporter, report_settings_file};
+use crate::project::{self, Lookup, scope};
+
+/// Nothing at or above the `--deny` severity.
+const EXIT_CLEAN: u8 = 0;
+/// Diagnostics at or above the `--deny` severity.
+const EXIT_FOUND: u8 = 1;
+/// Usage or I/O error.
+const EXIT_USAGE: u8 = 2;
+
+/// The options of `nginx-conf check`.
+#[derive(Debug, Args)]
+pub struct CheckArgs {
+    /// Root config files. Without any, roots are discovered from the current directory.
+    #[arg(value_name = "PATH")]
+    paths:         Vec<PathBuf>,
+    /// A root config file, as PATH. Repeatable.
+    #[arg(long = "root", value_name = "FILE")]
+    roots:         Vec<PathBuf>,
+    /// The target nginx version (the `version` setting).
+    #[arg(long, value_name = "V")]
+    nginx_version: Option<Version>,
+    /// A deployed directory and the local one it maps to (the `pathMappings` setting).
+    /// Repeatable.
+    #[arg(long, value_name = "DEPLOYED=LOCAL")]
+    path_mapping:  Vec<String>,
+    /// Use this settings file instead of looking for nginx-conf.json.
+    #[arg(long, value_name = "FILE", conflicts_with = "no_config")]
+    config:        Option<PathBuf>,
+    /// Ignore any nginx-conf.json.
+    #[arg(long)]
+    no_config:     bool,
+    /// How to print the diagnostics.
+    #[arg(long, value_enum, default_value_t = Format::Human)]
+    format:        Format,
+    /// The lowest severity that fails the run.
+    #[arg(long, value_enum, default_value_t = Level::Error, value_name = "SEVERITY")]
+    deny:          Level,
+}
+
+/// `--format`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum Format {
+    /// `PATH:LINE:COLUMN: severity[code]: message`, one per line.
+    Human,
+    /// One JSON array of diagnostics.
+    Json,
+    /// GitHub Actions workflow commands, which annotate the lines.
+    Github,
+}
+
+/// `--deny`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum Level {
+    Error,
+    Warning,
+    Info,
+    Hint,
+}
+
+impl Level {
+    const fn severity(self) -> Severity {
+        match self {
+            Self::Error => Severity::Error,
+            Self::Warning => Severity::Warning,
+            Self::Info => Severity::Info,
+            Self::Hint => Severity::Hint,
+        }
+    }
+}
+
+/// How serious `severity` is, higher for worse. (`Severity` itself has no order.)
+const fn rank(severity: Severity) -> u8 {
+    match severity {
+        Severity::Hint => 0,
+        Severity::Info => 1,
+        Severity::Warning => 2,
+        Severity::Error => 3,
+    }
+}
+
+/// The word for `severity` in the human and JSON output.
+const fn word(severity: Severity) -> &'static str {
+    match severity {
+        Severity::Error => "error",
+        Severity::Warning => "warning",
+        Severity::Info => "info",
+        Severity::Hint => "hint",
+    }
+}
+
+/// A usage or I/O error, already worded.
+struct Usage(String, String);
+
+/// Runs `nginx-conf check` and returns its exit code.
+pub fn run(args: &CheckArgs) -> u8 {
+    let reporter = Reporter::for_errors();
+    match check(args, &reporter) {
+        Ok(code) => code,
+        Err(Usage(name, message)) => {
+            reporter.error(&name, &message);
+            EXIT_USAGE
+        }
+    }
+}
+
+fn check(args: &CheckArgs, reporter: &Reporter) -> Result<u8, Usage> {
+    let cwd = std::env::current_dir()
+        .map_err(|error| Usage("check".to_owned(), format!("no current directory: {error}")))?;
+    let Some(settings) = settings(args, &cwd, reporter)? else {
+        return Ok(EXIT_USAGE);
+    };
+
+    let given: Vec<PathBuf> = args
+        .paths
+        .iter()
+        .chain(&args.roots)
+        .map(|p| cwd.join(p))
+        .collect();
+    let scope = if given.is_empty() {
+        scope(&cwd, true, &settings)
+    } else {
+        Scope {
+            roots: Some(given),
+            ..scope(&cwd, true, &settings)
+        }
+    };
+
+    let db = database();
+    let disk = Disk::default();
+    let mut cache = Cache::default();
+    let workspace = Workspace::build(&disk, &mut cache.sources(&disk), db, &[scope], &[]);
+    if let Some(missing) = workspace.missing_roots().first() {
+        return Err(Usage(missing.display().to_string(), "no such file".to_owned()));
+    }
+    if workspace.graphs().is_empty() {
+        let message = format!(
+            "no {} found under {}; name the root files as PATH",
+            nginx_conf_lang::workspace::fs::ROOT_NAME,
+            cwd.display()
+        );
+        return Err(Usage("check".to_owned(), message));
+    }
+    let checked = Checked::build(&workspace, &mut cache.sources(&disk), db, &|_| settings.clone());
+
+    // Files are known by their resolved paths, so they are shown relative to the resolved
+    // current directory.
+    let base = std::fs::canonicalize(&cwd).unwrap_or(cwd);
+    let threshold = rank(args.deny.severity()).min(rank(Severity::Warning));
+    let mut report = Report::new(&base);
+    for path in workspace.reachable() {
+        let Some(parse) = cache.get(path) else {
+            continue;
+        };
+        let found: Vec<Diagnostic> = checked
+            .diagnostics(&workspace, db, path, parse, &settings)
+            .into_iter()
+            .filter(|d| rank(d.severity) >= threshold)
+            .collect();
+        if !found.is_empty() {
+            report.add(path, &parse.syntax().to_string(), found, &cache);
+        }
+    }
+
+    let failed = report
+        .shown
+        .iter()
+        .any(|d| rank(d.severity) >= rank(args.deny.severity()));
+    match args.format {
+        Format::Human => {
+            print!("{}", report.human());
+            if let Some(summary) = report.summary() {
+                eprintln!("{summary}");
+            }
+        }
+        Format::Json => println!("{}", report.json()),
+        Format::Github => print!("{}", report.github()),
+    }
+    Ok(if failed { EXIT_FOUND } else { EXIT_CLEAN })
+}
+
+/// The settings of the run: the settings file's, if one is used, with the flags over them. `None`
+/// when the settings file can't be used, after reporting why.
+fn settings(args: &CheckArgs, cwd: &Path, reporter: &Reporter) -> Result<Option<Settings>, Usage> {
+    let mut lookup = Lookup::default();
+    let loaded = if args.no_config {
+        None
+    } else if let Some(path) = &args.config {
+        let path = cwd.join(path);
+        let loaded = project::load(&path).map_err(|error| format!("can't read: {error}"));
+        Some((path, loaded))
+    } else {
+        lookup
+            .settings_for(cwd)
+            .map(|(path, loaded)| (path.to_path_buf(), loaded.clone()))
+    };
+    let file = match &loaded {
+        None => Settings::default(),
+        Some((path, loaded)) => {
+            let settings = loaded
+                .as_ref()
+                .ok()
+                .and_then(|loaded| loaded.file.settings.clone());
+            let Some(settings) = settings else {
+                report_settings_file(path, loaded, reporter);
+                return Ok(None);
+            };
+            settings
+        }
+    };
+
+    let mut mappings = BTreeMap::new();
+    for pair in &args.path_mapping {
+        let Some((deployed, local)) = pair.split_once('=') else {
+            let message = "a path mapping is DEPLOYED=LOCAL".to_owned();
+            return Err(Usage(format!("--path-mapping {pair}"), message));
+        };
+        if !Path::new(deployed).is_absolute() {
+            let message = "the deployed directory must be absolute".to_owned();
+            return Err(Usage(format!("--path-mapping {pair}"), message));
+        }
+        let local = cwd.join(local).to_string_lossy().into_owned();
+        mappings.insert(deployed.to_owned(), local);
+    }
+    let flags = Settings {
+        version: args.nginx_version,
+        path_mappings: (!mappings.is_empty()).then_some(mappings),
+        ..Settings::default()
+    };
+    Ok(Some(file.merge(flags)))
+}
+
+/// A diagnostic as printed.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Shown {
+    file:       String,
+    line:       u32,
+    column:     u32,
+    end_line:   u32,
+    end_column: u32,
+    #[serde(serialize_with = "severity_word")]
+    severity:   Severity,
+    code:       &'static str,
+    message:    String,
+    /// The message with what the related places add, for formats without them.
+    #[serde(skip)]
+    folded:     String,
+    related:    Vec<ShownRelated>,
+}
+
+/// A related place as printed.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ShownRelated {
+    file:       String,
+    line:       u32,
+    column:     u32,
+    end_line:   u32,
+    end_column: u32,
+    message:    String,
+}
+
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "the signature serde asks for"
+)]
+fn severity_word<S: serde::Serializer>(severity: &Severity, s: S) -> Result<S::Ok, S::Error> {
+    s.serialize_str(word(*severity))
+}
+
+/// The diagnostics to print, in order of file and position.
+struct Report<'a> {
+    base:  &'a Path,
+    shown: Vec<Shown>,
+}
+
+impl<'a> Report<'a> {
+    const fn new(base: &'a Path) -> Self {
+        Self {
+            base,
+            shown: Vec::new(),
+        }
+    }
+
+    /// `path` as shown: relative to the current directory when it is under it.
+    fn name(&self, path: &Path) -> String {
+        path.strip_prefix(self.base)
+            .unwrap_or(path)
+            .display()
+            .to_string()
+    }
+
+    /// Adds the diagnostics `found` in the file at `path`, whose text is `text`. The places they
+    /// relate to are looked up in `cache`.
+    fn add(&mut self, path: &Path, text: &str, found: Vec<Diagnostic>, cache: &Cache) {
+        let lines = Lines::new(text);
+        let span = |lines: &Lines<'_>, range: &Range<usize>| {
+            (lines.position(range.start), lines.position(range.end))
+        };
+        for d in found {
+            let (start, end) = span(&lines, &d.range);
+            let related = d
+                .related
+                .iter()
+                .filter_map(|r| {
+                    let (start, end) = if r.file == path {
+                        span(&lines, &r.range)
+                    } else {
+                        let other = cache.get(&r.file)?.syntax().to_string();
+                        span(&Lines::new(&other), &r.range)
+                    };
+                    Some(ShownRelated {
+                        file:       self.name(&r.file),
+                        line:       start.line,
+                        column:     start.column,
+                        end_line:   end.line,
+                        end_column: end.column,
+                        message:    r.message.clone(),
+                    })
+                })
+                .collect();
+            self.shown.push(Shown {
+                file: self.name(path),
+                line: start.line,
+                column: start.column,
+                end_line: end.line,
+                end_column: end.column,
+                severity: d.severity,
+                code: d.code.name(),
+                folded: d.message_with_related(),
+                message: d.message,
+                related,
+            });
+        }
+    }
+
+    /// `PATH:LINE:COLUMN: severity[code]: message` lines.
+    fn human(&self) -> String {
+        let mut out = String::new();
+        for d in &self.shown {
+            let _ = writeln!(
+                out,
+                "{}:{}:{}: {}[{}]: {}",
+                d.file,
+                d.line,
+                d.column,
+                word(d.severity),
+                d.code,
+                d.folded
+            );
+        }
+        out
+    }
+
+    /// How many of each severity were printed, `None` when nothing was.
+    fn summary(&self) -> Option<String> {
+        let parts: Vec<String> = [
+            (Severity::Error, "error", "errors"),
+            (Severity::Warning, "warning", "warnings"),
+            (Severity::Info, "info", "info"),
+            (Severity::Hint, "hint", "hints"),
+        ]
+        .into_iter()
+        .filter_map(|(severity, one, many)| {
+            let count = self.shown.iter().filter(|d| d.severity == severity).count();
+            match count {
+                0 => None,
+                1 => Some(format!("1 {one}")),
+                n => Some(format!("{n} {many}")),
+            }
+        })
+        .collect();
+        (!parts.is_empty()).then(|| parts.join(", "))
+    }
+
+    fn json(&self) -> String { serde_json::to_string_pretty(&self.shown).unwrap_or_default() }
+
+    /// `::error file=...,line=...::message` workflow commands. Info and hints are notices.
+    fn github(&self) -> String {
+        let mut out = String::new();
+        for d in &self.shown {
+            let command = match d.severity {
+                Severity::Error => "error",
+                Severity::Warning => "warning",
+                Severity::Info | Severity::Hint => "notice",
+            };
+            let _ = writeln!(
+                out,
+                "::{command} file={},line={},col={},endLine={},endColumn={},title={}::{}",
+                escape_property(&d.file),
+                d.line,
+                d.column,
+                d.end_line,
+                d.end_column,
+                escape_property(&format!("nginx-conf {}", d.code)),
+                escape_data(&d.folded)
+            );
+        }
+        out
+    }
+}
+
+/// A workflow command's message, escaped as the runner unescapes it.
+fn escape_data(text: &str) -> String {
+    text.replace('%', "%25")
+        .replace('\r', "%0D")
+        .replace('\n', "%0A")
+}
+
+/// A workflow command's property value, escaped as the runner unescapes it.
+fn escape_property(text: &str) -> String {
+    escape_data(text).replace(':', "%3A").replace(',', "%2C")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn workflow_commands_are_escaped() {
+        assert_eq!(escape_data("100% a\r\nb: c, d"), "100%25 a%0D%0Ab: c, d");
+        assert_eq!(escape_property("a:b,c%\n"), "a%3Ab%2Cc%25%0A");
+    }
+
+    #[test]
+    fn severities_rank_from_hint_to_error() {
+        let ranks: Vec<u8> = [Level::Hint, Level::Info, Level::Warning, Level::Error]
+            .into_iter()
+            .map(|level| rank(level.severity()))
+            .collect();
+        assert!(ranks.is_sorted() && ranks.windows(2).all(|w| w[0] != w[1]));
+    }
+}

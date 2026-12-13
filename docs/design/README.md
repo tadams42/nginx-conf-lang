@@ -236,3 +236,5 @@ the linked document, and the ones most worth a second look are repeated in
 | D89 | variables the docs miss      | `[[variable]]` entries in overlays only, each backed by the corpus or an oracle case                       | [directive-db.md](directive-db.md)               |
 | D90 | what rename refuses          | embedded variables and placeholders, with why; a new name the kind can't take                              | [language-server.md](language-server.md)         |
 | D91 | upstream in a URL            | only a host without a port uses an upstream: nginx rejects `upstream:port`                                 | [language-server.md](language-server.md)         |
+| D92 | `check` output               | human lines, related places folded in, a count on stderr; JSON positions from 1; info as GitHub notices    | [cli.md](cli.md)                                 |
+| D93 | `check` settings             | one object for the run, flags over the file; a mapping's local side relative to the current directory      | [cli.md](cli.md)                                 |

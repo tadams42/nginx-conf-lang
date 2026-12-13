@@ -1,0 +1,230 @@
+//! `nginx-conf check` end to end: the flags, formats and exit codes of `cli.md`.
+#![expect(
+    clippy::unwrap_used,
+    clippy::default_numeric_fallback,
+    reason = "tests"
+)]
+
+use std::fs;
+use std::path::Path;
+use std::process::{Command, Output};
+
+fn run(dir: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_nginx-conf"))
+        .arg("check")
+        .args(args)
+        .current_dir(dir)
+        .env("NO_COLOR", "1")
+        .output()
+        .unwrap()
+}
+
+fn code(output: &Output) -> i32 { output.status.code().unwrap() }
+
+fn stdout(output: &Output) -> String { String::from_utf8(output.stdout.clone()).unwrap() }
+
+fn stderr(output: &Output) -> String { String::from_utf8(output.stderr.clone()).unwrap() }
+
+/// A temporary directory with the given files, each `(relative path, contents)`. A `.git`
+/// directory stops the settings lookup there, so no file above the test leaks in.
+fn tree(files: &[(&str, &str)]) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir(dir.path().join(".git")).unwrap();
+    for (path, text) in files {
+        let path = dir.path().join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+    dir
+}
+
+const BROKEN: &str = "events {}\nhttp {\n  gzipp on;\n  include conf.d/*.conf;\n}\n";
+
+#[test]
+fn roots_are_discovered_and_what_they_reach_is_checked() {
+    let dir = tree(&[
+        ("nginx.conf", BROKEN),
+        ("conf.d/a.conf", "server { sendfile maybe; }\n"),
+        // No root reaches it: not checked (A112).
+        ("snippets/orphan.conf", "gzip a b c;\n"),
+    ]);
+    let output = run(dir.path(), &[]);
+    assert_eq!(code(&output), 1);
+    expect_test::expect![[r#"
+        conf.d/a.conf:1:19: error[invalid-value]: invalid value "maybe" in "sendfile" directive, it must be "on" or "off"
+        nginx.conf:3:3: error[unknown-directive]: unknown directive "gzipp", did you mean "gzip"?
+    "#]]
+    .assert_eq(&stdout(&output));
+    assert_eq!(stderr(&output), "2 errors\n");
+}
+
+#[test]
+fn a_clean_configuration_prints_nothing() {
+    let dir = tree(&[("nginx.conf", "events {}\nhttp {\n  gzip on;\n}\n")]);
+    let output = run(dir.path(), &[]);
+    assert_eq!(
+        (code(&output), stdout(&output), stderr(&output)),
+        (0, String::new(), String::new())
+    );
+}
+
+#[test]
+fn no_root_is_a_usage_error() {
+    let dir = tree(&[("conf.d/a.conf", "server {}\n")]);
+    let output = run(dir.path(), &[]);
+    assert_eq!(code(&output), 2);
+    assert!(
+        stderr(&output).contains("no nginx.conf found under"),
+        "{}",
+        stderr(&output)
+    );
+    let output = run(dir.path(), &["missing.conf"]);
+    assert_eq!(code(&output), 2);
+    assert!(
+        stderr(&output).contains("missing.conf: error: no such file"),
+        "{}",
+        stderr(&output)
+    );
+}
+
+#[test]
+fn paths_are_roots_whatever_their_name() {
+    // A113: a snippet named as PATH is a main configuration, so `server` is out of place.
+    let dir = tree(&[
+        ("main.conf", "events {}\n"),
+        ("conf.d/site.conf", "server { listen 80; }\n"),
+    ]);
+    let output = run(dir.path(), &["conf.d/site.conf"]);
+    assert_eq!(code(&output), 1);
+    assert!(stdout(&output).starts_with("conf.d/site.conf:1:1: error[wrong-context]"));
+    // `--root` is the same as PATH, and the two add up.
+    let output = run(dir.path(), &["--root", "main.conf"]);
+    assert_eq!((code(&output), stdout(&output)), (0, String::new()));
+    let output = run(dir.path(), &["main.conf", "--root", "conf.d/site.conf"]);
+    assert_eq!(code(&output), 1);
+}
+
+#[test]
+fn deny_sets_what_fails_and_what_is_printed() {
+    let dir = tree(&[(
+        "nginx.conf",
+        "events {}\nhttp {\n  server {\n    try_files $uri @gone;\n  }\n}\n# nginx-conf: allow(arity)\n",
+    )]);
+    // A warning is printed but doesn't fail the run; the hint isn't printed (A111).
+    let output = run(dir.path(), &[]);
+    assert_eq!(code(&output), 0);
+    expect_test::expect![[r#"
+        nginx.conf:4:20: warning[unknown-named-location]: named location "@gone" is not defined in this server
+    "#]]
+    .assert_eq(&stdout(&output));
+    assert_eq!(stderr(&output), "1 warning\n");
+    assert_eq!(code(&run(dir.path(), &["--deny", "warning"])), 1);
+    let output = run(dir.path(), &["--deny", "hint"]);
+    assert_eq!(code(&output), 1);
+    assert!(stdout(&output).contains("hint[unused-suppression]"));
+    assert_eq!(stderr(&output), "1 warning, 1 hint\n");
+}
+
+#[test]
+fn the_settings_file_is_read_and_flags_override_it() {
+    let dir = tree(&[
+        (
+            "nginx-conf.json",
+            r#"{ "diagnostics": { "disabled": ["unknown-directive"] } }"#,
+        ),
+        ("nginx.conf", BROKEN),
+        ("sub/x.txt", ""),
+    ]);
+    assert_eq!(code(&run(dir.path(), &[])), 0);
+    assert_eq!(code(&run(dir.path(), &["--no-config"])), 1);
+    // Found walking up from the current directory, so roots named from a subdirectory see it.
+    assert_eq!(code(&run(&dir.path().join("sub"), &["../nginx.conf"])), 0);
+    // `--config` names another file.
+    fs::write(dir.path().join("strict.json"), "{}").unwrap();
+    assert_eq!(code(&run(dir.path(), &["--config", "strict.json"])), 1);
+}
+
+#[test]
+fn a_broken_settings_file_stops_the_run() {
+    let dir = tree(&[
+        ("nginx-conf.json", "{ \"roots\": 1 }"),
+        ("nginx.conf", "events {}\n"),
+    ]);
+    let output = run(dir.path(), &[]);
+    assert_eq!(code(&output), 2);
+    assert!(stderr(&output).contains("nginx-conf.json:1:"), "{}", stderr(&output));
+    let output = run(dir.path(), &["--config", "none.json"]);
+    assert_eq!(code(&output), 2);
+    assert!(stderr(&output).contains("can't read"), "{}", stderr(&output));
+}
+
+#[test]
+fn path_mappings_map_absolute_includes() {
+    let dir = tree(&[
+        (
+            "nginx.conf",
+            "events {}\nhttp {\n  include /etc/nginx/conf.d/*.conf;\n}\n",
+        ),
+        ("deploy/conf.d/a.conf", "gzip maybe;\n"),
+    ]);
+    // Unmapped, the include reaches nothing and the hint saying so is below the threshold.
+    assert_eq!(code(&run(dir.path(), &[])), 0);
+    let output = run(dir.path(), &["--path-mapping", "/etc/nginx=deploy"]);
+    assert_eq!(code(&output), 1);
+    assert!(stdout(&output).starts_with("deploy/conf.d/a.conf:1:6: error[invalid-value]"));
+    let output = run(dir.path(), &["--path-mapping", "etc=deploy"]);
+    assert_eq!(code(&output), 2);
+    let output = run(dir.path(), &["--path-mapping", "/etc/nginx"]);
+    assert_eq!(code(&output), 2);
+}
+
+#[test]
+fn json_output_has_positions_and_related_places() {
+    let dir = tree(&[("nginx.conf", "events {}\nhttp {\n  gzip on;\n  gzip off;\n}\n")]);
+    let output = run(dir.path(), &["--format", "json"]);
+    assert_eq!(code(&output), 1);
+    let value: serde_json::Value = serde_json::from_str(&stdout(&output)).unwrap();
+    expect_test::expect![[r#"
+        [
+          {
+            "code": "duplicate",
+            "column": 3,
+            "endColumn": 7,
+            "endLine": 4,
+            "file": "nginx.conf",
+            "line": 4,
+            "message": "\"gzip\" directive is duplicate",
+            "related": [
+              {
+                "column": 3,
+                "endColumn": 7,
+                "endLine": 3,
+                "file": "nginx.conf",
+                "line": 3,
+                "message": "the first \"gzip\""
+              }
+            ],
+            "severity": "error"
+          }
+        ]"#]]
+    .assert_eq(&serde_json::to_string_pretty(&value).unwrap());
+    // No summary on stderr, and clean is an empty list.
+    assert_eq!(stderr(&output), "");
+    let dir = tree(&[("nginx.conf", "events {}\n")]);
+    assert_eq!(stdout(&run(dir.path(), &["--format", "json"])).trim(), "[]");
+}
+
+#[test]
+fn github_output_is_workflow_commands() {
+    let dir = tree(&[(
+        "nginx.conf",
+        "events {}\nhttp {\n  gzip on;\n  gzip off;\n  server { try_files $uri @gone; }\n}\n",
+    )]);
+    let output = run(dir.path(), &["--format", "github"]);
+    expect_test::expect![[r#"
+        ::error file=nginx.conf,line=4,col=3,endLine=4,endColumn=7,title=nginx-conf duplicate::"gzip" directive is duplicate (the first is at nginx.conf:3)
+        ::warning file=nginx.conf,line=5,col=27,endLine=5,endColumn=32,title=nginx-conf unknown-named-location::named location "@gone" is not defined in this server
+    "#]]
+    .assert_eq(&stdout(&output));
+    assert_eq!(stderr(&output), "");
+}
