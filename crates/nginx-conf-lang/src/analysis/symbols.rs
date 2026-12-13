@@ -20,7 +20,7 @@
 use std::ops::Range;
 
 use super::args::{IF_REGEX_OPERATORS, LOCATION_MODIFIERS, variables};
-use super::context::{Place, name, resolve};
+use super::context::{Place, name};
 use crate::db::{ArgKind, Context, ContextSet, Database, Directive, RefKind, TableKind};
 use crate::syntax::{SyntaxKind, ast};
 
@@ -133,14 +133,30 @@ pub struct Occurrence {
 /// its arguments are.
 #[must_use]
 pub fn occurrences(db: &Database, directive: &ast::Directive, place: Place) -> Vec<Occurrence> {
+    let name = name(directive).unwrap_or_default();
+    occurrences_named(db, directive, &name, place)
+}
+
+/// [`occurrences`] of a directive whose name, without quotes, is known to be `name`.
+#[must_use]
+pub fn occurrences_named(
+    db: &Database, directive: &ast::Directive, name: &str, place: Place,
+) -> Vec<Occurrence> {
     let mut found = Vec::new();
     match place {
-        Place::Table(TableKind::Map) => map_entry(directive, &mut found),
+        Place::Table(TableKind::Map) => map_entry(directive, name, &mut found),
         Place::Directives(contexts) => {
-            let entries = resolve(db, directive, contexts);
+            // Which of `server`'s entries a block makes it doesn't matter: neither names
+            // anything.
+            let entries: Vec<&Directive> = db
+                .named(name)
+                .iter()
+                .filter(|d| !d.contexts.intersection(contexts).is_empty())
+                .collect();
             if !entries.is_empty() {
                 Reader {
                     directive,
+                    name,
                     entries: &entries,
                 }
                 .scan(&mut found);
@@ -249,12 +265,13 @@ pub fn named_captures(text: &str) -> Vec<Range<usize>> {
     found
 }
 
-/// A `map` entry: its key may be a regex with named captures; its value refers to variables.
-fn map_entry(entry: &ast::Directive, found: &mut Vec<Occurrence>) {
+/// A `map` entry, whose key unquoted is `name`: its key may be a regex with named captures; its
+/// value refers to variables.
+fn map_entry(entry: &ast::Directive, name: &str, found: &mut Vec<Occurrence>) {
     let Some(key) = entry.name() else {
         return;
     };
-    if name(entry).as_deref() == Some("include") {
+    if name == "include" {
         return;
     }
     let key = key.token();
@@ -313,6 +330,7 @@ fn code_arg(name: &str) -> Option<usize> {
 /// One directive being read, with the database entries it can be.
 struct Reader<'a, 'd> {
     directive: &'a ast::Directive,
+    name:      &'a str,
     entries:   &'a [&'d Directive],
 }
 
@@ -323,11 +341,9 @@ impl Reader<'_, '_> {
     }
 
     fn scan(&self, found: &mut Vec<Occurrence>) {
-        let Some(directive_name) = name(self.directive) else {
-            return;
-        };
+        let directive_name = self.name;
         let args: Vec<ast::Arg> = self.directive.args().collect();
-        match directive_name.as_str() {
+        match directive_name {
             "location" => return location(&args, found),
             "geo" | "num_map" => {
                 if let Some((last, rest)) = args.split_last() {
@@ -342,9 +358,9 @@ impl Reader<'_, '_> {
             }
             _ => {}
         }
-        let tilde = TILDE_REGEX.contains(&directive_name.as_str());
-        let compiled = !NOT_COMPILED.contains(&directive_name.as_str());
-        let code = code_arg(&directive_name);
+        let tilde = TILDE_REGEX.contains(&directive_name);
+        let compiled = !NOT_COMPILED.contains(&directive_name);
+        let code = code_arg(directive_name);
         let mut regex_next = false;
         let last = args.len().saturating_sub(1);
         for (index, arg) in args.iter().enumerate() {
@@ -368,7 +384,7 @@ impl Reader<'_, '_> {
             }
             let named_location = (index == last
                 && index > 0
-                && matches!(directive_name.as_str(), "try_files" | "error_page"))
+                && matches!(directive_name, "try_files" | "error_page"))
                 || directive_name == "post_action";
             if named_location && unquoted.starts_with('@') {
                 if let Some(occurrence) =

@@ -11,6 +11,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use nginx_conf_lang::config::check::Checks;
+use nginx_conf_lang::config::symbols::Symbols;
 use nginx_conf_lang::config::tree::ConfigTree;
 use nginx_conf_lang::db::database;
 use nginx_conf_lang::settings::Settings;
@@ -115,9 +116,13 @@ fn main() {
         black_box(ConfigTree::build(&graph, &mut cache.sources(&fs), db));
     });
     let tree = ConfigTree::build(&graph, &mut cache.sources(&fs), db);
+    let (symbols_time, symbols_p90) = time(|| {
+        black_box(Symbols::build(&tree, db));
+    });
+    let symbols = Symbols::build(&tree, db);
     let (check_time, check_p90) = time(|| {
         let mut checks = Checks::new();
-        checks.add(&tree, db, &settings);
+        checks.add_with(&tree, &symbols, db, &settings);
         black_box(checks.finish());
     });
     let errors: usize = {
@@ -145,6 +150,7 @@ fn main() {
     println!("  parse one file        {edited:?} / {edited_p90:?}");
     println!("  include graph         {graph_time:?} / {graph_p90:?}");
     println!("  ConfigTree            {tree_time:?} / {tree_p90:?}");
+    println!("  symbols               {symbols_time:?} / {symbols_p90:?}");
     println!("  checks                {check_time:?} / {check_p90:?}");
     println!(
         "  rebuild after an edit {rebuild:?} / {rebuild_p90:?} ({:.3} ms per 1k lines)",

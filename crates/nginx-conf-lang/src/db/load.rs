@@ -501,6 +501,8 @@ impl Database {
     fn sort(&mut self) {
         self.directives
             .sort_by(|a, b| (&a.name, &a.module).cmp(&(&b.name, &b.module)));
+        self.variables
+            .sort_by(|a, b| (&a.name, &a.module).cmp(&(&b.name, &b.module)));
     }
 
     fn apply(&mut self, file: &DataFile<'_>, kind: FileKind) -> Result<(), LoadError> {
@@ -576,6 +578,7 @@ impl Database {
             doc: entry.doc,
             doc_url: entry.doc_url,
         });
+        self.sort();
         Ok(())
     }
 

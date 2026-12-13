@@ -16,7 +16,7 @@ use std::path::Path;
 
 use super::tree::{ConfigTree, FileId, NodeId};
 use crate::analysis::context::{Place, template};
-use crate::analysis::symbols::{Kind, Protocol, Role, occurrences};
+use crate::analysis::symbols::{Kind, Protocol, Role, occurrences_named};
 use crate::db::{Context, Database, Source};
 use crate::settings::Settings;
 
@@ -66,7 +66,7 @@ impl Symbols {
                 continue;
             };
             let start = table.symbols.len();
-            for occurrence in occurrences(db, &node.directive, node.place) {
+            for occurrence in occurrences_named(db, &node.directive, &node.name, node.place) {
                 let scope = match occurrence.kind {
                     Kind::NamedLocation => server(tree, id),
                     _ => None,

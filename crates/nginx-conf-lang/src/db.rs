@@ -121,7 +121,7 @@ impl Database {
         self.named(name).iter().find(|d| d.module == module)
     }
 
-    /// Every embedded variable and variable family.
+    /// Every embedded variable and variable family, sorted by name and module.
     #[must_use]
     pub fn variables(&self) -> &[Variable] { &self.variables }
 
@@ -130,10 +130,14 @@ impl Database {
     /// is one of it, as for nginx.
     #[must_use]
     pub fn variable(&self, name: &str) -> Vec<&Variable> {
+        let start = self.variables.partition_point(|v| v.name.as_str() < name);
         let exact: Vec<&Variable> = self
             .variables
+            .get(start..)
+            .unwrap_or_default()
             .iter()
-            .filter(|v| !v.prefix && v.name == name)
+            .take_while(|v| v.name == name)
+            .filter(|v| !v.prefix)
             .collect();
         if !exact.is_empty() {
             return exact;
