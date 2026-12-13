@@ -4,7 +4,7 @@
 //! Each `tests/fmt/<name>.in.conf` must format to `<name>.out.conf`, byte for byte. The name
 //! starts with the number of the rule in `formatter.md` it checks. Each output must also be a
 //! fixed point: formatting it again changes nothing. A fixture runs with the default options
-//! unless its name ends in options, each after `--`: `--tab`, `--indent-4`, `--width-80`.
+//! unless its name ends in options, each after `--`: `--tab`, `--indent-2`, `--width-80`.
 #![expect(clippy::unwrap_used, clippy::panic, reason = "tests")]
 
 use std::fs;
@@ -88,18 +88,18 @@ fn line_endings_follow_the_first_line_break() {
     // Rule 24: CRLF everywhere when the first line break is CRLF, LF otherwise.
     assert_eq!(
         format("http {\r\nsendfile on;\n}").unwrap(),
-        "http {\r\n  sendfile on;\r\n}\r\n"
+        "http {\r\n    sendfile on;\r\n}\r\n"
     );
     assert_eq!(
         format("http {\nsendfile on;\r\n}\r\n").unwrap(),
-        "http {\n  sendfile on;\n}\n"
+        "http {\n    sendfile on;\n}\n"
     );
     // A line break inside a token belongs to the token and is kept, and doesn't count.
     assert_eq!(format("\r\nset $a \"x\ny\";").unwrap(), "set $a \"x\ny\";\r\n");
     assert_eq!(format("set $a \"x\ny\";\r\n").unwrap(), "set $a \"x\ny\";\r\n");
     assert_eq!(
         format("http {\r\nreturn 200 \"a\nb\";\n}").unwrap(),
-        "http {\r\n  return 200 \"a\nb\";\r\n}\r\n"
+        "http {\r\n    return 200 \"a\nb\";\r\n}\r\n"
     );
 }
 
@@ -132,7 +132,7 @@ fn whitespace_inside_tokens_and_lua_bodies_is_kept() {
     // the indentation of the Lua lines changes (rule 38).
     let input = "http {\r\ncontent_by_lua_block {\r\n  a = 1  \r\n  b = 2\n  }\r\n\
                  return 200 \"x  \ny\";  \r\n}\r\n";
-    let output = "http {\r\n  content_by_lua_block {\r\n    a = 1  \r\n    b = 2\n  }\r\n  \
+    let output = "http {\r\n    content_by_lua_block {\r\n        a = 1  \r\n        b = 2\n    }\r\n    \
                   return 200 \"x  \ny\";\r\n}\r\n";
     assert_eq!(format(input).unwrap(), output);
     assert_eq!(format(output).unwrap(), output);
@@ -307,7 +307,7 @@ fn fmt_off_regions() {
     );
     // A `fmt on` after a statement, or inside a nested block, doesn't end the region.
     let input = "x {\n# nginx-conf: fmt off\na  b; # nginx-conf: fmt on\ny {\n# nginx-conf: fmt on\n}\n    # nginx-conf: fmt on\nc  d;\n}\n";
-    let output = "x {\n  # nginx-conf: fmt off\na  b; # nginx-conf: fmt on\ny {\n# nginx-conf: fmt on\n}\n  # nginx-conf: fmt on\n  c d;\n}\n";
+    let output = "x {\n    # nginx-conf: fmt off\na  b; # nginx-conf: fmt on\ny {\n# nginx-conf: fmt on\n}\n    # nginx-conf: fmt on\n    c d;\n}\n";
     assert_eq!(format(input).unwrap(), output);
     assert_eq!(format(output).unwrap(), output);
     // The region keeps its own line endings, the rest follows the file (rule 24).

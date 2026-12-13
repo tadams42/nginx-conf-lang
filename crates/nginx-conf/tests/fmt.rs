@@ -11,7 +11,7 @@ use std::path::Path;
 use std::process::{Command, Output, Stdio};
 
 const UGLY: &str = "http { sendfile on; }\n";
-const PRETTY: &str = "http {\n  sendfile on;\n}\n";
+const PRETTY: &str = "http {\n    sendfile on;\n}\n";
 
 fn run(dir: &Path, args: &[&str], stdin: &str) -> Output {
     let mut child = Command::new(env!("CARGO_BIN_EXE_nginx-conf"))
@@ -107,11 +107,11 @@ fn check_and_diff_on_stdin() {
     assert_eq!(code(&output), 1);
     assert_eq!(
         stdout(&output),
-        "--- <stdin>\n+++ <stdin>\n@@ -1 +1,3 @@\n-http { sendfile on; }\n+http {\n+  sendfile \
+        "--- <stdin>\n+++ <stdin>\n@@ -1 +1,3 @@\n-http { sendfile on; }\n+http {\n+    sendfile \
          on;\n+}\n"
     );
     let output = run(dir.path(), &["--diff", "--color", "always"], UGLY);
-    assert!(stdout(&output).contains("\x1b[32m+  sendfile on;\x1b[0m\n"));
+    assert!(stdout(&output).contains("\x1b[32m+    sendfile on;\x1b[0m\n"));
     // Not a terminal, so `auto` means no color.
     let output = run(dir.path(), &["--diff"], UGLY);
     assert!(!stdout(&output).contains('\x1b'));
@@ -287,8 +287,8 @@ fn option_flags_and_settings_files() {
     // The flags.
     let output = run(dir.path(), &["--indent-style", "tab", "--no-config"], UGLY);
     assert_eq!((code(&output), stdout(&output).as_str()), (0, tabs));
-    let output = run(dir.path(), &["--indent-width", "4", "--no-config"], UGLY);
-    assert_eq!(stdout(&output), "http {\n    sendfile on;\n}\n");
+    let output = run(dir.path(), &["--indent-width", "2", "--no-config"], UGLY);
+    assert_eq!(stdout(&output), "http {\n  sendfile on;\n}\n");
     for bad in [
         &["--indent-width", "0"][..],
         &["--indent-width", "9"][..],

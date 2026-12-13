@@ -119,8 +119,8 @@ fn formatting_replaces_the_whole_text_or_nothing() {
     assert_eq!(edits.len(), 1);
     // The end of the text, in UTF-16: the empty line 2.
     assert_eq!(edits[0].range.end, Position::new(2, 0));
-    assert_eq!(edits[0].new_text, "http {\n  sendfile on;\n}\n# 𝄞\n");
-    assert_eq!(format("http {\n  sendfile on;\n}\n"), Some(Vec::new()));
+    assert_eq!(edits[0].new_text, "http {\n    sendfile on;\n}\n# 𝄞\n");
+    assert_eq!(format("http {\n    sendfile on;\n}\n"), Some(Vec::new()));
     // Syntax errors: no edits and no error, the diagnostics tell.
     assert_eq!(format("http {"), None);
 }

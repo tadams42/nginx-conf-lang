@@ -234,7 +234,7 @@ fn diagnostics_follow_edits_and_formatting_works() {
     });
     let mut session = Session::start(&capabilities, &Value::Null, Value::Null);
 
-    session.open("http {\n  sendfile on;\n");
+    session.open("http {\n    sendfile on;\n");
     let published = session.diagnostics(URI);
     assert_eq!(published["version"], json!(1_i32));
     let diagnostics = published["diagnostics"].as_array().unwrap();

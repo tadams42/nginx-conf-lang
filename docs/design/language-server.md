@@ -555,7 +555,7 @@ logged and ignored, keeping the settings in effect (D46).
 | `lints.enable`               | bool     | `false` until lints ship |                                                              |
 | `checkPaths`                 | bool     | `false`                  | warn when files named by path arguments don't exist (A34)    |
 | `format.indentStyle`         | string   | `"space"`                | `space` or `tab` (A76)                                       |
-| `format.indentWidth`         | number   | `2`                      | spaces per level, or the columns a tab counts as             |
+| `format.indentWidth`         | number   | `4`                      | spaces per level, or the columns a tab counts as             |
 | `format.lineWidth`           | number   | `100`                    | the width directives wrap and comments reflow to             |
 
 The `format.*` keys are the formatter's only options (A76, [formatter.md](formatter.md)).

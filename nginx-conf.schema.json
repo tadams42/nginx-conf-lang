@@ -44,7 +44,7 @@
           "description": "What one level of indentation is made of. Not set: `space`."
         },
         "indentWidth": {
-          "description": "Spaces per level, or the columns a tab counts as, 1 to 8. Not set: 2.",
+          "description": "Spaces per level, or the columns a tab counts as, 1 to 8. Not set: 4.",
           "format": "uint",
           "maximum": 8,
           "minimum": 1,

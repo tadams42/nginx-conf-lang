@@ -75,7 +75,7 @@ pub struct Settings {
 pub struct FormatSettings {
     /// What one level of indentation is made of. Not set: `space`.
     pub indent_style: Option<IndentStyle>,
-    /// Spaces per level, or the columns a tab counts as, 1 to 8. Not set: 2.
+    /// Spaces per level, or the columns a tab counts as, 1 to 8. Not set: 4.
     #[serde(deserialize_with = "indent_width")]
     #[schemars(range(min = 1, max = 8))]
     pub indent_width: Option<usize>,
@@ -584,7 +584,7 @@ mod tests {
             effective.format.options(),
             Options {
                 indent_style: IndentStyle::Tab,
-                indent_width: 2,
+                indent_width: 4,
                 line_width:   80,
             }
         );

@@ -33,7 +33,7 @@ pub enum IndentStyle {
     Tab,
 }
 
-/// The formatter's options (`formatter.md`, A76). [`Options::default()`] is 2 spaces and 100
+/// The formatter's options (`formatter.md`, A76). [`Options::default()`] is 4 spaces and 100
 /// columns.
 ///
 /// The settings and the command line accept only [`Options::INDENT_WIDTHS`] and
@@ -70,7 +70,7 @@ impl Default for Options {
     fn default() -> Self {
         Self {
             indent_style: IndentStyle::Space,
-            indent_width: 2,
+            indent_width: 4,
             line_width:   100,
         }
     }
@@ -116,7 +116,7 @@ impl std::error::Error for FormatError {}
 /// let input = "http { sendfile on;   keepalive_timeout 65; }";
 /// assert_eq!(
 ///     format(input, &Options::default()).unwrap(),
-///     "http {\n  sendfile          on;\n  keepalive_timeout 65;\n}\n"
+///     "http {\n    sendfile          on;\n    keepalive_timeout 65;\n}\n"
 /// );
 /// let tabs = Options {
 ///     indent_style: IndentStyle::Tab,

@@ -8,11 +8,11 @@ no others (A76):
 | option        | values         | default | meaning                                                      |
 | ------------- | -------------- | ------- | ------------------------------------------------------------ |
 | `indentStyle` | `space`, `tab` | `space` | what one level of indentation is made of                     |
-| `indentWidth` | 1 to 8         | `2`     | spaces per level, or the columns a tab counts as (D54)       |
+| `indentWidth` | 1 to 8         | `4`     | spaces per level, or the columns a tab counts as (D54)       |
 | `lineWidth`   | 40 to 320      | `100`   | the width directives are wrapped to and comments reflowed to |
 
 Alignment, wrap style, blank lines and comment handling stay fixed. The rules below are written for
-the defaults: "one level" means one indentation unit (2 spaces, or a tab), and "100 columns" means
+the defaults: "one level" means one indentation unit (4 spaces, or a tab), and "100 columns" means
 the line width.
 
 Where the options come from (A77, A78):
@@ -59,28 +59,28 @@ Output:
 
 ```nginx
 http {
-  include           mime.types;
-  default_type      application/octet-stream;
-  sendfile          on;
-  keepalive_timeout 65;
-  # comment without space that is quite long and goes on and on, well past the one hundred character
-  # limit for sure
-  server {
-    listen      80;
-    server_name example.com
-      www.example.com
-      api.example.com
-      static.example.com
-      media.example.com
-      cdn.example.com;
-    location / {
-      try_files $uri $uri/ =404;
+    include           mime.types;
+    default_type      application/octet-stream;
+    sendfile          on;
+    keepalive_timeout 65;
+    # comment without space that is quite long and goes on and on, well past the one hundred
+    # character limit for sure
+    server {
+        listen      80;
+        server_name example.com
+            www.example.com
+            api.example.com
+            static.example.com
+            media.example.com
+            cdn.example.com;
+        location / {
+            try_files $uri $uri/ =404;
+        }
     }
-  }
-  map $http_upgrade $connection_upgrade {
-    default upgrade;
-    ''      close;
-  }
+    map $http_upgrade $connection_upgrade {
+        default upgrade;
+        ''      close;
+    }
 }
 ```
 
@@ -88,7 +88,7 @@ http {
 
 ### Indentation and structure
 
-1. Each block level indents by one level: 2 spaces by default (`indentStyle`, `indentWidth`). Top
+1. Each block level indents by one level: 4 spaces by default (`indentStyle`, `indentWidth`). Top
    level is column 0.
 2. One statement per line. `a; b;` on one line becomes two lines.
 3. `{` goes on the directive's line, after one space. `}` goes on its own line at the directive's
@@ -143,9 +143,9 @@ http {
 
 ```nginx
 log_format main
-  '$remote_addr - $remote_user [$time_local] "$request" '
-  '$status $body_bytes_sent "$http_referer" '
-  '"$http_user_agent" "$http_x_forwarded_for"';
+    '$remote_addr - $remote_user [$time_local] "$request" '
+    '$status $body_bytes_sent "$http_referer" '
+    '"$http_user_agent" "$http_x_forwarded_for"';
 ```
 
 ### Blank lines (D9)
