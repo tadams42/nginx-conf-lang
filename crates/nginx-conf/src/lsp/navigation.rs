@@ -17,9 +17,10 @@ use lsp_types::{
     WorkspaceEdit, WorkspaceSymbol, WorkspaceSymbolParams, WorkspaceSymbolResponse,
 };
 use nginx_conf_lang::analysis::args;
+use nginx_conf_lang::analysis::availability::embedded;
 use nginx_conf_lang::analysis::context::{Place, template};
 use nginx_conf_lang::analysis::symbols::{Kind, Protocol, Role};
-use nginx_conf_lang::config::symbols::{Key, Resolution, embedded};
+use nginx_conf_lang::config::symbols::{Key, Resolution};
 use nginx_conf_lang::config::tree::{ConfigTree, NodeId};
 use nginx_conf_lang::db::{Context, ContextSet};
 use nginx_conf_lang::syntax::SyntaxKind;
@@ -59,7 +60,9 @@ pub fn lookup(ctx: &Ctx<'_>, uri: &Uri, position: Position) -> Result<Lookup, Re
     let path = ctx.ws.path_of(uri);
     let offset = document.lines(ctx.encoding).offset(position);
     let here = path.unwrap_or_else(|| Path::new(""));
-    let configurations = ctx.ws.configurations(ctx.db, path, &document.parse);
+    let configurations = ctx
+        .ws
+        .configurations(ctx.db, path, &document.parse, ctx.settings);
     let mut under = Vec::new();
     let mut related: Vec<Hit> = Vec::new();
     for (tree, symbols) in configurations.iter() {
@@ -131,7 +134,9 @@ pub fn placeholders(ctx: &Ctx<'_>, uri: &Uri) -> Vec<Placeholder> {
         return found;
     };
     let protocol = Protocol::of(ContextSet::EMPTY.with(context)).unwrap_or(Protocol::Http);
-    let configurations = ctx.ws.configurations(ctx.db, Some(path), &document.parse);
+    let configurations = ctx
+        .ws
+        .configurations(ctx.db, Some(path), &document.parse, ctx.settings);
     let defined: std::collections::HashSet<&str> = configurations
         .iter()
         .flat_map(|(_, symbols)| {

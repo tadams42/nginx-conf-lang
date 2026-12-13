@@ -44,7 +44,9 @@ pub fn links(
         }
     }
 
-    if let Configurations::Roots(roots) = ctx.ws.configurations(ctx.db, Some(path), &document.parse)
+    if let Configurations::Roots(roots) =
+        ctx.ws
+            .configurations(ctx.db, Some(path), &document.parse, ctx.settings)
     {
         for (tree, _) in roots {
             let nodes = tree.nodes().filter(|(_, n)| tree.path(n.file) == path);

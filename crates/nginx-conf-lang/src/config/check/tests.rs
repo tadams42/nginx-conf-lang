@@ -444,7 +444,8 @@ fn named_locations_are_looked_up_in_their_server() {
 #[test]
 fn unknown_and_disabled_directives_may_define_variables() {
     let root = "events {}\nhttp {\n  server {\n    set_unescape_uri $x $arg_x;\n    \
-                set_by_lua_block $y { return 1 }\n    return 200 $x$y;\n  }\n}\n";
+                set_by_lua_block $y { return 1 }\n    more_set_headers $z;\n    \
+                return 200 $x$y$z;\n  }\n}\n";
     let mut fs = MemoryFs::new();
     fs.file("/w/nginx.conf", root);
     let mut cache = Cache::default();
@@ -461,7 +462,7 @@ fn unknown_and_disabled_directives_may_define_variables() {
         checks.add(&tree, database(), &settings);
     }
     let found = render(&checks.finish(), &[("/w/nginx.conf", root)]);
-    assert_eq!(found.len(), 2, "{found:#?}");
+    assert_eq!(found.len(), 3, "{found:#?}");
     assert!(found.iter().all(|f| f.contains("unknown-directive")), "{found:#?}");
 }
 

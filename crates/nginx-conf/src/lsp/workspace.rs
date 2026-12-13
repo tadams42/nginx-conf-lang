@@ -209,9 +209,9 @@ impl WorkspaceState {
 
     /// The resolved configurations the file at canonical path `path` (`None` for a document that
     /// is no local file), whose tree is `parse`, is part of: each root's that reaches it, or for a
-    /// file no root reaches, its own alone.
+    /// file no root reaches, its own alone, read under the file's `settings`.
     pub fn configurations(
-        &self, db: &Database, path: Option<&Path>, parse: &Parse,
+        &self, db: &Database, path: Option<&Path>, parse: &Parse, settings: &Settings,
     ) -> Configurations<'_> {
         let path = path.unwrap_or_else(|| Path::new(""));
         let roots: Vec<&(ConfigTree, Symbols)> = self
@@ -223,7 +223,7 @@ impl WorkspaceState {
         if roots.is_empty() {
             let top = self.model.file_context(db, path, parse).top;
             let tree = ConfigTree::single(path, parse, top, db);
-            let symbols = Symbols::build(&tree, db);
+            let symbols = Symbols::build(&tree, db, settings);
             Configurations::Alone(Box::new((tree, symbols)))
         } else {
             Configurations::Roots(roots)

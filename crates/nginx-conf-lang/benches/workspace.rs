@@ -117,9 +117,9 @@ fn main() {
     });
     let tree = ConfigTree::build(&graph, &mut cache.sources(&fs), db);
     let (symbols_time, symbols_p90) = time(|| {
-        black_box(Symbols::build(&tree, db));
+        black_box(Symbols::build(&tree, db, &Settings::default()));
     });
-    let symbols = Symbols::build(&tree, db);
+    let symbols = Symbols::build(&tree, db, &Settings::default());
     let (check_time, check_p90) = time(|| {
         let mut checks = Checks::new();
         checks.add_with(&tree, &symbols, db, &settings);

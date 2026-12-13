@@ -249,3 +249,4 @@ the linked document, and the ones most worth a second look are repeated in
 | D96 | signature parameters         | words of the syntax line, alternatives and bracket groups joined; the first line that fits is active       | [language-server.md](language-server.md)         |
 | D97 | numbered captures            | `$1` is not completed: nothing tracks which regex is in scope; named captures come from the symbol table   | [language-server.md](language-server.md)         |
 | D98 | argument completion items    | each replaces its part only (after `$`, `@`, `=`, the host, the last path component); library's order      | [language-server.md](language-server.md)         |
+| D99 | disabled module's variable   | unknown to all: diagnostics, tokens, hover; a disabled module's directive reads like an unknown one (A109) | [language-server.md](language-server.md)         |

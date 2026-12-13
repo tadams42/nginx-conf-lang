@@ -11,12 +11,12 @@ use lsp_types::{
     CompletionParams, CompletionResponse, CompletionTextEdit, Documentation, InsertTextFormat,
     MarkupContent, MarkupKind, TextEdit,
 };
-use nginx_conf_lang::analysis::availability::{offered, target_version};
+use nginx_conf_lang::analysis::availability::{offered, offered_variables, target_version};
 use nginx_conf_lang::analysis::completion::{Request, Want, WordKind, request};
 use nginx_conf_lang::analysis::context::{Place, name, place_at};
 use nginx_conf_lang::analysis::cursor::name_slot;
 use nginx_conf_lang::analysis::symbols::{Kind, Protocol};
-use nginx_conf_lang::db::{ContextSet, Database, Directive, Source};
+use nginx_conf_lang::db::{ContextSet, Database, Directive};
 use nginx_conf_lang::syntax::{SyntaxNode, ast};
 
 use super::document::Document;
@@ -172,7 +172,10 @@ fn names(
             }
         }
     };
-    match ctx.ws.configurations(ctx.db, path, &document.parse) {
+    match ctx
+        .ws
+        .configurations(ctx.db, path, &document.parse, ctx.settings)
+    {
         Configurations::Roots(roots) => {
             for (tree, symbols) in roots {
                 add(symbols.defined_names(tree, kind, protocol, lookup, at));
@@ -203,21 +206,7 @@ fn variables(
         })
         .collect();
     let mut seen: HashSet<String> = items.iter().map(|i| i.label.to_ascii_lowercase()).collect();
-    let mut embedded: Vec<&nginx_conf_lang::db::Variable> = ctx
-        .db
-        .variables()
-        .iter()
-        .filter(|v| Protocol::of_module(&v.module) == protocol)
-        .filter(|v| {
-            match &v.source {
-                Source::NginxOss => true,
-                Source::NginxPlus => false,
-                Source::ThirdParty(project) => ctx.settings.module_enabled(project),
-            }
-        })
-        .collect();
-    embedded.sort_by(|a, b| a.name.cmp(&b.name));
-    for variable in embedded {
+    for variable in offered_variables(ctx.db, ctx.settings, protocol) {
         if !seen.insert(variable.name.to_ascii_lowercase()) {
             continue;
         }

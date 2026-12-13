@@ -33,8 +33,9 @@ impl Checked {
         let mut trees = Vec::new();
         for graph in workspace.graphs() {
             let tree = ConfigTree::build(graph, sources, db);
-            let symbols = Symbols::build(&tree, db);
-            checks.add_with(&tree, &symbols, db, &settings_for(&tree.root));
+            let settings = settings_for(&tree.root);
+            let symbols = Symbols::build(&tree, db, &settings);
+            checks.add_with(&tree, &symbols, db, &settings);
             trees.push((tree, symbols));
         }
         Self {

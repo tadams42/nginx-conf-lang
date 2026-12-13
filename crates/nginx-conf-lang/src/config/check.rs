@@ -16,9 +16,10 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
-use super::symbols::{Key, Resolution, Symbols, embedded};
+use super::symbols::{Key, Resolution, Symbols};
 use super::tree::{ConfigTree, FileId, Node, NodeId};
 use crate::analysis::args::{unquote, variables};
+use crate::analysis::availability::{embedded, enabled};
 use crate::analysis::context::{self, Place, template};
 use crate::analysis::symbols::{Kind, Protocol, Role};
 use crate::code::Code;
@@ -121,7 +122,7 @@ impl Checks {
 
     /// Checks `tree` under `settings` (the settings of its root).
     pub fn add(&mut self, tree: &ConfigTree, db: &Database, settings: &Settings) {
-        self.add_with(tree, &Symbols::build(tree, db), db, settings);
+        self.add_with(tree, &Symbols::build(tree, db, settings), db, settings);
     }
 
     /// Checks `tree`, whose symbol table is `symbols`, under `settings` (the settings of its
@@ -532,13 +533,10 @@ impl<'a> Walk<'a> {
             let message = format!("\"{name}\" is an NGINX Plus directive, not in nginx");
             return Err((Some(Issue::new(at, Code::PlusOnly, message)), true));
         }
-        let enabled = |e: &&Directive| {
-            match &e.source {
-                Source::ThirdParty(project) => self.settings.module_enabled(project),
-                _ => true,
-            }
-        };
-        let found: Vec<&Directive> = entries.iter().filter(enabled).collect();
+        let found: Vec<&Directive> = entries
+            .iter()
+            .filter(|e| enabled(&e.source, self.settings))
+            .collect();
         if found.is_empty() {
             let project = entries
                 .iter()

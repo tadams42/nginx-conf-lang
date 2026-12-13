@@ -17,9 +17,11 @@ use lsp_types::{
 use nginx_conf_lang::analysis::args::{
     self, IF_OPERATORS, IF_REGEX_OPERATORS, LOCATION_MODIFIERS, looks_numeric,
 };
+use nginx_conf_lang::analysis::availability::embedded;
 use nginx_conf_lang::analysis::context::{Place, body_place, name};
 use nginx_conf_lang::analysis::symbols::{Kind, Protocol, Role, occurrences};
 use nginx_conf_lang::db::Database;
+use nginx_conf_lang::settings::Settings;
 use nginx_conf_lang::syntax::ast::{self, AstNode};
 use nginx_conf_lang::syntax::{SyntaxKind, SyntaxToken};
 use nginx_conf_lang::text::WideLines;
@@ -91,7 +93,12 @@ pub fn full(
         .into_iter()
         .map(|p| p.span.start)
         .collect();
-    let mut found = classify(ctx.db, &document.parse.tree(), ctx.top, &placeholders);
+    let env = Env {
+        db:           ctx.db,
+        settings:     ctx.settings,
+        placeholders: &placeholders,
+    };
+    let mut found = classify(&env, &document.parse.tree(), ctx.top);
     found.sort_by_key(|t| t.range.start);
     let data = encode(&found, &lines);
     Ok(Some(SemanticTokensResult::Tokens(SemanticTokens {
@@ -112,9 +119,15 @@ fn span(token: &SyntaxToken) -> Range<usize> {
     usize::from(token.text_range().start())..usize::from(token.text_range().end())
 }
 
-fn classify(
-    db: &Database, file: &ast::SourceFile, top: Place, placeholders: &HashSet<usize>,
-) -> Vec<Classified> {
+/// What classifying reads besides the tree: the database, the document's settings (which modules
+/// are on) and where the placeholders start.
+struct Env<'a> {
+    db:           &'a Database,
+    settings:     &'a Settings,
+    placeholders: &'a HashSet<usize>,
+}
+
+fn classify(env: &Env<'_>, file: &ast::SourceFile, top: Place) -> Vec<Classified> {
     let mut found = Vec::new();
     for element in file.syntax().descendants_with_tokens() {
         if let Some(token) = element
@@ -128,15 +141,15 @@ fn classify(
         Place::Directives(contexts) => Protocol::of(contexts).unwrap_or(Protocol::Http),
         Place::Table(_) | Place::Raw => Protocol::Http,
     };
-    level(db, file.directives(), top, protocol, placeholders, &mut found);
+    level(env, file.directives(), top, protocol, &mut found);
     found
 }
 
 /// Classifies the directives of one level, which is `place`, and the levels inside them. A table's
 /// entries are of the `protocol` of the block holding them.
 fn level(
-    db: &Database, directives: impl Iterator<Item = ast::Directive>, place: Place,
-    protocol: Protocol, placeholders: &HashSet<usize>, found: &mut Vec<Classified>,
+    env: &Env<'_>, directives: impl Iterator<Item = ast::Directive>, place: Place,
+    protocol: Protocol, found: &mut Vec<Classified>,
 ) {
     let protocol = match place {
         Place::Directives(contexts) => Protocol::of(contexts).unwrap_or(protocol),
@@ -145,15 +158,14 @@ fn level(
     for directive in directives {
         let marks = Marks {
             definitions: HashSet::new(),
-            placeholders,
             protocol,
         };
-        classify_directive(db, &directive, place, marks, found);
+        classify_directive(env, &directive, place, marks, found);
         let (Some(block), Place::Directives(contexts)) = (directive.block(), place) else {
             continue;
         };
-        let inner = body_place(db, &directive, contexts);
-        level(db, block.directives(), inner, protocol, placeholders, found);
+        let inner = body_place(env.db, &directive, contexts);
+        level(env, block.directives(), inner, protocol, found);
     }
 }
 
@@ -167,22 +179,21 @@ fn push(found: &mut Vec<Classified>, range: Range<usize>, kind: Type, modifiers:
     }
 }
 
-/// What a directive's variables are: where the ones it defines and the placeholders start, and
-/// whose embedded variables they may be.
-struct Marks<'a> {
-    definitions:  HashSet<usize>,
-    placeholders: &'a HashSet<usize>,
-    protocol:     Protocol,
+/// What a directive's variables are: where the ones it defines start, and whose embedded
+/// variables they may be.
+struct Marks {
+    definitions: HashSet<usize>,
+    protocol:    Protocol,
 }
 
 /// Classifies a directive's name and arguments, which is in `place`. In a table the name is an
 /// entry's key, which gets no token.
 fn classify_directive(
-    db: &Database, directive: &ast::Directive, place: Place, mut marks: Marks<'_>,
+    env: &Env<'_>, directive: &ast::Directive, place: Place, mut marks: Marks,
     found: &mut Vec<Classified>,
 ) {
     let in_table = matches!(place, Place::Table(_));
-    for occurrence in occurrences(db, directive, place) {
+    for occurrence in occurrences(env.db, env.settings, directive, place) {
         let definition = occurrence.role == Role::Definition;
         match occurrence.kind {
             Kind::Upstream | Kind::NamedLocation => {
@@ -199,7 +210,7 @@ fn classify_directive(
     let (Some(name_node), Some(directive_name)) = (directive.name(), name(directive)) else {
         return;
     };
-    let entries = db.named(&directive_name);
+    let entries = env.db.named(&directive_name);
     let block = directive.block().is_some() || directive.raw_block().is_some();
     let kind = match (entries.is_empty(), block) {
         (true, _) => Type::UnknownDirective,
@@ -242,7 +253,7 @@ fn classify_directive(
         match token.kind() {
             SyntaxKind::QuotedString => {
                 let mut at = range.start;
-                for (variable, kind, modifiers) in variables(db, text, range.start, &marks) {
+                for (variable, kind, modifiers) in variables(env, text, range.start, &marks) {
                     push(at..variable.start, Type::String, 0);
                     at = variable.end;
                     push(variable, kind, modifiers);
@@ -254,7 +265,7 @@ fn classify_directive(
             }
             SyntaxKind::Word if looks_numeric(text) => push(range, Type::Number, 0),
             SyntaxKind::Word => {
-                for (variable, kind, modifiers) in variables(db, text, range.start, &marks) {
+                for (variable, kind, modifiers) in variables(env, text, range.start, &marks) {
                     push(variable, kind, modifiers);
                 }
             }
@@ -267,20 +278,17 @@ fn classify_directive(
 /// placeholder is a `macro`; an embedded variable gets `defaultLibrary`, a definition
 /// `declaration`.
 fn variables(
-    db: &Database, text: &str, base: usize, marks: &Marks<'_>,
+    env: &Env<'_>, text: &str, base: usize, marks: &Marks,
 ) -> Vec<(Range<usize>, Type, u32)> {
     args::variables(text, base)
         .into_iter()
         .map(|v| {
-            if marks.placeholders.contains(&v.range.start) {
+            if env.placeholders.contains(&v.range.start) {
                 return (v.range, Type::Macro, 0);
             }
             let mut modifiers = 0;
-            let embedded = db
-                .variable(&v.name.to_ascii_lowercase())
-                .iter()
-                .any(|e| Protocol::of_module(&e.module) == marks.protocol);
-            if embedded {
+            let name = v.name.to_ascii_lowercase();
+            if embedded(env.db, env.settings, marks.protocol, &name) {
                 modifiers |= DEFAULT_LIBRARY;
             }
             if marks.definitions.contains(&v.range.start) {
@@ -341,7 +349,14 @@ mod tests {
     fn tokens(text: &str) -> Vec<String> {
         let file = parse(text).tree();
         let top = Place::Directives(file_contexts(database(), &file));
-        let mut found = classify(database(), &file, top, &HashSet::new());
+        let settings = Settings::default();
+        let placeholders = HashSet::new();
+        let env = Env {
+            db:           database(),
+            settings:     &settings,
+            placeholders: &placeholders,
+        };
+        let mut found = classify(&env, &file, top);
         found.sort_by_key(|t| t.range.start);
         found
             .iter()
@@ -469,7 +484,14 @@ mod tests {
         let text = "listen ${NGINX_PORT};";
         let file = parse(text).tree();
         let top = Place::Directives(file_contexts(database(), &file));
-        let found = classify(database(), &file, top, &HashSet::from([7]));
+        let settings = Settings::default();
+        let placeholders = HashSet::from([7]);
+        let env = Env {
+            db:           database(),
+            settings:     &settings,
+            placeholders: &placeholders,
+        };
+        let found = classify(&env, &file, top);
         assert!(
             found
                 .iter()
@@ -483,7 +505,14 @@ mod tests {
         let lines = WideLines::new(text, nginx_conf_lang::text::Encoding::Utf16);
         let file = parse(text).tree();
         let top = Place::Directives(file_contexts(database(), &file));
-        let mut found = classify(database(), &file, top, &HashSet::new());
+        let settings = Settings::default();
+        let placeholders = HashSet::new();
+        let env = Env {
+            db:           database(),
+            settings:     &settings,
+            placeholders: &placeholders,
+        };
+        let mut found = classify(&env, &file, top);
         found.sort_by_key(|t| t.range.start);
         let data = encode(&found, &lines);
         let simple: Vec<(u32, u32, u32)> = data

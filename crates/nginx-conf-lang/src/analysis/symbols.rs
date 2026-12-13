@@ -20,8 +20,10 @@
 use std::ops::Range;
 
 use super::args::{IF_REGEX_OPERATORS, LOCATION_MODIFIERS, variables};
+use super::availability::enabled;
 use super::context::{Place, name};
 use crate::db::{ArgKind, Context, ContextSet, Database, Directive, RefKind, TableKind};
+use crate::settings::Settings;
 use crate::syntax::{SyntaxKind, ast};
 
 /// The configurations whose names are apart: a variable or upstream of `http` is unknown to
@@ -129,18 +131,21 @@ pub struct Occurrence {
 
 /// The names `directive` defines and refers to, in `place`. A table entry's key (`map`'s) may
 /// define named captures, and a `map` value refers to variables; other table entries hold no
-/// names. In a directive the database doesn't know, every argument that is a whole `$name`
-/// counts as defining that variable (A109), and nothing else is read.
+/// names. In a directive the database doesn't know, or whose modules `settings` leaves out, every
+/// argument that is a whole `$name` counts as defining that variable (A109), and nothing else is
+/// read.
 #[must_use]
-pub fn occurrences(db: &Database, directive: &ast::Directive, place: Place) -> Vec<Occurrence> {
+pub fn occurrences(
+    db: &Database, settings: &Settings, directive: &ast::Directive, place: Place,
+) -> Vec<Occurrence> {
     let name = name(directive).unwrap_or_default();
-    occurrences_named(db, directive, &name, place)
+    occurrences_named(db, settings, directive, &name, place)
 }
 
 /// [`occurrences`] of a directive whose name, without quotes, is known to be `name`.
 #[must_use]
 pub fn occurrences_named(
-    db: &Database, directive: &ast::Directive, name: &str, place: Place,
+    db: &Database, settings: &Settings, directive: &ast::Directive, name: &str, place: Place,
 ) -> Vec<Occurrence> {
     let mut found = Vec::new();
     match place {
@@ -148,9 +153,14 @@ pub fn occurrences_named(
         Place::Directives(contexts) => {
             // Which of `server`'s entries a block makes it doesn't matter: neither names
             // anything.
-            let known = db.named(name);
+            let known: Vec<&Directive> = db
+                .named(name)
+                .iter()
+                .filter(|d| enabled(&d.source, settings))
+                .collect();
             let entries: Vec<&Directive> = known
                 .iter()
+                .copied()
                 .filter(|d| !d.contexts.intersection(contexts).is_empty())
                 .collect();
             if known.is_empty() {
@@ -671,7 +681,7 @@ mod tests {
             .collect();
         stack.reverse();
         while let Some((directive, place)) = stack.pop() {
-            for o in occurrences(db, &directive, place) {
+            for o in occurrences(db, &Settings::default(), &directive, place) {
                 let role = match o.role {
                     Role::Definition => "def",
                     Role::Reference => "ref",

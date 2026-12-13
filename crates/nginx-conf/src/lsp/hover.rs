@@ -7,10 +7,10 @@ use std::fmt::Write as _;
 
 use lsp_server::ResponseError;
 use lsp_types::{Hover, HoverContents, HoverParams, MarkupContent, MarkupKind};
-use nginx_conf_lang::analysis::availability::target_version;
+use nginx_conf_lang::analysis::availability::{embedded_entries, target_version};
 use nginx_conf_lang::analysis::context::{Place, name, place_at, resolve};
 use nginx_conf_lang::analysis::cursor::name_at;
-use nginx_conf_lang::analysis::symbols::{Kind, Protocol, Role};
+use nginx_conf_lang::analysis::symbols::{Kind, Role};
 use nginx_conf_lang::config::symbols::Resolution;
 use nginx_conf_lang::db::{Directive, Version};
 
@@ -126,12 +126,7 @@ const MAX_DEFINITIONS: usize = 5;
 /// The documentation of the embedded variable `hit` names, of its protocol.
 fn embedded(ctx: &Ctx<'_>, hit: &Hit) -> String {
     let mut text = format!("```nginx\n${}\n```", hit.name);
-    for variable in ctx
-        .db
-        .variable(&hit.key.name)
-        .into_iter()
-        .filter(|v| Protocol::of_module(&v.module) == hit.key.protocol)
-    {
+    for variable in embedded_entries(ctx.db, ctx.settings, hit.key.protocol, &hit.key.name) {
         let _ = write!(text, "\n\n**Module:** `{}`", variable.module);
         if let Some(doc) = &variable.doc {
             let _ = write!(text, "\n\n{doc}");

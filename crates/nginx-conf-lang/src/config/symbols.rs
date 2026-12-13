@@ -15,9 +15,10 @@ use std::ops::Range;
 use std::path::Path;
 
 use super::tree::{ConfigTree, FileId, NodeId};
+use crate::analysis::availability::embedded;
 use crate::analysis::context::{Place, template};
 use crate::analysis::symbols::{Kind, Protocol, Role, occurrences_named};
-use crate::db::{Context, Database, Source};
+use crate::db::{Context, Database};
 use crate::settings::Settings;
 
 /// What makes two names the same name.
@@ -57,16 +58,18 @@ pub struct Symbols {
 }
 
 impl Symbols {
-    /// The names in `tree`'s directives.
+    /// The names in `tree`'s directives, read with the modules `settings` enables.
     #[must_use]
-    pub fn build(tree: &ConfigTree, db: &Database) -> Self {
+    pub fn build(tree: &ConfigTree, db: &Database, settings: &Settings) -> Self {
         let mut table = Self::default();
         for (id, node) in tree.nodes() {
             let Some(protocol) = protocol(tree, id) else {
                 continue;
             };
             let start = table.symbols.len();
-            for occurrence in occurrences_named(db, &node.directive, &node.name, node.place) {
+            for occurrence in
+                occurrences_named(db, settings, &node.directive, &node.name, node.place)
+            {
                 let scope = match occurrence.kind {
                     Kind::NamedLocation => server(tree, id),
                     _ => None,
@@ -217,19 +220,6 @@ pub enum Resolution {
     Unknown,
 }
 
-/// Whether `name` (lowercased) is an embedded variable of `protocol`, of a module `settings`
-/// enable.
-#[must_use]
-pub fn embedded(db: &Database, settings: &Settings, protocol: Protocol, name: &str) -> bool {
-    db.variable(name).iter().any(|v| {
-        let enabled = match &v.source {
-            Source::ThirdParty(project) => settings.module_enabled(project),
-            _ => true,
-        };
-        enabled && Protocol::of_module(&v.module) == protocol
-    })
-}
-
 /// The protocol of the node `id`: of its own place, or for a table entry, of the block it is
 /// in.
 fn protocol(tree: &ConfigTree, id: NodeId) -> Option<Protocol> {
@@ -282,7 +272,7 @@ mod tests {
         let workspace = Workspace::build(&fs, &mut cache.sources(&fs), database(), &[scope], &[]);
         let graph = &workspace.graphs()[0];
         let tree = ConfigTree::build(graph, &mut cache.sources(&fs), database());
-        let symbols = Symbols::build(&tree, database());
+        let symbols = Symbols::build(&tree, database(), &Settings::default());
         (tree, symbols)
     }
 

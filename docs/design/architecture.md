@@ -69,12 +69,13 @@ Feature handlers (completion, hover, ...) live there too and build `lsp-types` v
 directly. rust-analyzer has an extra LSP-agnostic `ide` layer because it serves many front ends.
 This project has one, so that layer would be conversion code with nothing to show for it.
 
-What a handler knows about nginx rather than about the protocol still goes into `analysis`
-(A81): which directives the target version and the enabled modules offer
-(`analysis::availability`), what argument words are (`analysis::args`: operators, numbers,
-variable references), and what a position points at (`analysis::cursor`). A handler only picks
-from those and builds `lsp-types` values, so `check` and later features reuse the rules. The
-binary uses `rowan` types only through the re-exports in `syntax`.
+What a handler knows about nginx rather than about the protocol still goes into `analysis` (A81):
+which directives and variables the target version and the enabled modules offer
+(`analysis::availability`, the one place that decides whether a module is on), what argument words
+are (`analysis::args`: operators, numbers, variable references), and what a position points at
+(`analysis::cursor`). A handler only picks from those and builds `lsp-types` values, so `check` and
+later features reuse the rules. The binary uses `rowan` types only through the re-exports in
+`syntax`.
 
 ## Data flow
 
