@@ -166,8 +166,8 @@ looked up in each, and what they find is merged, each place once (A107).
 
 - an `include` without a glob opens the file the include graph found for it, path mappings
   applied, so a missing file or a file no root reaches gets none;
-- an absolute `Path` argument (in the directive database, so far `access_log` and the
-  `*_cache_path` directives) opens the file it names, through the path mappings of each root
+- an absolute `Path` argument (in the directive database, every argument naming a file or
+  directory on disk, A114) opens the file it names, through the path mappings of each root
   reaching the document, when that file exists. A relative one gets none: nginx resolves it
   against its compiled-in prefix (`ngx_conf_full_name(cycle, name, 0)`, `/usr/share/nginx` on
   Debian), not against the configuration's directory as it does for `include`. A value with a

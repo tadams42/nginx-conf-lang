@@ -154,7 +154,12 @@ fn check(args: &CheckArgs, reporter: &Reporter) -> Result<u8, Usage> {
     let mut cache = Cache::default();
     let workspace = Workspace::build(&disk, &mut cache.sources(&disk), db, &[scope], &[]);
     if let Some(missing) = workspace.missing_roots().first() {
-        return Err(Usage(missing.display().to_string(), "no such file".to_owned()));
+        let why = if missing.is_dir() {
+            "a directory, not a file"
+        } else {
+            "no such file"
+        };
+        return Err(Usage(missing.display().to_string(), why.to_owned()));
     }
     if workspace.graphs().is_empty() {
         let message = format!(

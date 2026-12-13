@@ -93,6 +93,13 @@ fn no_root_is_a_usage_error() {
         "{}",
         stderr(&output)
     );
+    let output = run(dir.path(), &["conf.d"]);
+    assert_eq!(code(&output), 2);
+    assert!(
+        stderr(&output).contains("conf.d: error: a directory, not a file"),
+        "{}",
+        stderr(&output)
+    );
 }
 
 #[test]
