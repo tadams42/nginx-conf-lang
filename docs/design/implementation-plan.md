@@ -150,11 +150,11 @@ Update the status column at the end of each session.
 | S12 | symbol tables, goto, references, rename                          | M5      | S11        | done   |
 | S13 | `check`, document links, signature help, quick fixes             | M5      | S12        | done   |
 | S21 | argument completion                                              | M5      | S13        | done   |
-| S22 | include refactorings, `willRenameFiles`                          | M5      | S21        | todo   |
-| S14 | versions, effective values, custom views, regex validation       | M6      | S22        | todo   |
-| S15 | request simulator                                                | M7      | S11        | todo   |
-| S16 | pitfall lints                                                    | M8      | S14        | todo   |
-| S17 | more modules, `extraDirectives`, scheduled `gen-db`              | M9      | S5         | todo   |
+| S22 | include refactorings, `willRenameFiles`                          | M6      | S21        | todo   |
+| S14 | versions, effective values, custom views, regex validation       | M7      | S22        | todo   |
+| S15 | request simulator                                                | M8      | S11        | todo   |
+| S16 | pitfall lints                                                    | M9      | S14        | todo   |
+| S17 | more modules, `extraDirectives`, scheduled `gen-db`              | M10     | S5         | todo   |
 
 After S9 and X1 comes the **dogfooding checkpoint**: install the extension, use it on real
 configurations for a while, and let what hurts most reorder S10 to S17.
@@ -326,7 +326,7 @@ a root with an unresolved include) and `unknown-named-location` (named locations
 `server`). The server keeps the tables from each rebuild: goto definition (include targets
 too), references, `prepareRename` and rename over every root reaching the file (A107),
 workspace symbols, variable hover, the `function` and `macro` tokens. The rest of M5 is split
-three ways (A110): S13, S21 and S22.
+three ways (A110): S13, S21 and S22, and S22 later became M6 of its own (A119).
 
 **S13. `check`, links, signature help, quick fixes.** Docs: `roadmap.md` (M5), `cli.md`
 (`nginx-conf check`), `language-server.md` (the capabilities rows for document links, signature
@@ -348,7 +348,7 @@ arguments (the slot handlers through `handler-args.toml`, and the `args.toml` ov
 list which rows the data supports, and bring the gaps (more `Path`, `Enum` or `Ref` kinds) to the
 user before adding overlays. (Done: A114 to A117.)
 
-**S22. Include refactorings.** Docs: `language-server.md` ("Refactorings"), `workspace-model.md`
+**S22. Include refactorings.** Docs: `roadmap.md` (M6), `language-server.md` ("Refactorings"), `workspace-model.md`
 (roots, path mappings).
 Extract to include, inline include, and `workspace/willRenameFiles`, each one `WorkspaceEdit`,
 with tests over in-memory trees.

@@ -73,11 +73,16 @@ The formatter is useful on its own, so this can be released before the server ex
 - variable hover: the docs of embedded variables (already in `nginx.json`), the defining lines of
   user-defined ones
 - document links, signature help, code actions for the M4 diagnostics
-- include refactorings: extract a block to an include file, inline an include, rewrite `include`
-  paths when a file is renamed or moved (`workspace/willRenameFiles`) (A70)
 - `nginx-conf check`
 
-## M6. Depth
+## M6. Include refactorings
+
+Split from M5, so that M5 could close and be reviewed without it (A119).
+
+- extract a block to an include file, inline an include, rewrite `include` paths when a file is
+  renamed or moved (`workspace/willRenameFiles`) (A70)
+
+## M7. Depth
 
 - target-version setting and version diagnostics
 - effective-value hover and inlay hints
@@ -85,7 +90,7 @@ The formatter is useful on its own, so this can be released before the server ex
 - regex validation (PCRE dialect)
 - closing-brace inlay hints
 
-## M7. Request simulator
+## M8. Request simulator
 
 - server and location selection as specified in [language-server.md](language-server.md), with
   tests checked against real nginx
@@ -93,13 +98,13 @@ The formatter is useful on its own, so this can be released before the server ex
 - version 2: following `rewrite ... last` and `try_files` to named locations
 - `unreachable-location` diagnostic, built on the location-selection code (A69)
 
-## M8. Pitfall lints (A8)
+## M9. Pitfall lints (A8)
 
 - lint framework (per-lint enable and severity)
 - the first set from [language-server.md](language-server.md), including the gixy-ng checks
   adopted in A68 and `inherit-dropped` for every array-replace directive
 
-## M9. More modules
+## M10. More modules
 
 - remaining third-party modules from [directive-db.md](directive-db.md)
 - `extraDirectives` for user modules

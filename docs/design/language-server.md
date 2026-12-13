@@ -236,7 +236,7 @@ How the checks run (M4: `unknown-directive`, `plus-only`, `wrong-context`, `bloc
 - **Names.** `unknown-directive` suggests a known name at most two edits away, preferring one
   allowed here (D84). A directive whose modules the `modules` setting leaves out is unknown too;
   one only NGINX Plus has is `plus-only`. A directive removed before the target version is the
-  `version` diagnostic's (M6), not unknown (D79).
+  `version` diagnostic's (M7), not unknown (D79).
 - **Values** follow the slot handlers: `on`/`off` and enums in any case, sizes with `k`, `m` or
   `g`, times as numbers with falling units (`1h30m`, `500ms`, a last bare number), numbers as
   digits. The database doesn't tell a size from an offset or seconds from milliseconds, and a

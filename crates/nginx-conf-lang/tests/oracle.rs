@@ -441,7 +441,7 @@ fn checks_agree_with_cases() {
     // Where the checks knowingly accept what nginx rejects: the database doesn't tell size from
     // offset slots, plain sizes from complex ones, or seconds from milliseconds; it knows no
     // value kind for handlers of their own (`worker_processes`); and a removed directive is the
-    // `version` diagnostic's (M6), not an unknown one.
+    // `version` diagnostic's (M7), not an unknown one.
     const LENIENT: [&str; 8] = [
         "size: gigabytes",
         "size: a variable",

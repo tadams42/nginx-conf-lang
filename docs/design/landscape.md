@@ -102,9 +102,9 @@ Adopted (2026-12-12):
 | #   | addition                                                                                   | milestone | where                                                   |
 | --- | ------------------------------------------------------------------------------------------ | --------- | ------------------------------------------------------- |
 | A67 | Docker templates: envsubst placeholders are not unknown variables, context from the suffix | M4        | [workspace-model.md](workspace-model.md)                |
-| A68 | `inherit-dropped` for every array-replace directive, six lints adopted from gixy-ng        | M8        | [language-server.md](language-server.md), pitfall lints |
-| A69 | `unreachable-location`, provable cases only                                                | M7        | [language-server.md](language-server.md), diagnostics   |
-| A70 | include refactorings: extract, inline, `include` paths rewritten on file renames           | M5        | [language-server.md](language-server.md), refactorings  |
+| A68 | `inherit-dropped` for every array-replace directive, six lints adopted from gixy-ng        | M9        | [language-server.md](language-server.md), pitfall lints |
+| A69 | `unreachable-location`, provable cases only                                                | M8        | [language-server.md](language-server.md), diagnostics   |
+| A70 | include refactorings: extract, inline, `include` paths rewritten on file renames           | M6        | [language-server.md](language-server.md), refactorings  |
 | A76 | formatter options: indent style, indent width, line width (prettier-plugin-nginx)          | M4        | [formatter.md](formatter.md)                            |
 | A79 | Lua bodies shifted with their block (prettier-plugin-nginx)                                | M4        | [formatter.md](formatter.md), rule 38                   |
 
