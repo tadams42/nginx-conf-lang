@@ -438,3 +438,29 @@ fn named_locations_are_looked_up_in_their_server() {
     let root = "events {}\nhttp {\n  error_page 404 @x;\n  server { location @x { } }\n}\n";
     assert!(check_root(&[("nginx.conf", root)]).is_empty());
 }
+
+/// A109: a `$name` argument of a directive the database doesn't know, or of a disabled module's,
+/// defines the variable, so its uses get no error beyond `unknown-directive`.
+#[test]
+fn unknown_and_disabled_directives_may_define_variables() {
+    let root = "events {}\nhttp {\n  server {\n    set_unescape_uri $x $arg_x;\n    \
+                set_by_lua_block $y { return 1 }\n    return 200 $x$y;\n  }\n}\n";
+    let mut fs = MemoryFs::new();
+    fs.file("/w/nginx.conf", root);
+    let mut cache = Cache::default();
+    let scope = Scope {
+        dir: PathBuf::from("/w"),
+        folder: true,
+        ..Scope::default()
+    };
+    let workspace = Workspace::build(&fs, &mut cache.sources(&fs), database(), &[scope], &[]);
+    let settings: Settings = serde_json::from_value(serde_json::json!({ "modules": [] })).unwrap();
+    let mut checks = Checks::new();
+    for graph in workspace.graphs() {
+        let tree = ConfigTree::build(graph, &mut cache.sources(&fs), database());
+        checks.add(&tree, database(), &settings);
+    }
+    let found = render(&checks.finish(), &[("/w/nginx.conf", root)]);
+    assert_eq!(found.len(), 2, "{found:#?}");
+    assert!(found.iter().all(|f| f.contains("unknown-directive")), "{found:#?}");
+}

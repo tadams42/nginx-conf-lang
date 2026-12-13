@@ -129,8 +129,8 @@ pub struct Occurrence {
 
 /// The names `directive` defines and refers to, in `place`. A table entry's key (`map`'s) may
 /// define named captures, and a `map` value refers to variables; other table entries hold no
-/// names. A directive the database doesn't know holds none either, since nothing tells what
-/// its arguments are.
+/// names. In a directive the database doesn't know, every argument that is a whole `$name`
+/// counts as defining that variable (A109), and nothing else is read.
 #[must_use]
 pub fn occurrences(db: &Database, directive: &ast::Directive, place: Place) -> Vec<Occurrence> {
     let name = name(directive).unwrap_or_default();
@@ -148,12 +148,18 @@ pub fn occurrences_named(
         Place::Directives(contexts) => {
             // Which of `server`'s entries a block makes it doesn't matter: neither names
             // anything.
-            let entries: Vec<&Directive> = db
-                .named(name)
+            let known = db.named(name);
+            let entries: Vec<&Directive> = known
                 .iter()
                 .filter(|d| !d.contexts.intersection(contexts).is_empty())
                 .collect();
-            if !entries.is_empty() {
+            if known.is_empty() {
+                // Nothing tells what its arguments are, but a `$name` argument may well define
+                // the variable (A109): its uses shouldn't add an error to `unknown-directive`.
+                for arg in directive.args() {
+                    found.extend(variable_def(&arg.token()));
+                }
+            } else if !entries.is_empty() {
                 Reader {
                     directive,
                     name,
@@ -695,6 +701,18 @@ mod tests {
              } }\n",
             Context::Http,
         ));
+    }
+
+    #[test]
+    fn an_unknown_directive_may_define_variables() {
+        expect_test::expect![[r#"
+            [
+                "def Variable x \"x\"",
+            ]
+        "#]]
+        .assert_debug_eq(&found("set_unescape_uri $x \"a$y\";\n", Context::HttpLocation));
+        // A known directive out of place is not unknown: its arguments define nothing.
+        assert!(found("return 200 $x;\n", Context::Http).is_empty());
     }
 
     #[test]

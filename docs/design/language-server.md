@@ -215,7 +215,8 @@ How the checks run (M4: `unknown-directive`, `plus-only`, `wrong-context`, `bloc
 - **Names used** (M5: `unknown-variable`, `unknown-named-location`) come after a directive's one
   diagnostic, as nginx checks variables once the whole configuration is read. They read the root's
   symbol table (`config::symbols`): a variable is known if anything in the protocol's configuration
-  defines it (`set`, `map`, `geo`, a named capture in any regex, `set_by_lua*`, ...) or it is
+  defines it (`set`, `map`, `geo`, a named capture in any regex, `set_by_lua*`, ..., and any whole
+  `$name` argument of a directive the database doesn't know or whose module is off, A109) or it is
   embedded in that protocol (http's `$host` is unknown in `stream`), whatever its case; `$1` is a
   capture, never unknown. `$` in a regex, a table's key, a `location`, Lua or Perl code (D87) or a
   directive that compiles nothing (`server_name`, `error_log`) is text. A named location is looked

@@ -143,6 +143,7 @@ the linked document, and the ones most worth a second look are repeated in
 | A106 | where names go unchecked             | no `unknown-variable` in a file no root reaches, nor in a root with an include naming no readable file or no mapping (language-server.md, 2026-12-13)                 |
 | A107 | rename reach                         | every root reaching the file, duplicates dropped; references list the same (language-server.md, 2026-12-13)                                                           |
 | A108 | S12 scope                            | workspace symbols, variable hover, `function`/`macro` tokens and `unknown-named-location` join S12; the include refactorings go to S13 (2026-12-13)                   |
+| A109 | unknown definers                     | a whole `$name` argument of an unknown or disabled directive defines it: one error, not one per use (language-server.md, 2026-12-13)                                  |
 
 ### Default (overrule freely)
 
