@@ -102,8 +102,59 @@ struct Hop {
 /// How a [`Site`] is named in messages, `nginx.conf:3 → a.conf:2`, and where its `include`s are.
 #[derive(Debug, Clone)]
 struct Label {
-    text:    String,
+    /// The file and line of each `include`, outermost first; none for a root.
+    places:  Vec<(PathBuf, usize)>,
     related: Vec<Related>,
+}
+
+impl Label {
+    /// The label's text, paths relative to `base`.
+    fn text(&self, base: &Path) -> String {
+        if self.places.is_empty() {
+            return "as the root".to_owned();
+        }
+        self.places
+            .iter()
+            .map(|(file, line)| {
+                let shown = file.strip_prefix(base).unwrap_or(file);
+                format!("{}:{line}", shown.display())
+            })
+            .collect::<Vec<_>>()
+            .join(" → ")
+    }
+}
+
+/// A finding still gathering sites, with the name it suggests (`did you mean`) and the fix that
+/// writes it, kept only while every configuration suggests the same.
+#[derive(Debug)]
+struct Pending {
+    finding: Finding,
+    hint:    Option<Box<Hint>>,
+    sites:   BTreeSet<Site>,
+}
+
+/// A suggested name and the fix that writes it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Hint {
+    name: String,
+    fix:  Fix,
+}
+
+/// The deepest directory holding every one of `dirs`.
+fn common_dir<'p>(dirs: impl IntoIterator<Item = &'p PathBuf>) -> PathBuf {
+    let mut dirs = dirs.into_iter();
+    let Some(first) = dirs.next() else {
+        return PathBuf::new();
+    };
+    let mut common = first.clone();
+    for dir in dirs {
+        while !dir.starts_with(&common) {
+            if !common.pop() {
+                break;
+            }
+        }
+    }
+    common
 }
 
 /// The diagnostics of one or more [`ConfigTree`]s, gathered per file.
@@ -113,7 +164,10 @@ pub struct Checks {
     instances: HashMap<PathBuf, BTreeSet<Site>>,
     labels:    HashMap<Site, Label>,
     /// Each finding with the sites it was found at.
-    found:     BTreeMap<FindingKey, (Finding, BTreeSet<Site>)>,
+    found:     BTreeMap<FindingKey, Pending>,
+    /// The directories of the roots checked, which labels are shown relative to the common
+    /// directory of.
+    dirs:      BTreeSet<PathBuf>,
 }
 
 impl Checks {
@@ -143,11 +197,14 @@ impl Checks {
             met: HashSet::new(),
         };
         walk.checks
+            .dirs
+            .insert(tree.root.parent().map_or_default(Path::to_path_buf));
+        walk.checks
             .labels
             .entry(Site::Root(tree.root.clone()))
             .or_insert_with(|| {
                 Label {
-                    text:    "as the root".to_owned(),
+                    places:  Vec::new(),
                     related: Vec::new(),
                 }
             });
@@ -170,14 +227,24 @@ impl Checks {
     #[must_use]
     pub fn finish(self) -> HashMap<PathBuf, Vec<Finding>> {
         let mut out: HashMap<PathBuf, Vec<Finding>> = HashMap::new();
-        for (mut finding, sites) in self.found.into_values() {
+        let base = common_dir(&self.dirs);
+        for pending in self.found.into_values() {
+            let Pending {
+                mut finding,
+                hint,
+                sites,
+            } = pending;
+            if let Some(hint) = hint {
+                finding.message = format!("{}, did you mean \"{}\"?", finding.message, hint.name);
+                finding.fixes.insert(0, hint.fix);
+            }
             let everywhere = self
                 .instances
                 .get(&finding.file)
                 .is_none_or(|all| sites.is_superset(all));
             if !everywhere {
                 let labels: Vec<&Label> = sites.iter().filter_map(|s| self.labels.get(s)).collect();
-                let names: Vec<&str> = labels.iter().map(|l| l.text.as_str()).collect();
+                let names: Vec<String> = labels.iter().map(|l| l.text(&base)).collect();
                 let names = names.join(", ");
                 if sites.iter().all(|s| matches!(s, Site::Include(_))) {
                     finding.message = format!("{} (when included from {names})", finding.message);
@@ -204,7 +271,7 @@ struct Walk<'a> {
     checks:   &'a mut Checks,
     /// The names the tree defines and uses.
     symbols:  &'a Symbols,
-    /// The root's directory, which paths in messages are shown relative to.
+    /// The root's directory, which paths in this root's messages are shown relative to.
     base:     PathBuf,
     /// Every directive name, sorted, for "did you mean".
     names:    Option<Vec<&'a str>>,
@@ -270,6 +337,9 @@ struct Issue {
     message: String,
     related: Vec<Related>,
     fixes:   Vec<Fix>,
+    /// A name it suggests, which depends on the configuration: added to the message and the
+    /// fixes only where every configuration agrees.
+    hint:    Option<Box<Hint>>,
 }
 
 impl Issue {
@@ -280,7 +350,18 @@ impl Issue {
             message,
             related: Vec::new(),
             fixes: Vec::new(),
+            hint: None,
         }
+    }
+
+    /// With `did you mean "name"?` and the fix that replaces `range` with `name`.
+    fn with_suggestion(mut self, range: Range<usize>, name: &str) -> Self {
+        let title = format!("Change to \"{name}\"");
+        self.hint = Some(Box::new(Hint {
+            name: name.to_owned(),
+            fix:  Fix::replace(title, range, name.to_owned()),
+        }));
+        self
     }
 
     /// With the fix that replaces `range` with `text`.
@@ -291,7 +372,8 @@ impl Issue {
     }
 }
 
-/// A finding by file, range, code and message, which a file in several places finds once.
+/// A finding by file, range, code and message (without a suggested name), which a file in
+/// several places finds once.
 type FindingKey = (PathBuf, usize, usize, Code, String);
 
 impl<'a> Walk<'a> {
@@ -349,16 +431,11 @@ impl<'a> Walk<'a> {
             }
             .unwrap_or_else(|| {
                 Label {
-                    text:    String::new(),
+                    places:  Vec::new(),
                     related: Vec::new(),
                 }
             });
-            let text = self.shown(&file, node);
-            label.text = if label.text.is_empty() {
-                text
-            } else {
-                format!("{} → {text}", label.text)
-            };
+            label.places.push((file.clone(), line_of(node)));
             label.related.push(Related {
                 file,
                 range: node.name_range(),
@@ -372,19 +449,11 @@ impl<'a> Walk<'a> {
         self.includes.insert(include, id);
     }
 
-    /// Where `node`, in `file`, is, as messages show it: `conf.d/a.conf:3`, relative to the root's
-    /// directory.
+    /// Where `node`, in `file`, is, as a message shows it: `conf.d/a.conf:3`, relative to the
+    /// root's directory.
     fn shown(&self, file: &Path, node: &Node) -> String {
-        let start = node.range().start;
-        let root = node.directive.syntax().ancestors().last();
-        let line = root.map_or(1, |root| {
-            let text = root.text().to_string();
-            text.get(..start)
-                .map_or(0, |before| before.matches('\n').count())
-                + 1
-        });
         let shown = file.strip_prefix(&self.base).unwrap_or(file);
-        format!("{}:{line}", shown.display())
+        format!("{}:{}", shown.display(), line_of(node))
     }
 
     fn report(&mut self, node: &Node, issue: Issue, site: SiteId) {
@@ -401,9 +470,10 @@ impl<'a> Walk<'a> {
             issue.code,
             issue.message.clone(),
         );
+        let hint = issue.hint.clone();
         let entry = self.checks.found.entry(key).or_insert_with(|| {
-            (
-                Finding {
+            Pending {
+                finding: Finding {
                     file,
                     range: issue.range,
                     code: issue.code,
@@ -411,10 +481,15 @@ impl<'a> Walk<'a> {
                     related: issue.related,
                     fixes: issue.fixes,
                 },
-                BTreeSet::new(),
-            )
+                hint:    issue.hint,
+                sites:   BTreeSet::new(),
+            }
         });
-        entry.1.insert(site);
+        if entry.hint != hint {
+            // Configurations that suggest different names, or only some of them one: none.
+            entry.hint = None;
+        }
+        entry.sites.insert(site);
     }
 
     /// Checks one directive, and says whether the directives of its block get checked too: not
@@ -468,14 +543,11 @@ impl<'a> Walk<'a> {
             let issue = match symbol.key.kind {
                 Kind::Variable => {
                     let name = &symbol.name;
-                    if let Some(close) = self.suggest_variable(&symbol.key) {
-                        let message =
-                            format!("unknown \"{name}\" variable, did you mean \"{close}\"?");
-                        Issue::new(symbol.span.clone(), Code::UnknownVariable, message)
-                            .with_change(symbol.range.clone(), &close)
-                    } else {
-                        let message = format!("unknown \"{name}\" variable");
-                        Issue::new(symbol.span.clone(), Code::UnknownVariable, message)
+                    let message = format!("unknown \"{name}\" variable");
+                    let issue = Issue::new(symbol.span.clone(), Code::UnknownVariable, message);
+                    match self.suggest_variable(&symbol.key) {
+                        Some(close) => issue.with_suggestion(symbol.range.clone(), &close),
+                        None => issue,
                     }
                 }
                 Kind::NamedLocation => {
@@ -519,13 +591,14 @@ impl<'a> Walk<'a> {
         let at = shape.name.clone();
         let entries = self.db.named(name);
         if entries.is_empty() {
-            let issue = if let Some(close) = self.suggest(name, contexts) {
-                let message = format!("unknown directive \"{name}\", did you mean \"{close}\"?");
-                let close = close.to_owned();
-                Issue::new(at.clone(), Code::UnknownDirective, message).with_change(at, &close)
-            } else {
-                let message = format!("unknown directive \"{name}\"");
-                Issue::new(at, Code::UnknownDirective, message)
+            let message = format!("unknown directive \"{name}\"");
+            let issue = Issue::new(at.clone(), Code::UnknownDirective, message);
+            let issue = match self.suggest(name, contexts) {
+                Some(close) => {
+                    let close = close.to_owned();
+                    issue.with_suggestion(at, &close)
+                }
+                None => issue,
             };
             return Err((Some(issue), false));
         }
@@ -927,3 +1000,15 @@ fn edit_distance(a: &str, b: &str, limit: usize) -> Option<usize> {
 
 #[cfg(test)]
 mod tests;
+
+/// The line of `node`'s start in its file, from 1.
+fn line_of(node: &Node) -> usize {
+    let start = node.range().start;
+    let root = node.directive.syntax().ancestors().last();
+    root.map_or(1, |root| {
+        let text = root.text().to_string();
+        text.get(..start)
+            .map_or(0, |before| before.matches('\n').count())
+            + 1
+    })
+}

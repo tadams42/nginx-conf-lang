@@ -328,6 +328,34 @@ fn a_site_several_includes_deep_is_named_by_its_chain() {
     );
 }
 
+/// Two roots that share a file: a finding both report once, without a name when they suggest
+/// different ones (`$vz`), and sites named relative to the directory holding both roots.
+#[test]
+fn roots_sharing_a_file_report_once_and_name_their_sites_apart() {
+    let mut fs = MemoryFs::new();
+    let common = "return 200 \"$vv $vz $vx\";\n";
+    fs.file(
+        "/w/a/nginx.conf",
+        "events {}\nhttp {\n  map $host $vv { default 1; }\n  map $host $vx { default 1; }\n  \
+         server { include /w/common.conf; }\n}\n",
+    )
+    .file(
+        "/w/b/nginx.conf",
+        "events {}\nhttp {\n  map $host $vy { default 1; }\n  \
+         server { include /w/common.conf; }\n}\n",
+    )
+    .file("/w/common.conf", common);
+    let found = check_fs(&fs);
+    expect_test::expect![[r#"
+        [
+            "/w/common.conf:1: unknown-variable: unknown \"vv\" variable, did you mean \"vy\"? (when included from b/nginx.conf:4) [/w/b/nginx.conf: included here]",
+            "/w/common.conf:1: unknown-variable: unknown \"vz\" variable",
+            "/w/common.conf:1: unknown-variable: unknown \"vx\" variable, did you mean \"vy\"? (when included from b/nginx.conf:4) [/w/b/nginx.conf: included here]",
+        ]
+    "#]]
+    .assert_debug_eq(&render(&found, &[("/w/common.conf", common)]));
+}
+
 #[test]
 fn edit_distances() {
     assert_eq!(edit_distance("gzipp", "gzip", 2), Some(1));

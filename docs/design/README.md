@@ -154,6 +154,7 @@ the linked document, and the ones most worth a second look are repeated in
 | A117 | path completion base                 | an absolute value through the root's path mappings; a relative one only for `include`, against the root's directory, as links do (language-server.md, 2026-12-13)     |
 | A118 | default indentation width            | 4 spaces, not 2: the user changed their mind; `--indent-2` fixtures keep 2 covered (formatter.md, 2026-12-13)                                                         |
 | A119 | S22 out of M5                        | include refactorings become M6 of their own, so M5 closes without them; Depth, simulator, lints and modules become M7 to M10 (roadmap.md, 2026-12-13)                 |
+| A120 | findings of several roots            | one finding; its "did you mean" and fix only when all agree; sites relative to the roots' common folder (language-server.md, 2026-12-13)                              |
 
 ### Default (overrule freely)
 
