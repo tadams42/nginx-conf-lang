@@ -27,6 +27,7 @@ use nginx_conf_lang::workspace::{
 use serde::Serialize;
 
 use super::document::Positions;
+use super::extend_unique;
 use super::uri::{path_to_uri, uri_to_path};
 use crate::disk::Disk;
 
@@ -214,12 +215,7 @@ impl WorkspaceState {
         &self, db: &Database, path: Option<&Path>, parse: &Parse, settings: &Settings,
     ) -> Configurations<'_> {
         let path = path.unwrap_or_else(|| Path::new(""));
-        let roots: Vec<&(ConfigTree, Symbols)> = self
-            .checked
-            .trees()
-            .iter()
-            .filter(|(tree, _)| tree.files().iter().any(|f| f == path))
-            .collect();
+        let roots: Vec<&(ConfigTree, Symbols)> = self.trees_reaching(path).collect();
         if roots.is_empty() {
             let top = self.model.file_context(db, path, parse).top;
             let tree = ConfigTree::single(path, parse, top, db);
@@ -277,38 +273,49 @@ impl WorkspaceState {
         (self.disk.kind(&path) == Some(nginx_conf_lang::workspace::fs::Kind::File)).then_some(path)
     }
 
+    /// The resolved configuration and names of each root that reaches the file at canonical path
+    /// `path`.
+    fn trees_reaching<'s, 'p>(
+        &'s self, path: &'p Path,
+    ) -> impl Iterator<Item = &'s (ConfigTree, Symbols)> + use<'s, 'p> {
+        self.checked
+            .trees()
+            .iter()
+            .filter(move |(tree, _)| tree.files().iter().any(|f| f == path))
+    }
+
+    /// The roots that reach the file at canonical path `path`.
+    fn roots_reaching(&self, path: &Path) -> Vec<&Root> {
+        let mut roots = Vec::new();
+        for (tree, _) in self.trees_reaching(path) {
+            if let Some(graph) = self
+                .model
+                .graphs()
+                .iter()
+                .find(|g| g.root.path == tree.root)
+            {
+                roots.push(&graph.root);
+            }
+        }
+        roots
+    }
+
     /// The entries of the directory a path argument being typed in the file at canonical path
     /// `path` names (`workspace::path_entries`), through each root reaching the file, or the disk
     /// alone for a file no root reaches. Each name once.
     pub fn path_entries(
         &self, path: Option<&Path>, dir: &str, relative: bool, typed: &str,
     ) -> Vec<DirEntry> {
-        let roots: Vec<&Root> = self
-            .checked
-            .trees()
-            .iter()
-            .filter(|(tree, _)| path.is_some_and(|p| tree.files().iter().any(|f| f == p)))
-            .filter_map(|(tree, _)| {
-                self.model
-                    .graphs()
-                    .iter()
-                    .find(|g| g.root.path == tree.root)
-            })
-            .map(|g| &g.root)
-            .collect();
+        let roots: Vec<&Root> = path.map_or_else(Vec::new, |path| self.roots_reaching(path));
+        if roots.is_empty() {
+            return path_entries(&self.disk, None, dir, relative, typed);
+        }
         let mut entries: Vec<DirEntry> = Vec::new();
-        let lists = if roots.is_empty() {
-            vec![path_entries(&self.disk, None, dir, relative, typed)]
-        } else {
-            roots
-                .into_iter()
-                .map(|root| path_entries(&self.disk, Some(root), dir, relative, typed))
-                .collect()
-        };
-        for entry in lists.into_iter().flatten() {
-            if !entries.contains(&entry) {
-                entries.push(entry);
-            }
+        for root in roots {
+            extend_unique(
+                &mut entries,
+                path_entries(&self.disk, Some(root), dir, relative, typed),
+            );
         }
         entries
     }

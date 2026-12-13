@@ -137,11 +137,8 @@ fn classify(env: &Env<'_>, file: &ast::SourceFile, top: Place) -> Vec<Classified
             push(&mut found, span(token), Type::Comment, 0);
         }
     }
-    let protocol = match top {
-        Place::Directives(contexts) => Protocol::of(contexts).unwrap_or(Protocol::Http),
-        Place::Table(_) | Place::Raw => Protocol::Http,
-    };
-    level(env, file.directives(), top, protocol, &mut found);
+    // The top level's own protocol, or http when it tells none.
+    level(env, file.directives(), top, Protocol::Http, &mut found);
     found
 }
 

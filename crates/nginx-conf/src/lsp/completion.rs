@@ -20,8 +20,8 @@ use nginx_conf_lang::db::{ContextSet, Database, Directive};
 use nginx_conf_lang::syntax::{SyntaxNode, ast};
 
 use super::document::Document;
+use super::extend_unique;
 use super::server::Ctx;
-use super::workspace::Configurations;
 
 pub fn complete(
     ctx: &Ctx<'_>, params: &CompletionParams,
@@ -43,8 +43,13 @@ pub fn complete(
     let Some(request) = request(ctx.db, &file, at, ctx.top) else {
         return Ok(None);
     };
-    let path = ctx.ws.path_of(uri);
-    let items = argument_items(ctx, document, path, &request, at);
+    let spot = Spot {
+        ctx,
+        document,
+        path: ctx.ws.path_of(uri),
+        at,
+    };
+    let items = argument_items(&spot, &request);
     let edit_range = lines.range(request.range.clone());
     let items = items
         .into_iter()
@@ -96,10 +101,17 @@ fn directive_names(
         .collect()
 }
 
+/// Where completion was asked for: the document, its canonical path (`None` for a document that is
+/// no local file) and the offset.
+struct Spot<'a, 'c> {
+    ctx:      &'a Ctx<'c>,
+    document: &'a Document,
+    path:     Option<&'a Path>,
+    at:       usize,
+}
+
 /// The items for an argument `request`, in its order: each want's candidates in turn.
-fn argument_items(
-    ctx: &Ctx<'_>, document: &Document, path: Option<&Path>, request: &Request, at: usize,
-) -> Vec<CompletionItem> {
+fn argument_items(spot: &Spot<'_, '_>, request: &Request) -> Vec<CompletionItem> {
     let mut items = Vec::new();
     for want in &request.wants {
         match want {
@@ -114,10 +126,10 @@ fn argument_items(
                 }));
             }
             Want::Variables(protocol) => {
-                items.extend(variables(ctx, document, path, *protocol, at));
+                items.extend(variables(spot, *protocol));
             }
             Want::Names(kind, protocol) => {
-                for name in names(ctx, document, path, *kind, *protocol, at) {
+                for name in names(spot, *kind, *protocol) {
                     items.push(CompletionItem {
                         label: name,
                         kind: Some(CompletionItemKind::REFERENCE),
@@ -127,7 +139,11 @@ fn argument_items(
                 }
             }
             Want::Paths { dir, relative } => {
-                for entry in ctx.ws.path_entries(path, dir, *relative, &request.typed) {
+                for entry in spot
+                    .ctx
+                    .ws
+                    .path_entries(spot.path, dir, *relative, &request.typed)
+                {
                     let (kind, insert) = if entry.dir {
                         (CompletionItemKind::FOLDER, format!("{}/", entry.name))
                     } else {
@@ -159,42 +175,30 @@ const fn word_kind(kind: WordKind) -> CompletionItemKind {
 }
 
 /// The names of `kind` the configurations reaching the file define, each once.
-fn names(
-    ctx: &Ctx<'_>, document: &Document, path: Option<&Path>, kind: Kind, protocol: Protocol,
-    at: usize,
-) -> Vec<String> {
+fn names(spot: &Spot<'_, '_>, kind: Kind, protocol: Protocol) -> Vec<String> {
+    let Spot {
+        ctx,
+        document,
+        path,
+        at,
+    } = *spot;
     let lookup = path.unwrap_or_else(|| Path::new(""));
-    let mut found: Vec<String> = Vec::new();
-    let mut add = |names: Vec<&str>| {
-        for name in names {
-            if !found.iter().any(|f| f == name) {
-                found.push(name.to_owned());
-            }
-        }
-    };
-    match ctx
+    let configurations = ctx
         .ws
-        .configurations(ctx.db, path, &document.parse, ctx.settings)
-    {
-        Configurations::Roots(roots) => {
-            for (tree, symbols) in roots {
-                add(symbols.defined_names(tree, kind, protocol, lookup, at));
-            }
-        }
-        Configurations::Alone(alone) => {
-            let (tree, symbols) = alone.as_ref();
-            add(symbols.defined_names(tree, kind, protocol, lookup, at));
-        }
+        .configurations(ctx.db, path, &document.parse, ctx.settings);
+    let mut found: Vec<String> = Vec::new();
+    for (tree, symbols) in configurations.iter() {
+        let names = symbols.defined_names(tree, kind, protocol, lookup, at);
+        extend_unique(&mut found, names.into_iter().map(str::to_owned));
     }
     found
 }
 
 /// The variables of `protocol`: those the configuration defines first, then the embedded ones
 /// of enabled modules (not NGINX Plus, D5), a family by its prefix (`http_`).
-fn variables(
-    ctx: &Ctx<'_>, document: &Document, path: Option<&Path>, protocol: Protocol, at: usize,
-) -> Vec<CompletionItem> {
-    let mut items: Vec<CompletionItem> = names(ctx, document, path, Kind::Variable, protocol, at)
+fn variables(spot: &Spot<'_, '_>, protocol: Protocol) -> Vec<CompletionItem> {
+    let ctx = spot.ctx;
+    let mut items: Vec<CompletionItem> = names(spot, Kind::Variable, protocol)
         .into_iter()
         .map(|name| {
             CompletionItem {

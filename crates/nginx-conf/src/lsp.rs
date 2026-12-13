@@ -94,6 +94,15 @@ impl Client {
 }
 
 /// UTF-8 when the editor offers it, otherwise the protocol's default, UTF-16.
+/// Adds each of `items` that `into` doesn't hold yet, in order.
+fn extend_unique<T: PartialEq>(into: &mut Vec<T>, items: impl IntoIterator<Item = T>) {
+    for item in items {
+        if !into.contains(&item) {
+            into.push(item);
+        }
+    }
+}
+
 fn negotiate_encoding(caps: &ClientCapabilities) -> Encoding {
     let offered = caps
         .general
