@@ -110,6 +110,7 @@ This directive was first introduced in the `v0.9.17` release.'''
 name = "access_by_lua_file"
 contexts = ["http", "http-if-in-location", "http-location", "http-server"]
 arity = { min = 1, max = 1 }
+args = [{ type = "path" }] # hand: a file, read by a custom handler
 repeatable = false
 syntax = ["access_by_lua_file <path-to-lua-script-file>"]
 doc_url = "https://github.com/openresty/lua-nginx-module#access_by_lua_file"
@@ -201,6 +202,7 @@ This directive was first introduced in the `v0.10.0` release.'''
 name = "balancer_by_lua_file"
 contexts = ["http-upstream"]
 arity = { min = 1, max = 1 }
+args = [{ type = "path" }] # hand: a file, read by a custom handler
 repeatable = false
 syntax = ["balancer_by_lua_file <path-to-lua-script-file>"]
 doc_url = "https://github.com/openresty/lua-nginx-module#balancer_by_lua_file"
@@ -353,6 +355,7 @@ This directive was first introduced in the `v0.9.17` release.'''
 name = "body_filter_by_lua_file"
 contexts = ["http", "http-if-in-location", "http-location", "http-server"]
 arity = { min = 1, max = 1 }
+args = [{ type = "path" }] # hand: a file, read by a custom handler
 repeatable = false
 syntax = ["body_filter_by_lua_file <path-to-lua-script-file>"]
 doc_url = "https://github.com/openresty/lua-nginx-module#body_filter_by_lua_file"
@@ -414,6 +417,7 @@ This directive was first introduced in the `v0.9.17` release.'''
 name = "content_by_lua_file"
 contexts = ["http-if-in-location", "http-location"]
 arity = { min = 1, max = 1 }
+args = [{ type = "path" }] # hand: a file, read by a custom handler
 repeatable = false
 syntax = ["content_by_lua_file <path-to-lua-script-file>"]
 doc_url = "https://github.com/openresty/lua-nginx-module#content_by_lua_file"
@@ -474,6 +478,7 @@ This directive was first introduced in the `v0.10.18` release.'''
 name = "exit_worker_by_lua_file"
 contexts = ["http"]
 arity = { min = 1, max = 1 }
+args = [{ type = "path" }] # hand: a file, read by a custom handler
 repeatable = false
 syntax = ["exit_worker_by_lua_file <path-to-lua-script-file>"]
 doc_url = "https://github.com/openresty/lua-nginx-module#exit_worker_by_lua_file"
@@ -542,6 +547,7 @@ This directive was first introduced in the `v0.9.17` release.'''
 name = "header_filter_by_lua_file"
 contexts = ["http", "http-if-in-location", "http-location", "http-server"]
 arity = { min = 1, max = 1 }
+args = [{ type = "path" }] # hand: a file, read by a custom handler
 repeatable = false
 syntax = ["header_filter_by_lua_file <path-to-lua-script-file>"]
 doc_url = "https://github.com/openresty/lua-nginx-module#header_filter_by_lua_file"
@@ -654,6 +660,7 @@ See also the following blog posts for more details on OpenResty and Nginx's shar
 name = "init_by_lua_file"
 contexts = ["http"]
 arity = { min = 1, max = 1 }
+args = [{ type = "path" }] # hand: a file, read by a custom handler
 repeatable = false
 syntax = ["init_by_lua_file <path-to-lua-script-file>"]
 doc_url = "https://github.com/openresty/lua-nginx-module#init_by_lua_file"
@@ -743,6 +750,7 @@ This hook no longer runs in the cache manager and cache loader processes since t
 name = "init_worker_by_lua_file"
 contexts = ["http"]
 arity = { min = 1, max = 1 }
+args = [{ type = "path" }] # hand: a file, read by a custom handler
 repeatable = false
 syntax = ["init_worker_by_lua_file <lua-file-path>"]
 doc_url = "https://github.com/openresty/lua-nginx-module#init_worker_by_lua_file"
@@ -844,6 +852,7 @@ This directive was first introduced in the `v0.9.17` release.'''
 name = "log_by_lua_file"
 contexts = ["http", "http-if-in-location", "http-location", "http-server"]
 arity = { min = 1, max = 1 }
+args = [{ type = "path" }] # hand: a file, read by a custom handler
 repeatable = false
 syntax = ["log_by_lua_file <path-to-lua-script-file>"]
 doc_url = "https://github.com/openresty/lua-nginx-module#log_by_lua_file"
@@ -946,6 +955,7 @@ See also [ngx.on_abort](https://github.com/openresty/lua-nginx-module#ngxon_abor
 name = "lua_code_cache"
 contexts = ["http", "http-if-in-location", "http-location", "http-server"]
 arity = { min = 1, max = 1 }
+args = [{ type = "flag" }] # hand: on | off, read by a custom handler
 repeatable = false
 syntax = ["lua_code_cache on | off"]
 default = "lua_code_cache on"
@@ -1003,6 +1013,7 @@ name = "lua_load_resty_core"
 deprecated = {} # hand: the README says deprecated since v0.10.16, a no-op
 contexts = ["http"]
 arity = { min = 1, max = 1 }
+args = [{ type = "flag" }] # hand: on | off, read by a custom handler
 syntax = ["lua_load_resty_core on|off"]
 default = "lua_load_resty_core on"
 doc_url = "https://github.com/openresty/lua-nginx-module#lua_load_resty_core"
@@ -1359,6 +1370,7 @@ This directive was first introduced in the `v0.5.0rc1` release.'''
 name = "lua_ssl_certificate"
 contexts = ["http", "http-location", "http-server"]
 arity = { min = 1, max = 1 }
+args = [{ type = "path" }] # hand: a file, read by a custom handler
 repeatable = true
 syntax = ["lua_ssl_certificate <file>"]
 default = "none"
@@ -1376,6 +1388,7 @@ See also [lua_ssl_certificate_key](https://github.com/openresty/lua-nginx-module
 name = "lua_ssl_certificate_key"
 contexts = ["http", "http-location", "http-server"]
 arity = { min = 1, max = 1 }
+args = [{ type = "path" }] # hand: a file, read by a custom handler
 repeatable = true
 syntax = ["lua_ssl_certificate_key <file>"]
 default = "none"
@@ -1435,6 +1448,7 @@ This directive was first introduced in the `v0.10.21` release.'''
 name = "lua_ssl_crl"
 contexts = ["http", "http-location", "http-server"]
 arity = { min = 1, max = 1 }
+args = [{ type = "path" }] # hand: a file, read by a custom handler
 repeatable = false
 syntax = ["lua_ssl_crl <file>"]
 doc_url = "https://github.com/openresty/lua-nginx-module#lua_ssl_crl"
@@ -1447,6 +1461,7 @@ This directive was first introduced in the `v0.9.11` release.'''
 name = "lua_ssl_key_log"
 contexts = ["http", "http-location", "http-server"]
 arity = { min = 1, max = 1 }
+args = [{ type = "path" }] # hand: a file, read by a custom handler
 repeatable = false
 syntax = ["lua_ssl_key_log <file>"]
 default = "none"
@@ -1477,6 +1492,7 @@ This directive was first introduced in the `v0.9.11` release.'''
 name = "lua_ssl_trusted_certificate"
 contexts = ["http", "http-location", "http-server"]
 arity = { min = 1, max = 1 }
+args = [{ type = "path" }] # hand: a file, read by a custom handler
 repeatable = false
 syntax = ["lua_ssl_trusted_certificate <file>"]
 default = "none"
@@ -1630,6 +1646,7 @@ of Nginx.'''
 name = "precontent_by_lua_file"
 contexts = ["http", "http-if-in-location", "http-location", "http-server"]
 arity = { min = 1, max = 1 }
+args = [{ type = "path" }] # hand: a file, read by a custom handler
 repeatable = false
 syntax = ["precontent_by_lua_file <path-to-lua-script-file>"]
 doc_url = "https://github.com/openresty/lua-nginx-module#precontent_by_lua_file"
@@ -1738,6 +1755,7 @@ name = "proxy_ssl_certificate_by_lua_file"
 contexts = ["http-if-in-location", "http-location"]
 # README contexts: http-location
 arity = { min = 1, max = 1 }
+args = [{ type = "path" }] # hand: a file, read by a custom handler
 repeatable = false
 syntax = ["proxy_ssl_certificate_by_lua_file <path-to-lua-script-file>"]
 doc_url = "https://github.com/openresty/lua-nginx-module#proxy_ssl_certificate_by_lua_file"
@@ -1810,6 +1828,7 @@ name = "proxy_ssl_verify_by_lua_file"
 contexts = ["http-if-in-location", "http-location"]
 # README contexts: http-location
 arity = { min = 1, max = 1 }
+args = [{ type = "path" }] # hand: a file, read by a custom handler
 repeatable = false
 syntax = ["proxy_ssl_verify_by_lua_file <path-to-lua-script-file>"]
 doc_url = "https://github.com/openresty/lua-nginx-module#proxy_ssl_verify_by_lua_file"
@@ -1974,6 +1993,7 @@ This directive was first introduced in the `v0.9.17` release.'''
 name = "rewrite_by_lua_file"
 contexts = ["http", "http-if-in-location", "http-location", "http-server"]
 arity = { min = 1, max = 1 }
+args = [{ type = "path" }] # hand: a file, read by a custom handler
 repeatable = false
 syntax = ["rewrite_by_lua_file <path-to-lua-script-file>"]
 doc_url = "https://github.com/openresty/lua-nginx-module#rewrite_by_lua_file"
@@ -2076,6 +2096,7 @@ Note that when calling `ngx.exit(ngx.OK)` within a [server_rewrite_by_lua_block]
 name = "server_rewrite_by_lua_file"
 contexts = ["http", "http-server"]
 arity = { min = 1, max = 1 }
+args = [{ type = "path" }] # hand: a file, read by a custom handler
 repeatable = false
 syntax = ["server_rewrite_by_lua_file <path-to-lua-script-file>"]
 doc_url = "https://github.com/openresty/lua-nginx-module#server_rewrite_by_lua_file"
@@ -2295,6 +2316,7 @@ name = "ssl_certificate_by_lua_file"
 contexts = ["http", "http-server"]
 # README contexts: http-server
 arity = { min = 1, max = 1 }
+args = [{ type = "path" }] # hand: a file, read by a custom handler
 repeatable = false
 syntax = ["ssl_certificate_by_lua_file <path-to-lua-script-file>"]
 doc_url = "https://github.com/openresty/lua-nginx-module#ssl_certificate_by_lua_file"
@@ -2412,6 +2434,7 @@ This directive was first introduced in the `v0.10.21` release.'''
 name = "ssl_client_hello_by_lua_file"
 contexts = ["http", "http-server"]
 arity = { min = 1, max = 1 }
+args = [{ type = "path" }] # hand: a file, read by a custom handler
 repeatable = false
 syntax = ["ssl_client_hello_by_lua_file <path-to-lua-script-file>"]
 doc_url = "https://github.com/openresty/lua-nginx-module#ssl_client_hello_by_lua_file"
@@ -2495,6 +2518,7 @@ before server name dispatch.'''
 name = "ssl_session_fetch_by_lua_file"
 contexts = ["http"]
 arity = { min = 1, max = 1 }
+args = [{ type = "path" }] # hand: a file, read by a custom handler
 repeatable = false
 syntax = ["ssl_session_fetch_by_lua_file <path-to-lua-script-file>"]
 doc_url = "https://github.com/openresty/lua-nginx-module#ssl_session_fetch_by_lua_file"
@@ -2546,6 +2570,7 @@ Note that: this directive is only allowed to used in **http context** from the `
 name = "ssl_session_store_by_lua_file"
 contexts = ["http"]
 arity = { min = 1, max = 1 }
+args = [{ type = "path" }] # hand: a file, read by a custom handler
 repeatable = false
 syntax = ["ssl_session_store_by_lua_file <path-to-lua-script-file>"]
 doc_url = "https://github.com/openresty/lua-nginx-module#ssl_session_store_by_lua_file"

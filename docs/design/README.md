@@ -148,6 +148,9 @@ the linked document, and the ones most worth a second look are repeated in
 | A111 | what `check` prints                  | errors and warnings; info and hints only when `--deny` is lowered to them. The exit code follows `--deny` (cli.md, 2026-12-13)                                        |
 | A112 | files `check` covers                 | only what the roots reach; no root found under the current directory is a usage error (exit 2), orphans are not checked (cli.md, 2026-12-13)                          |
 | A113 | `check` paths                        | a `PATH` is always a root, context `main`, even a snippet such as `conf.d/site.conf` (cli.md, 2026-12-13)                                                             |
+| A114 | `Path` kinds                         | every argument naming a file or directory on disk gets an overlay (about 100); not URIs (`try_files`, `index`) or cookie paths (directive-db.md, 2026-12-13)          |
+| A115 | fixed-word arguments                 | the scraper reads enum arrays of other files; custom handlers taking only fixed words get `Flag`/`Enum`, and so the value check (directive-db.md, 2026-12-13)         |
+| A116 | `listen` and `server` parameters     | `Options` specs for completion only, Plus parameters left out; still no check of parameters (D28) (directive-db.md, 2026-12-13)                                       |
 
 ### Default (overrule freely)
 
@@ -179,7 +182,7 @@ the linked document, and the ones most worth a second look are repeated in
 | D25 | stray `;` and `{`            | an `ERROR` node with the `;`; an `ERROR` node around a normal `BLOCK` for `{`, so its `}` still matches    | [syntax.md](syntax.md)                           |
 | D26 | Lua corpus                   | the config sections of lua-nginx-module's tests are a fourth corpus source, for raw blocks                 | [architecture.md](architecture.md)               |
 | D27 | njs directives               | scraped from the njs repository's `ngx_command_t` arrays as a third source, next to nginx and nginx.org    | [directive-db.md](directive-db.md)               |
-| D28 | `listen` options             | `Options` specs for `listen` and `upstream`'s `server` deferred; their arguments stay unchecked            | [directive-db.md](directive-db.md)               |
+| D28 | `listen` options             | `Options` specs for `listen` and `upstream`'s `server` since S21, for completion; parameters unchecked     | [directive-db.md](directive-db.md)               |
 | D29 | adding module files          | `Database::add_module_file` exists ahead of S17, so `extraDirectives` reuses the loader                    | [directive-db.md](directive-db.md)               |
 | D32 | U+FEFF word first in a file  | keeps a line break before it, since at the very start of the output it would read as a BOM                 | [formatter.md](formatter.md)                     |
 | D34 | `fmt` directory search       | `ignore` crate defaults (hidden skipped, `.gitignore` in git repos); links followed, each file once        | [formatter.md](formatter.md)                     |

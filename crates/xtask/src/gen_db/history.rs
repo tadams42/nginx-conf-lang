@@ -88,6 +88,7 @@ pub fn scan(repo: &mut Repo) -> Result<History> {
     let last = versions.len().saturating_sub(1);
     let mut newest = Vec::new();
     let mut newest_functions = BTreeMap::new();
+    let mut newest_values = BTreeMap::new();
     for (idx, (version, tag)) in versions.iter().enumerate() {
         if idx % 50 == 0 {
             eprintln!("  history: {version}");
@@ -101,6 +102,7 @@ pub fn scan(repo: &mut Repo) -> Result<History> {
                 let file = c_scrape::scrape(&text);
                 newest.extend(c_facts::directives_of(&file, &path));
                 newest_functions.extend(file.functions);
+                newest_values.extend(file.values);
             }
             let sightings = if let Some(s) = parsed.get(&blob) {
                 Rc::clone(s)
@@ -115,6 +117,17 @@ pub fn scan(repo: &mut Repo) -> Result<History> {
                     .or_default()
                     .push((idx, Rc::clone(sighting)));
             }
+        }
+    }
+    // Values from an array of another file (`ngx_http_upstream.c` holds those of
+    // `proxy_cache_methods`, `fastcgi_ignore_headers`, ...).
+    for directive in &mut newest {
+        if directive.values.is_none() {
+            directive.values = directive
+                .post
+                .as_ref()
+                .and_then(|post| newest_values.get(post))
+                .cloned();
         }
     }
     Ok(History {

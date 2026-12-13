@@ -211,6 +211,140 @@ status = "ok"
 messages = []
 
 [[case]]
+name = "bitmask from another file: cache methods"  # `ngx_http_upstream_cache_method_mask`
+context = "http"
+snippet = 'proxy_cache_methods GET PUT;'
+expect = "error"
+message = 'invalid value'
+
+[case.recorded]
+input = "d954a9847a0db08b"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] invalid value "PUT" at snippet line 1']
+
+[[case]]
+name = "bitmask from another file: ignored headers"
+context = "http"
+snippet = 'proxy_ignore_headers Set-Cookie X-Foo;'
+expect = "error"
+message = 'invalid value'
+
+[case.recorded]
+input = "320a987e0a6355a2"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] invalid value "X-Foo" at snippet line 1']
+
+[[case]]
+name = "bitmask from another file: every value"
+context = "http"
+snippet = """
+proxy_cache_methods GET HEAD POST;
+proxy_ignore_headers X-Accel-Redirect X-Accel-Expires X-Accel-Limit-Rate X-Accel-Buffering
+    X-Accel-Charset Expires Cache-Control Set-Cookie Vary;"""
+expect = "ok"
+
+[case.recorded]
+input = "b766b5464b2f127e"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "custom handler, fixed words: ssl"  # removed in 1.25.1
+nginx = "1.24"
+context = "server"
+snippet = 'ssl maybe;'
+expect = "error"
+message = 'it must be "on" or "off"'
+
+[case.recorded]
+input = "5cb60fdd9c5c3fdc"
+version = "nginx/1.24.0"
+status = "error"
+messages = ['[emerg] invalid value "maybe" in "ssl" directive, it must be "on" or "off" at snippet line 1']
+
+[[case]]
+name = "custom handler, fixed words: starttls"
+context = "mail-server"
+snippet = 'starttls maybe;'
+expect = "error"
+message = 'invalid value'
+
+[case.recorded]
+input = "4eaeab452cbf65c6"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] invalid value "maybe" at snippet line 1']
+
+[[case]]
+name = "custom handler, fixed words: protocol"
+context = "mail"
+snippet = 'server { listen 127.0.0.1:9; protocol ftp; }'
+expect = "error"
+message = 'unknown protocol'
+
+[case.recorded]
+input = "6a615f5bc5f15d0e"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] unknown protocol "ftp" at snippet line 1']
+
+[[case]]
+name = "custom handler, fixed words: js_engine"
+context = "js-http"
+snippet = 'js_engine spidermonkey;'
+expect = "error"
+message = 'invalid'
+
+[case.recorded]
+input = "4f86eac3eb725100"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] invalid value "spidermonkey" at snippet line 1']
+
+[[case]]
+name = "custom handler, fixed words: least_time"  # new in 1.31
+nginx = "1.31"
+context = "upstream"
+snippet = 'least_time first_byte;'
+expect = "error"
+message = 'invalid'
+
+[case.recorded]
+input = "46eb22e7c832f86e"
+version = "nginx/1.31.11"
+status = "error"
+messages = ['[emerg] invalid value "first_byte" at snippet line 1']
+
+[[case]]
+name = "custom handler, fixed words: least_time with inflight"  # new in 1.31
+nginx = "1.31"
+context = "upstream"
+snippet = 'least_time last_byte inflight;'
+expect = "ok"
+
+[case.recorded]
+input = "882875d6e26f5e85"
+version = "nginx/1.31.11"
+status = "ok"
+messages = []
+
+[[case]]
+name = "custom handler, fixed words: stream least_time"  # new in 1.31
+nginx = "1.31"
+context = "stream"
+snippet = 'upstream u { least_time first_byte inflight; server 127.0.0.1:9; }'
+expect = "ok"
+
+[case.recorded]
+input = "cfb068b5b91eb106"
+version = "nginx/1.31.11"
+status = "ok"
+messages = []
+
+[[case]]
 name = "size: kilobytes"
 context = "http"
 snippet = 'client_body_buffer_size 16k;'

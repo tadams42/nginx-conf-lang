@@ -4581,6 +4581,11 @@
       },
       "handler": "ngx_conf_set_bitmask_slot",
       "arg": "bitmask",
+      "values": [
+        "GET",
+        "HEAD",
+        "POST"
+      ],
       "repeatable": true,
       "syntax": [
         "fastcgi_cache_methods GET | HEAD | POST ...;"
@@ -4916,6 +4921,17 @@
       },
       "handler": "ngx_conf_set_bitmask_slot",
       "arg": "bitmask",
+      "values": [
+        "X-Accel-Redirect",
+        "X-Accel-Expires",
+        "X-Accel-Limit-Rate",
+        "X-Accel-Buffering",
+        "X-Accel-Charset",
+        "Expires",
+        "Cache-Control",
+        "Set-Cookie",
+        "Vary"
+      ],
       "repeatable": true,
       "syntax": [
         "fastcgi_ignore_headers field ...;"
@@ -6222,6 +6238,17 @@
       },
       "handler": "ngx_conf_set_bitmask_slot",
       "arg": "bitmask",
+      "values": [
+        "X-Accel-Redirect",
+        "X-Accel-Expires",
+        "X-Accel-Limit-Rate",
+        "X-Accel-Buffering",
+        "X-Accel-Charset",
+        "Expires",
+        "Cache-Control",
+        "Set-Cookie",
+        "Vary"
+      ],
       "repeatable": true,
       "syntax": [
         "grpc_ignore_headers field ...;"
@@ -14272,6 +14299,11 @@
       },
       "handler": "ngx_conf_set_bitmask_slot",
       "arg": "bitmask",
+      "values": [
+        "GET",
+        "HEAD",
+        "POST"
+      ],
       "repeatable": true,
       "syntax": [
         "proxy_cache_methods GET | HEAD | POST ...;"
@@ -14881,6 +14913,17 @@
       },
       "handler": "ngx_conf_set_bitmask_slot",
       "arg": "bitmask",
+      "values": [
+        "X-Accel-Redirect",
+        "X-Accel-Expires",
+        "X-Accel-Limit-Rate",
+        "X-Accel-Buffering",
+        "X-Accel-Charset",
+        "Expires",
+        "Cache-Control",
+        "Set-Cookie",
+        "Vary"
+      ],
       "repeatable": true,
       "syntax": [
         "proxy_ignore_headers field ...;"
@@ -18560,6 +18603,11 @@
       },
       "handler": "ngx_conf_set_bitmask_slot",
       "arg": "bitmask",
+      "values": [
+        "GET",
+        "HEAD",
+        "POST"
+      ],
       "repeatable": true,
       "syntax": [
         "scgi_cache_methods GET | HEAD | POST ...;"
@@ -18851,6 +18899,17 @@
       },
       "handler": "ngx_conf_set_bitmask_slot",
       "arg": "bitmask",
+      "values": [
+        "X-Accel-Redirect",
+        "X-Accel-Expires",
+        "X-Accel-Limit-Rate",
+        "X-Accel-Buffering",
+        "X-Accel-Charset",
+        "Expires",
+        "Cache-Control",
+        "Set-Cookie",
+        "Vary"
+      ],
       "repeatable": true,
       "syntax": [
         "scgi_ignore_headers field ...;"
@@ -25114,6 +25173,11 @@
       },
       "handler": "ngx_conf_set_bitmask_slot",
       "arg": "bitmask",
+      "values": [
+        "GET",
+        "HEAD",
+        "POST"
+      ],
       "repeatable": true,
       "syntax": [
         "uwsgi_cache_methods GET | HEAD | POST ...;"
@@ -25405,6 +25469,17 @@
       },
       "handler": "ngx_conf_set_bitmask_slot",
       "arg": "bitmask",
+      "values": [
+        "X-Accel-Redirect",
+        "X-Accel-Expires",
+        "X-Accel-Limit-Rate",
+        "X-Accel-Buffering",
+        "X-Accel-Charset",
+        "Expires",
+        "Cache-Control",
+        "Set-Cookie",
+        "Vary"
+      ],
       "repeatable": true,
       "syntax": [
         "uwsgi_ignore_headers field ...;"

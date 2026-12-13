@@ -181,7 +181,8 @@ are kept. The entries give what the prose doesn't give reliably:
 - **Argument type and repeatability**, inferred from the handler: `ngx_conf_set_flag_slot` is a
   flag, `_size_slot`/`_off_slot` a size, `_msec_slot`/`_sec_slot` a time, `_enum_slot` and
   `_bitmask_slot` an enum whose values come from the referenced `ngx_conf_enum_t` or
-  `ngx_conf_bitmask_t` array. A handler that returns "is duplicate", itself or through a slot
+  `ngx_conf_bitmask_t` array, which may be in another file of the release
+  (`ngx_http_upstream_cache_method_mask` in `ngx_http_upstream.c`). A handler that returns "is duplicate", itself or through a slot
   handler it calls, rejects a second occurrence. `_str_array_slot`, `_keyval_slot`,
   `_bitmask_slot` (it ORs the values together), `ngx_http_set_predicate_slot` and
   `ngx_http_types_slot` accept repeats. Other custom handlers leave `repeatable` unknown, with no
@@ -246,7 +247,16 @@ source states in machine-readable form, and the decisions on the cross-check rep
   `fastcgi_split_path_info`, and the `Options` around them. `geo [$address] $variable`, `num_map`
   and `location ~ regex` don't fit a kind per position: the variable is the last argument, the
   regex follows a modifier. The analysis layer (`analysis::symbols`) reads those itself.
-  lua-nginx-module's `set_by_lua*` get their `VariableDef` in its module file.
+  lua-nginx-module's `set_by_lua*` get their `VariableDef` in its module file. Since S21 also
+  `Path` for every argument that names a file or directory on disk and that a `string` or custom
+  handler reads (`root`, `alias`, the `ssl_*` files, `error_log`, `load_module`, about 80, and the
+  `*_by_lua_file` ones in the module file), but not the URIs of `try_files` and `index` or the
+  cookie paths of `proxy_cookie_path` and `userid_path`; `Flag` or `Enum` for the custom handlers
+  that take only fixed words (`starttls`, `protocol`, `js_engine`, `least_time`, ...), each value
+  check confirmed by an oracle case except the nginx-acme, nginx-otel and Lua ones; and the
+  `Options` of `listen` (http, stream, mail) and of `server` in `upstream`, NGINX Plus parameters
+  left out. Those `Options` drive completion only: the value check doesn't read `Options`, so an
+  unknown parameter is still not reported (D28).
 - `variables.toml`: embedded variables the documentation leaves out (`[[variable]]` entries, only
   allowed in overlays), each backed by the corpus or an oracle case: stream's `$server_name` (D89).
 - `repeatable.toml`: directives the scraper calls not repeatable because their handler returns
@@ -255,8 +265,8 @@ source states in machine-readable form, and the decisions on the cross-check rep
   case. The S11 corpus run found them; the other custom handlers with "is duplicate" (about 90)
   are unverified, and a corpus file or an oracle case that repeats one shows which are wrong.
 
-Not done yet: `Options` specs for `listen` and `server` in `upstream`, and deprecation replacements
-that are not a directive (`ssl on` → `listen ... ssl`, removed in 1.25.1 anyway).
+Not done yet: checking `Options` parameters (D28), and deprecation replacements that are not a
+directive (`ssl on` → `listen ... ssl`, removed in 1.25.1 anyway).
 
 Overlays only patch: an entry for a `(module, name)` that doesn't exist fails to load, so typos and
 entries a regeneration made stale are caught. Every key is checked (unknown keys, contexts, kinds

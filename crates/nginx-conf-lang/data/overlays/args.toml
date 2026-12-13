@@ -340,3 +340,555 @@ args = [{ type = "regex" }]
 # Not here, since a kind per position can't say it: `geo [$address] $variable` and `num_map
 # [$number] $variable` define their last argument, and `location` takes a regex only after `~` or
 # `~*`. The analysis layer (`analysis::symbols`) handles them.
+
+# Arguments that name a file or directory on disk, for completion and document links. Not the
+# names `try_files`, `index`, `proxy_cookie_path` and `userid_path` take: those are URIs and
+# cookie paths. Only the first argument, the file; `error_log`'s level and the like stay untyped.
+
+[[directive]]
+module = "ngx_core_module"
+name = "include"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_core_module"
+name = "error_log"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_core_module"
+name = "pid"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_core_module"
+name = "lock_file"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_core_module"
+name = "load_module"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_core_module"
+name = "working_directory"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_google_perftools_module"
+name = "google_perftools_profiles"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_http_core_module"
+name = "root"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_http_core_module"
+name = "alias"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_http_auth_basic_module"
+name = "auth_basic_user_file"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_http_acme_module"
+name = "ssl_trusted_certificate"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_http_acme_module"
+name = "state_path"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_http_geoip_module"
+name = "geoip_city"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_http_geoip_module"
+name = "geoip_country"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_http_geoip_module"
+name = "geoip_org"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_stream_geoip_module"
+name = "geoip_city"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_stream_geoip_module"
+name = "geoip_country"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_stream_geoip_module"
+name = "geoip_org"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_http_js_module"
+name = "js_fetch_trusted_certificate"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_stream_js_module"
+name = "js_fetch_trusted_certificate"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_http_js_module"
+name = "js_path"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_stream_js_module"
+name = "js_path"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_http_js_module"
+name = "js_load_http_native_module"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_stream_js_module"
+name = "js_load_stream_native_module"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_http_js_module"
+name = "js_include"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_stream_js_module"
+name = "js_include"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_http_v3_module"
+name = "quic_host_key"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_http_perl_module"
+name = "perl_modules"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_http_xslt_module"
+name = "xml_entities"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_http_ssl_module"
+name = "ssl_certificate"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_http_ssl_module"
+name = "ssl_certificate_key"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_http_ssl_module"
+name = "ssl_client_certificate"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_http_ssl_module"
+name = "ssl_crl"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_http_ssl_module"
+name = "ssl_dhparam"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_http_ssl_module"
+name = "ssl_ech_file"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_http_ssl_module"
+name = "ssl_password_file"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_http_ssl_module"
+name = "ssl_session_ticket_key"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_http_ssl_module"
+name = "ssl_stapling_file"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_http_ssl_module"
+name = "ssl_trusted_certificate"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_stream_ssl_module"
+name = "ssl_certificate"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_stream_ssl_module"
+name = "ssl_certificate_key"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_stream_ssl_module"
+name = "ssl_client_certificate"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_stream_ssl_module"
+name = "ssl_crl"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_stream_ssl_module"
+name = "ssl_dhparam"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_stream_ssl_module"
+name = "ssl_ech_file"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_stream_ssl_module"
+name = "ssl_password_file"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_stream_ssl_module"
+name = "ssl_session_ticket_key"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_stream_ssl_module"
+name = "ssl_stapling_file"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_stream_ssl_module"
+name = "ssl_trusted_certificate"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_mail_ssl_module"
+name = "ssl_certificate"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_mail_ssl_module"
+name = "ssl_certificate_key"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_mail_ssl_module"
+name = "ssl_client_certificate"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_mail_ssl_module"
+name = "ssl_crl"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_mail_ssl_module"
+name = "ssl_dhparam"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_mail_ssl_module"
+name = "ssl_password_file"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_mail_ssl_module"
+name = "ssl_session_ticket_key"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_mail_ssl_module"
+name = "ssl_trusted_certificate"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_http_proxy_module"
+name = "proxy_ssl_certificate"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_http_proxy_module"
+name = "proxy_ssl_certificate_key"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_http_proxy_module"
+name = "proxy_ssl_crl"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_http_proxy_module"
+name = "proxy_ssl_password_file"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_http_proxy_module"
+name = "proxy_ssl_trusted_certificate"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_stream_proxy_module"
+name = "proxy_ssl_certificate"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_stream_proxy_module"
+name = "proxy_ssl_certificate_key"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_stream_proxy_module"
+name = "proxy_ssl_crl"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_stream_proxy_module"
+name = "proxy_ssl_password_file"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_stream_proxy_module"
+name = "proxy_ssl_trusted_certificate"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_http_grpc_module"
+name = "grpc_ssl_certificate"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_http_grpc_module"
+name = "grpc_ssl_certificate_key"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_http_grpc_module"
+name = "grpc_ssl_crl"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_http_grpc_module"
+name = "grpc_ssl_password_file"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_http_grpc_module"
+name = "grpc_ssl_trusted_certificate"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_http_uwsgi_module"
+name = "uwsgi_ssl_certificate"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_http_uwsgi_module"
+name = "uwsgi_ssl_certificate_key"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_http_uwsgi_module"
+name = "uwsgi_ssl_crl"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_http_uwsgi_module"
+name = "uwsgi_ssl_password_file"
+args = [{ type = "path" }]
+
+[[directive]]
+module = "ngx_http_uwsgi_module"
+name = "uwsgi_ssl_trusted_certificate"
+args = [{ type = "path" }]
+
+# Arguments that take only fixed words, read by custom handlers. A kind turns on the value check,
+# so only directives whose every valid value is listed: not `number | auto` or `size | off`.
+
+[[directive]]
+module = "ngx_http_ssl_module"
+name = "ssl"
+args = [{ type = "flag" }]
+
+[[directive]]
+module = "ngx_mail_ssl_module"
+name = "ssl"
+args = [{ type = "flag" }]
+
+[[directive]]
+module = "ngx_mail_ssl_module"
+name = "starttls"
+args = [{ type = "enum", values = ["on", "off", "only"] }]
+
+[[directive]]
+module = "ngx_mail_core_module"
+name = "protocol"
+args = [{ type = "enum", values = ["imap", "pop3", "smtp"] }]
+
+[[directive]]
+module = "ngx_http_v2_module"
+name = "http2_push_preload"
+args = [{ type = "flag" }]
+
+[[directive]]
+module = "ngx_http_js_module"
+name = "js_engine"
+args = [{ type = "enum", values = ["njs", "qjs"] }]
+
+[[directive]]
+module = "ngx_stream_js_module"
+name = "js_engine"
+args = [{ type = "enum", values = ["njs", "qjs"] }]
+
+[[directive]]
+module = "ngx_http_upstream_module"
+name = "least_time"
+args = [{ type = "enum", values = ["header", "last_byte"] }, { type = "enum", values = ["inflight"] }]
+
+[[directive]]
+module = "ngx_stream_upstream_module"
+name = "least_time"
+args = [
+  { type = "enum", values = ["connect", "first_byte", "last_byte"] },
+  { type = "enum", values = ["inflight"] },
+]
+
+[[directive]]
+module = "ngx_http_acme_module"
+name = "common_name_in_csr"
+args = [{ type = "flag" }]
+
+[[directive]]
+module = "ngx_http_acme_module"
+name = "ssl_verify"
+args = [{ type = "flag" }]
+
+[[directive]]
+module = "ngx_otel_module"
+name = "otel_trace_context"
+args = [{ type = "enum", values = ["extract", "inject", "propagate", "ignore"] }]
+
+# The parameters of `listen` and of `server` in `upstream`, from the nginx.org syntax lines and
+# parameter lists, NGINX Plus ones left out (D5). For completion only: the value check doesn't
+# read `options` (D28).
+
+[[directive]]
+module = "ngx_http_core_module"
+name = "listen"
+args = [{ type = "complex" }]
+rest = { type = "options", options = [
+  { name = "default_server" },
+  { name = "ssl" },
+  { name = "http2" },
+  { name = "quic" },
+  { name = "proxy_protocol" },
+  { name = "setfib", value = { type = "number" } },
+  { name = "fastopen", value = { type = "number" } },
+  { name = "backlog", value = { type = "number" } },
+  { name = "rcvbuf", value = { type = "size" } },
+  { name = "sndbuf", value = { type = "size" } },
+  { name = "accept_filter", value = { type = "complex" } },
+  { name = "deferred" },
+  { name = "bind" },
+  { name = "ipv6only", value = { type = "flag" } },
+  { name = "reuseport" },
+  { name = "multipath" },
+  { name = "so_keepalive", value = { type = "complex" } },
+] }
+
+[[directive]]
+module = "ngx_stream_core_module"
+name = "listen"
+args = [{ type = "complex" }]
+rest = { type = "options", options = [
+  { name = "default_server" },
+  { name = "ssl" },
+  { name = "udp" },
+  { name = "proxy_protocol" },
+  { name = "setfib", value = { type = "number" } },
+  { name = "fastopen", value = { type = "number" } },
+  { name = "backlog", value = { type = "number" } },
+  { name = "rcvbuf", value = { type = "size" } },
+  { name = "sndbuf", value = { type = "size" } },
+  { name = "accept_filter", value = { type = "complex" } },
+  { name = "deferred" },
+  { name = "bind" },
+  { name = "ipv6only", value = { type = "flag" } },
+  { name = "reuseport" },
+  { name = "multipath" },
+  { name = "so_keepalive", value = { type = "complex" } },
+] }
+
+[[directive]]
+module = "ngx_mail_core_module"
+name = "listen"
+args = [{ type = "complex" }]
+rest = { type = "options", options = [
+  { name = "ssl" },
+  { name = "proxy_protocol" },
+  { name = "backlog", value = { type = "number" } },
+  { name = "rcvbuf", value = { type = "size" } },
+  { name = "sndbuf", value = { type = "size" } },
+  { name = "bind" },
+  { name = "ipv6only", value = { type = "flag" } },
+  { name = "multipath" },
+  { name = "so_keepalive", value = { type = "complex" } },
+] }
+
+[[directive]]
+module = "ngx_http_upstream_module"
+name = "server"
+args = [{ type = "complex" }]
+rest = { type = "options", options = [
+  { name = "weight", value = { type = "number" } },
+  { name = "max_conns", value = { type = "number" } },
+  { name = "max_fails", value = { type = "number" } },
+  { name = "fail_timeout", value = { type = "time" } },
+  { name = "backup" },
+  { name = "down" },
+  { name = "resolve" },
+  { name = "service", value = { type = "complex" } },
+] }
+
+[[directive]]
+module = "ngx_stream_upstream_module"
+name = "server"
+args = [{ type = "complex" }]
+rest = { type = "options", options = [
+  { name = "weight", value = { type = "number" } },
+  { name = "max_conns", value = { type = "number" } },
+  { name = "max_fails", value = { type = "number" } },
+  { name = "fail_timeout", value = { type = "time" } },
+  { name = "backup" },
+  { name = "down" },
+  { name = "resolve" },
+  { name = "service", value = { type = "complex" } },
+] }

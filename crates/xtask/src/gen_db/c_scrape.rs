@@ -17,6 +17,9 @@ pub struct CFile {
     pub commands:  Vec<CCommand>,
     /// Function definitions: name → body, comments stripped.
     pub functions: BTreeMap<String, String>,
+    /// `ngx_conf_enum_t` and `ngx_conf_bitmask_t` arrays: name → values. A command's `post` may
+    /// name one defined in another file (`ngx_http_upstream_cache_method_mask`).
+    pub values:    BTreeMap<String, Vec<String>>,
 }
 
 /// One `ngx_command_t` entry.
@@ -244,7 +247,7 @@ pub fn scrape(src: &str) -> CFile {
     let text = strip(src);
     let mut file = CFile::default();
 
-    let mut values: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let values = &mut file.values;
     for caps in VALUES_ARRAY.captures_iter(&text) {
         let (Some(whole), Some(name)) = (caps.get(0), caps.get(1)) else {
             continue;
@@ -289,7 +292,7 @@ pub fn scrape(src: &str) -> CFile {
             };
             let post = post.trim_start_matches('&').trim();
             let post = (!post.is_empty() && post != "NULL" && post != "0").then(|| post.to_owned());
-            let post_values = post.as_ref().and_then(|p| values.get(p)).cloned();
+            let post_values = post.as_ref().and_then(|p| file.values.get(p)).cloned();
             let post_deprecated = post
                 .as_ref()
                 .and_then(|p| deprecated.get(p.as_str()))

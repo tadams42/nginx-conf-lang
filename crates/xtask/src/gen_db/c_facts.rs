@@ -27,6 +27,8 @@ pub struct SrcDirective {
     /// Type flags that are neither a known context nor a known arity.
     pub unknown_flags: Vec<String>,
     pub handler:       String,
+    /// The `post` field, see [`CCommand::post`].
+    pub post:          Option<String>,
     pub values:        Option<Vec<String>>,
     pub deprecated:    Option<Deprecated>,
 }
@@ -238,6 +240,7 @@ fn directive_of(cmd: &CCommand, module: Option<&str>, file: &CFile, path: &str) 
         block,
         unknown_flags,
         handler: cmd.handler.clone(),
+        post: cmd.post.clone(),
         values: cmd.values.clone(),
         deprecated,
     }
@@ -423,6 +426,7 @@ mod tests {
                 block,
                 unknown_flags: vec![],
                 handler: handler.to_owned(),
+                post: None,
                 values: None,
                 deprecated: None,
             }
