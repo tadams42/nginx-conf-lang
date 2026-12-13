@@ -8,9 +8,8 @@ use std::path::Path;
 use lsp_types::{
     Diagnostic, DiagnosticRelatedInformation, DiagnosticSeverity, Location, NumberOrString, Uri,
 };
-use nginx_conf_lang::config::diagnostics::{self, Found};
+use nginx_conf_lang::config::diagnostics;
 use nginx_conf_lang::settings::Severity;
-use nginx_conf_lang::syntax::Parse;
 
 use super::document::Positions;
 use super::server::Ctx;
@@ -18,24 +17,17 @@ use super::server::Ctx;
 /// What the editor shows as the source of every diagnostic.
 const SOURCE: &str = "nginx-conf";
 
-/// What a file's diagnostics are made of, besides its own text.
-pub struct Inputs<'a> {
-    /// The file's canonical path, if it has one (an unsaved document has none).
-    pub path:   Option<&'a Path>,
-    /// What the include graphs and the checks found in it.
-    pub found:  Found<'a>,
-    /// A place in another file as the editor knows it, for related information.
-    pub locate: &'a dyn Fn(&Path, Range<usize>) -> Option<Location>,
-}
-
-/// The diagnostics of the file `uri`, whose text is `text` and tree `parse`, in text order.
+/// The diagnostics `found` in the file `uri`, whose text is `text` and canonical path `path`
+/// (`None` for a document that is no local file), as the editor shows them. `locate` gives a place
+/// in another file as the editor knows it, for related information.
 pub fn compute(
-    ctx: &Ctx<'_>, uri: &Uri, text: &str, parse: &Parse, inputs: &Inputs<'_>,
+    ctx: &Ctx<'_>, uri: &Uri, text: &str, path: Option<&Path>, found: Vec<diagnostics::Diagnostic>,
+    locate: &dyn Fn(&Path, Range<usize>) -> Option<Location>,
 ) -> Vec<Diagnostic> {
     let lines = Positions::new(text, ctx.encoding);
-    let here = inputs.path.unwrap_or_else(|| Path::new(""));
+    let here = path.unwrap_or_else(|| Path::new(""));
     let related_ok = ctx.client.related_information;
-    diagnostics::of_file(here, parse, inputs.found, ctx.settings)
+    found
         .into_iter()
         .map(|d| {
             let message = if related_ok {
@@ -50,7 +42,7 @@ pub fn compute(
                         let location = if r.file == here {
                             Location::new(uri.clone(), lines.range(r.range.clone()))
                         } else {
-                            (inputs.locate)(&r.file, r.range.clone())?
+                            locate(&r.file, r.range.clone())?
                         };
                         Some(DiagnosticRelatedInformation {
                             location,

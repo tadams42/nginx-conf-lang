@@ -25,7 +25,6 @@ use lsp_types::{
 };
 use nginx_conf_lang::analysis::context::Place;
 use nginx_conf_lang::config::check::Finding;
-use nginx_conf_lang::config::diagnostics::Found;
 use nginx_conf_lang::db::{ContextSet, Database, database};
 use nginx_conf_lang::settings::Settings;
 use nginx_conf_lang::settings::project::FILE_NAME;
@@ -570,20 +569,11 @@ impl Server {
                 ws: &self.ws,
             };
             let text = parse.syntax().to_string();
-            let problems = self.ws.problems_in(path);
             let encoding = self.encoding;
             let Ok(found) = guard("diagnostics", || {
-                let findings = self.ws.findings(db, Some(path), parse, &settings);
+                let found = self.ws.diagnostics(db, Some(path), parse, &settings);
                 let locate = |path: &Path, range| self.ws.locate(path, range, encoding);
-                let inputs = diagnostics::Inputs {
-                    path:   Some(path),
-                    found:  Found {
-                        problems: &problems,
-                        findings: &findings,
-                    },
-                    locate: &locate,
-                };
-                diagnostics::compute(&ctx, &uri, &text, parse, &inputs)
+                diagnostics::compute(&ctx, &uri, &text, Some(path), found, &locate)
             }) else {
                 continue;
             };
@@ -821,22 +811,13 @@ impl Server {
             };
             let ctx = self.ctx(Some(&uri));
             let path = self.ws.path_of(&uri);
-            let problems = path.map_or_default(|path| self.ws.problems_in(path));
             let encoding = self.encoding;
             let Ok(found) = guard("diagnostics", || {
-                let findings = self
+                let found = self
                     .ws
-                    .findings(database(), path, &document.parse, ctx.settings);
+                    .diagnostics(database(), path, &document.parse, ctx.settings);
                 let locate = |path: &Path, range| self.ws.locate(path, range, encoding);
-                let inputs = diagnostics::Inputs {
-                    path,
-                    found: Found {
-                        problems: &problems,
-                        findings: &findings,
-                    },
-                    locate: &locate,
-                };
-                diagnostics::compute(&ctx, &uri, &document.text, &document.parse, &inputs)
+                diagnostics::compute(&ctx, &uri, &document.text, path, found, &locate)
             }) else {
                 continue;
             };

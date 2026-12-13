@@ -8,7 +8,7 @@ use lsp_types::{
     FoldingRangeParams, FormattingOptions, HoverParams, PartialResultParams, Position,
     TextDocumentIdentifier, TextDocumentPositionParams, Uri, WorkDoneProgressParams,
 };
-use nginx_conf_lang::config::diagnostics::Found;
+use nginx_conf_lang::config::diagnostics::{Found, of_file};
 use nginx_conf_lang::db::database;
 use nginx_conf_lang::settings::Settings;
 use nginx_conf_lang::text::Encoding;
@@ -125,21 +125,13 @@ fn formatting_replaces_the_whole_text_or_nothing() {
     assert_eq!(format("http {"), None);
 }
 
-const NO_INPUTS: diagnostics::Inputs<'static> = diagnostics::Inputs {
-    path:   None,
-    found:  Found {
-        problems: &[],
-        findings: &[],
-    },
-    locate: &|_, _| None,
-};
-
 #[test]
 fn diagnostics_report_syntax_errors_and_the_bom() {
     let fixture = Fixture::new("\u{feff}http { a;\n");
     let found = fixture.with_ctx(|ctx| {
         let doc = &ctx.documents[&fixture.uri];
-        diagnostics::compute(ctx, &fixture.uri, &doc.text, &doc.parse, &NO_INPUTS)
+        let found = of_file(Path::new(""), &doc.parse, Found::default(), ctx.settings);
+        diagnostics::compute(ctx, &fixture.uri, &doc.text, None, found, &|_, _| None)
     });
     let summary: Vec<String> = found
         .iter()
@@ -189,15 +181,12 @@ fn related_information_becomes_locations_or_folds_into_the_message() {
     let run = |fixture: &Fixture| {
         fixture.with_ctx(|ctx| {
             let doc = &ctx.documents[&fixture.uri];
-            let inputs = diagnostics::Inputs {
-                path:   Some(here),
-                found:  Found {
-                    problems: &[],
-                    findings: &findings,
-                },
-                locate: &|_, _| None,
+            let found = Found {
+                problems: &[],
+                findings: &findings,
             };
-            diagnostics::compute(ctx, &fixture.uri, &doc.text, &doc.parse, &inputs)
+            let found = of_file(here, &doc.parse, found, ctx.settings);
+            diagnostics::compute(ctx, &fixture.uri, &doc.text, Some(here), found, &|_, _| None)
         })
     };
     // The same file's place by the document's URI; another file's only if the editor knows it.

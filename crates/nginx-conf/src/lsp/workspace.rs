@@ -11,7 +11,9 @@ use std::path::{Path, PathBuf};
 
 use lsp_types::{FileChangeType, Location, Uri};
 use nginx_conf_lang::analysis::context::Place;
-use nginx_conf_lang::config::check::{self, Checks, Finding};
+use nginx_conf_lang::config::check::Finding;
+use nginx_conf_lang::config::checked::Checked;
+use nginx_conf_lang::config::diagnostics::Diagnostic;
 use nginx_conf_lang::config::symbols::Symbols;
 use nginx_conf_lang::config::tree::ConfigTree;
 use nginx_conf_lang::db::Database;
@@ -39,10 +41,8 @@ pub struct WorkspaceState {
     paths:     HashMap<Uri, PathBuf>,
     /// Directories with a watcher already.
     watched:   HashSet<PathBuf>,
-    /// What the checks of the roots' resolved configurations found, by file.
-    findings:  HashMap<PathBuf, Vec<Finding>>,
-    /// Each root's resolved configuration and its names.
-    trees:     Vec<(ConfigTree, Symbols)>,
+    /// Each root's resolved configuration, its names, and what the checks found in it.
+    checked:   Checked,
     /// Each scope directory that resolves to another path (a link, macOS's `/var`), by its
     /// resolved path, deepest first: files under it get URIs under the path the editor knows.
     aliases:   Vec<(PathBuf, PathBuf)>,
@@ -135,15 +135,8 @@ impl WorkspaceState {
             .sort_by_key(|(canonical, _)| std::cmp::Reverse(canonical.components().count()));
         self.model =
             Workspace::build(&self.disk, &mut self.cache.sources(&self.disk), db, scopes, &open);
-        let mut checks = Checks::new();
-        self.trees.clear();
-        for graph in self.model.graphs() {
-            let tree = ConfigTree::build(graph, &mut self.cache.sources(&self.disk), db);
-            let symbols = Symbols::build(&tree, db);
-            checks.add_with(&tree, &symbols, db, &settings_for(&tree.root));
-            self.trees.push((tree, symbols));
-        }
-        self.findings = checks.finish();
+        self.checked =
+            Checked::build(&self.model, &mut self.cache.sources(&self.disk), db, settings_for);
         for missing in self.model.missing_roots() {
             tracing::warn!("`roots` lists {}, which is no file", missing.display());
         }
@@ -188,14 +181,7 @@ impl WorkspaceState {
     }
 
     /// The graph's problems in the file at canonical path `path`.
-    pub fn problems_in(&self, path: &Path) -> Vec<&Problem> {
-        self.model
-            .graphs()
-            .iter()
-            .flat_map(|g| &g.problems)
-            .filter(|p| p.file == path)
-            .collect()
-    }
+    pub fn problems_in(&self, path: &Path) -> Vec<&Problem> { self.model.problems_in(path) }
 
     /// What the checks find in the file at canonical path `path` (`None` for a document that is no
     /// local file), whose tree is `parse`: the roots' findings if a root reaches it, else those of
@@ -204,21 +190,22 @@ impl WorkspaceState {
         &self, db: &Database, path: Option<&Path>, parse: &Parse, settings: &Settings,
     ) -> Vec<Finding> {
         let path = path.unwrap_or_else(|| Path::new(""));
-        let context = self.model.file_context(db, path, parse);
-        let mut found = if context.roots.is_empty() {
-            let tree = ConfigTree::single(path, parse, context.top, db);
-            let mut checks = Checks::new();
-            checks.add(&tree, db, settings);
-            checks.finish().remove(path).unwrap_or_default()
-        } else {
-            self.findings.get(path).cloned().unwrap_or_default()
-        };
-        found.extend(check::pragma(path, &parse.tree(), &context));
-        found
+        self.checked
+            .findings(&self.model, db, path, parse, settings)
+    }
+
+    /// The diagnostics of the file at canonical path `path` (`None` for a document that is no
+    /// local file), whose tree is `parse`, under `settings`.
+    pub fn diagnostics(
+        &self, db: &Database, path: Option<&Path>, parse: &Parse, settings: &Settings,
+    ) -> Vec<Diagnostic> {
+        let path = path.unwrap_or_else(|| Path::new(""));
+        self.checked
+            .diagnostics(&self.model, db, path, parse, settings)
     }
 
     /// Every root's resolved configuration and its names.
-    pub fn trees(&self) -> &[(ConfigTree, Symbols)] { &self.trees }
+    pub fn trees(&self) -> &[(ConfigTree, Symbols)] { self.checked.trees() }
 
     /// The resolved configurations the file at canonical path `path` (`None` for a document that
     /// is no local file), whose tree is `parse`, is part of: each root's that reaches it, or for a
@@ -228,7 +215,8 @@ impl WorkspaceState {
     ) -> Configurations<'_> {
         let path = path.unwrap_or_else(|| Path::new(""));
         let roots: Vec<&(ConfigTree, Symbols)> = self
-            .trees
+            .checked
+            .trees()
             .iter()
             .filter(|(tree, _)| tree.files().iter().any(|f| f == path))
             .collect();

@@ -12,8 +12,9 @@ One library and one executable (A31), plus a build tool:
 
 The executable is a thin layer. Everything a second front end could want (a WASM playground, a
 different CLI) is in the library. The binary holds argument parsing, terminal output, and the LSP
-glue. A file's diagnostics, for one, are put together in the library (`config::diagnostics`):
-`check` and the server show the same ones, and the server only maps them to `lsp-types`.
+glue. A file's diagnostics, for one, are put together in the library (`config::checked` checks
+every root, `config::diagnostics` adds the file's own): `check` and the server show the same
+ones, and the server only maps them to `lsp-types`.
 
 `xtask` follows the repository rules in `CLAUDE.md`: `publish.workspace = true`,
 `[lints] workspace = true`, and an entry in the `self-clean` alias. A `cargo xtask` alias

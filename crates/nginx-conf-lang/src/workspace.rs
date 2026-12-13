@@ -291,6 +291,16 @@ impl Workspace {
             .collect()
     }
 
+    /// What the include graphs found in the file at canonical path `path`.
+    #[must_use]
+    pub fn problems_in(&self, path: &Path) -> Vec<&Problem> {
+        self.graphs
+            .iter()
+            .flat_map(|g| &g.problems)
+            .filter(|p| p.file == path)
+            .collect()
+    }
+
     /// Paths whose change on disk can change the graphs: every file reached, every missing
     /// include target, every directory a glob listed.
     #[must_use]
