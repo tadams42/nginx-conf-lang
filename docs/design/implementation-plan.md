@@ -124,7 +124,7 @@ Mark each review here when its fixes are in:
 | M1        | done   | decisions A61 to A65                                                                 |
 | M3        | done   | `f833dff..377fc83`; fixed through `1c7d742`, A81 to A83, D57, D58; `v0.1.0-rc.2` cut |
 | M4        | done   | `46de2a7..99179f2`; fixed through `f2ff1b6` and this row, A98 to A105, D85           |
-| M5        | done   | `0be2a86..40932c1`; fixed through `a737760` and this row, A120, D99                  |
+| M5        | done   | `0be2a86..40932c1`; fixed through `8ca96ee` and this row, A120, D99, D100            |
 
 ## Session table
 
