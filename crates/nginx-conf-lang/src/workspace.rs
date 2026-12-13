@@ -54,6 +54,45 @@ impl PathMappings {
     pub const fn is_empty(&self) -> bool { self.0.is_empty() }
 }
 
+/// An entry of a directory, for completing a path.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DirEntry {
+    pub name: String,
+    pub dir:  bool,
+}
+
+/// The entries of the directory `dir` names, for a path argument being typed: `dir` is what was
+/// typed up to its last `/`. An absolute `dir` is a deployed path, which `root`'s mappings take to
+/// the local disk. A relative one is listed only when `relative` is set (`include`), against the
+/// root's directory, the prefix nginx resolves `include` against. Names starting with `.` are left
+/// out unless `typed`, the start of the name, starts with one.
+#[must_use]
+pub fn path_entries(
+    fs: &dyn FileSystem, root: Option<&Root>, dir: &str, relative: bool, typed: &str,
+) -> Vec<DirEntry> {
+    let deployed = Path::new(if dir.is_empty() { "." } else { dir });
+    let local = if deployed.is_absolute() {
+        root.map_or_else(|| deployed.to_path_buf(), |r| r.mappings.apply(deployed).0)
+    } else {
+        match root.and_then(|r| r.path.parent()) {
+            Some(prefix) if relative => normalize(&prefix.join(deployed)),
+            _ => return Vec::new(),
+        }
+    };
+    let Ok(mut names) = fs.list(&local) else {
+        return Vec::new();
+    };
+    names.sort();
+    names
+        .into_iter()
+        .filter(|name| !name.starts_with('.') || typed.starts_with('.'))
+        .map(|name| {
+            let dir = fs.kind(&local.join(&name)) == Some(Kind::Dir);
+            DirEntry { name, dir }
+        })
+        .collect()
+}
+
 /// How a root was found.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Origin {

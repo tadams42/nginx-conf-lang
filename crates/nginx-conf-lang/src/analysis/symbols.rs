@@ -346,6 +346,71 @@ impl Reader<'_, '_> {
         self.entries.iter().find_map(|e| e.arg(index))
     }
 
+    /// What argument `index` of `args` is to the names, after the directives the analysis knows
+    /// by name (`location`, `geo`, `num_map`) are handled.
+    fn role(&self, args: &[ast::Arg], index: usize) -> ArgRole<'_> {
+        let name = self.name;
+        let Some(arg) = args.get(index) else {
+            return ArgRole::Kind(None);
+        };
+        let token = arg.token();
+        let text = token.text();
+        let unquoted = text.trim_start_matches(['"', '\'']);
+        if name == "if" && IF_REGEX_OPERATORS.contains(&text) {
+            return ArgRole::Operator;
+        }
+        let kind = self.kind(index);
+        let after_operator = name == "if"
+            && index > 0
+            && args
+                .get(index - 1)
+                .is_some_and(|a| IF_REGEX_OPERATORS.contains(&a.token().text()));
+        if after_operator
+            || kind == Some(&ArgKind::Regex)
+            || (TILDE_REGEX.contains(&name) && unquoted.starts_with('~'))
+        {
+            return ArgRole::Regex;
+        }
+        if code_arg(name) == Some(index) {
+            return ArgRole::Code;
+        }
+        let last = args.len().saturating_sub(1);
+        let named_location =
+            (index == last && index > 0 && matches!(name, "try_files" | "error_page"))
+                || name == "post_action";
+        if named_location && unquoted.starts_with('@') {
+            return ArgRole::NamedLocation;
+        }
+        ArgRole::Kind(kind)
+    }
+
+    /// Whether a `$` in argument `index` of `args` refers to a variable.
+    fn takes_variables(&self, args: &[ast::Arg], index: usize) -> bool {
+        match self.role(args, index) {
+            ArgRole::Kind(
+                None
+                | Some(
+                    ArgKind::Flag
+                    | ArgKind::Enum(_)
+                    | ArgKind::Size
+                    | ArgKind::Time
+                    | ArgKind::Number
+                    | ArgKind::Path
+                    | ArgKind::Url
+                    | ArgKind::Options(_)
+                    | ArgKind::Complex,
+                ),
+            ) => !NOT_COMPILED.contains(&self.name),
+            ArgRole::Kind(Some(
+                ArgKind::VariableDef | ArgKind::Regex | ArgKind::Define(_) | ArgKind::Ref(_),
+            ))
+            | ArgRole::Operator
+            | ArgRole::Regex
+            | ArgRole::Code
+            | ArgRole::NamedLocation => false,
+        }
+    }
+
     fn scan(&self, found: &mut Vec<Occurrence>) {
         let directive_name = self.name;
         let args: Vec<ast::Arg> = self.directive.args().collect();
@@ -364,63 +429,85 @@ impl Reader<'_, '_> {
             }
             _ => {}
         }
-        let tilde = TILDE_REGEX.contains(&directive_name);
-        let compiled = !NOT_COMPILED.contains(&directive_name);
-        let code = code_arg(directive_name);
-        let mut regex_next = false;
-        let last = args.len().saturating_sub(1);
         for (index, arg) in args.iter().enumerate() {
             let token = arg.token();
-            let text = token.text();
-            let unquoted = text.trim_start_matches(['"', '\'']);
-            let kind = self.kind(index);
-            let regex = std::mem::take(&mut regex_next)
-                || kind == Some(&ArgKind::Regex)
-                || (tilde && unquoted.starts_with('~'));
-            if directive_name == "if" && IF_REGEX_OPERATORS.contains(&text) {
-                regex_next = true;
-                continue;
-            }
-            if regex {
-                captures(&token, found);
-                continue;
-            }
-            if code == Some(index) {
-                continue;
-            }
-            let named_location = (index == last
-                && index > 0
-                && matches!(directive_name, "try_files" | "error_page"))
-                || directive_name == "post_action";
-            if named_location && unquoted.starts_with('@') {
-                if let Some(occurrence) =
-                    prefixed(&token, '@', Kind::NamedLocation, Role::Reference)
-                {
-                    found.push(occurrence);
+            match self.role(&args, index) {
+                ArgRole::Operator | ArgRole::Code => {}
+                ArgRole::Regex => captures(&token, found),
+                ArgRole::NamedLocation => {
+                    found.extend(prefixed(&token, '@', Kind::NamedLocation, Role::Reference));
                 }
-                continue;
-            }
-            match kind {
-                Some(ArgKind::VariableDef) => {
-                    found.extend(variable_def(&token));
-                    continue;
-                }
-                Some(ArgKind::Define(ref_kind)) => {
+                ArgRole::Kind(Some(ArgKind::VariableDef)) => found.extend(variable_def(&token)),
+                ArgRole::Kind(Some(ArgKind::Define(ref_kind))) => {
                     found.extend(plain(&token, symbol_kind(*ref_kind), Role::Definition));
-                    continue;
                 }
-                Some(ArgKind::Ref(ref_kind)) => {
+                ArgRole::Kind(Some(ArgKind::Ref(ref_kind))) => {
                     found.extend(plain(&token, symbol_kind(*ref_kind), Role::Reference));
-                    continue;
                 }
-                Some(ArgKind::Url) => found.extend(upstream_in_url(&token)),
-                Some(ArgKind::Options(specs)) => found.extend(option(&token, specs)),
-                _ => {}
-            }
-            if compiled {
-                variable_refs(&token, found);
+                ArgRole::Kind(kind) => {
+                    match kind {
+                        Some(ArgKind::Url) => found.extend(upstream_in_url(&token)),
+                        Some(ArgKind::Options(specs)) => found.extend(option(&token, specs)),
+                        _ => {}
+                    }
+                    if self.takes_variables(&args, index) {
+                        variable_refs(&token, found);
+                    }
+                }
             }
         }
+    }
+}
+
+/// What an argument is to the names in it.
+enum ArgRole<'k> {
+    /// An `if` operator.
+    Operator,
+    /// A regex: named captures, no variables.
+    Regex,
+    /// Lua or Perl code (D87).
+    Code,
+    /// `@name` at the end of `try_files`, `error_page` or in `post_action`.
+    NamedLocation,
+    /// Whatever its kind says.
+    Kind(Option<&'k ArgKind>),
+}
+
+/// Whether a `$` in argument `index` of `directive`, which is in `place`, refers to a variable,
+/// as [`occurrences`] reads it: not in a regex, code, a `location`, a name being defined or
+/// referred to, a table's key, or a directive that compiles nothing. In a directive the database
+/// doesn't know, never.
+#[must_use]
+pub fn takes_variables(
+    db: &Database, directive: &ast::Directive, place: Place, index: usize,
+) -> bool {
+    let name = name(directive).unwrap_or_default();
+    match place {
+        // A `map` entry's value; the key is the entry's name, not an argument.
+        Place::Table(TableKind::Map) => name != "include",
+        Place::Directives(contexts) => {
+            match name.as_str() {
+                "location" => return false,
+                "geo" | "num_map" => return true,
+                _ => {}
+            }
+            let known = db.named(&name);
+            let entries: Vec<&Directive> = known
+                .iter()
+                .filter(|d| !d.contexts.intersection(contexts).is_empty())
+                .collect();
+            if entries.is_empty() {
+                return false;
+            }
+            let args: Vec<ast::Arg> = directive.args().collect();
+            Reader {
+                directive,
+                name: &name,
+                entries: &entries,
+            }
+            .takes_variables(&args, index)
+        }
+        Place::Table(_) | Place::Raw => false,
     }
 }
 

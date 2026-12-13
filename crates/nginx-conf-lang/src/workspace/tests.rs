@@ -392,3 +392,42 @@ fn the_graph_agrees_with_the_oracle() {
         }
     }
 }
+
+#[test]
+fn path_entries_through_mappings_and_the_prefix() {
+    let mut fs = MemoryFs::new();
+    fs.file("/w/nginx.conf", "")
+        .file("/w/conf.d/a.conf", "")
+        .file("/w/conf.d/.hidden", "")
+        .file("/w/conf.d/sub/b.conf", "")
+        .file("/w/certs/site.pem", "");
+    let root = Root {
+        path:     PathBuf::from("/w/nginx.conf"),
+        origin:   Origin::Scan,
+        mappings: PathMappings::new([(PathBuf::from("/etc/nginx"), PathBuf::from("/w"))]),
+    };
+    let list = |dir: &str, relative: bool, typed: &str, root: Option<&Root>| {
+        path_entries(&fs, root, dir, relative, typed)
+            .into_iter()
+            .map(|e| {
+                if e.dir {
+                    format!("{}/", e.name)
+                } else {
+                    e.name
+                }
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(list("/etc/nginx/conf.d/", false, "", Some(&root)), ["a.conf", "sub/"]);
+    assert_eq!(
+        list("/etc/nginx/conf.d/", false, ".", Some(&root)),
+        [".hidden", "a.conf", "sub/"]
+    );
+    // Relative: against the root's directory, and only for `include`.
+    assert_eq!(list("conf.d/", true, "", Some(&root)), ["a.conf", "sub/"]);
+    assert_eq!(list("", true, "c", Some(&root)), ["certs/", "conf.d/", "nginx.conf"]);
+    assert!(list("conf.d/", false, "", Some(&root)).is_empty());
+    // No root: an absolute path is the disk's, a relative one nothing.
+    assert_eq!(list("/w/certs/", false, "", None), ["site.pem"]);
+    assert!(list("conf.d/", true, "", None).is_empty());
+}

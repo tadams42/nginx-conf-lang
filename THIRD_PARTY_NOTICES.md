@@ -12,7 +12,9 @@ The Rust crates linked into the executable are listed with their licences in
 ## nginx documentation (nginx.org)
 
 Directive and variable descriptions in `nginx.json`, from <https://github.com/nginx/nginx.org>
-(`xml/en/docs`), which covers nginx, njs, nginx-acme and nginx-otel.
+(`xml/en/docs`), which covers nginx, njs, nginx-acme and nginx-otel. The MIME types completed in
+`types { }` come from `data/mime.types`, nginx's own `conf/mime.types`
+(<https://github.com/nginx/nginx>), under the same copyright and licence.
 
 ```text
 Copyright (C) 2002-2021 Igor Sysoev

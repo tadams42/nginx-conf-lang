@@ -63,22 +63,31 @@ none skipped, and any context for a file with nothing to go by.
 
 The completion context is computed from the tree at the cursor:
 
-| cursor position                                                    | candidates                                                                                                                        |
-| ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
-| start of a statement                                               | directives valid in the context, filtered by target version. Snippets insert argument placeholders and `{ }` for block directives |
-| argument of a `Flag`                                               | `on`, `off`                                                                                                                       |
-| argument of an `Enum`                                              | its values, each with a one-line description if the docs have one                                                                 |
-| `Options` argument (`listen`, `server` in `upstream`)              | remaining parameters (`ssl`, `http2`, `default_server`, `backlog=`)                                                               |
-| after `$`                                                          | variables visible here: embedded, prefix families, user-defined, regex captures in scope                                          |
-| `proxy_pass http://`, `fastcgi_pass`, `grpc_pass`, ...             | upstream names, then nothing (hostnames are free text)                                                                            |
-| after `@` in `try_files`, `error_page`                             | named locations                                                                                                                   |
-| `Ref` arguments                                                    | names of the referenced kind (zones, `log_format` names)                                                                          |
-| `Path` arguments                                                   | files and directories, relative to the root's prefix with path mappings applied                                                   |
-| `location` modifier position                                       | `=`, `~`, `~*`, `^~`, `@`                                                                                                         |
-| `return`, `error_page` status position                             | HTTP status codes with reason phrases                                                                                             |
-| `add_header`, `proxy_set_header`, `more_set_headers` name position | common header names                                                                                                               |
-| inside `types { }`                                                 | MIME types                                                                                                                        |
-| inside a Lua body                                                  | nothing. The editor's Lua support handles it                                                                                      |
+| cursor position                                                                                   | candidates                                                                                                                                                |
+| ------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| start of a statement                                                                              | directives valid in the context, filtered by target version. Snippets insert argument placeholders and `{ }` for block directives                         |
+| argument of a `Flag`                                                                              | `on`, `off`                                                                                                                                               |
+| argument of an `Enum`                                                                             | its values; a list that takes several (`ssl_protocols`) leaves out those already there                                                                    |
+| `Options` argument (`listen`, `server` in `upstream`, `access_log`, ...)                          | parameters not set yet (`ssl`, `http2`, `default_server`, `backlog=`); after `name=`, the values of a flag, enum or reference                             |
+| after `$`                                                                                         | variables: those the configuration defines (named captures included), then embedded ones and prefix families (`http_`) of enabled modules, not NGINX Plus |
+| `proxy_pass`, `fastcgi_pass`, `grpc_pass`, ...                                                    | upstream names, after the scheme where one is needed (`http://`, offered first); hostnames are free text                                                  |
+| after `@` in `try_files`, `error_page`, `post_action`                                             | named locations of the enclosing `server`, or of every `server` outside one                                                                               |
+| `Ref` arguments                                                                                   | names of the referenced kind (zones, `log_format` names), with `off` for a cache and the predefined `combined` log format                                 |
+| `Path` arguments                                                                                  | files and directories of an absolute path, through the root's path mappings; a relative one only for `include`, against the root's directory (A117)       |
+| `location` modifier position                                                                      | `=`, `~`, `~*`, `^~`, `@`                                                                                                                                 |
+| `return` status position, `error_page` codes                                                      | HTTP status codes with reason phrases and nginx's own (444, 499, ...); 300 to 599 for `error_page`                                                        |
+| `add_header`, `more_set_headers`; `proxy_set_header`, `grpc_set_header`, `more_set_input_headers` | common response headers; common request headers                                                                                                           |
+| inside `types { }`                                                                                | MIME types, from nginx's `conf/mime.types`, with their extensions                                                                                         |
+| inside a Lua body                                                                                 | nothing. The editor's Lua support handles it                                                                                                              |
+
+A `$` completes only where `unknown-variable` would read a variable (`analysis::symbols`): not in
+a regex, Lua or Perl code, a name being defined, a table's key, or a directive that compiles
+nothing. Numbered captures (`$1`) are not offered: nothing tracks which regex is in scope yet
+(D97). The analysis is `analysis::completion`, which says what is wanted and lists the fixed
+words; the server looks the rest up in the symbol tables, the database and the disk. A candidate
+replaces only its part of the argument: the name after `$` or `@`, the value after `=`, a URL's
+host, a path's last component, and never the quotes (D98). Argument candidates keep that order,
+the configuration's own names first; the editor filters them by what was typed.
 
 Trigger characters: `$`, `@`, `/`, `=`. Directive names complete on identifier characters without a
 trigger. A directive name is completed where a statement starts: at the start of the file or after

@@ -1,35 +1,74 @@
-//! `textDocument/completion` (`language-server.md`, "Completion"). So far directive names at the
-//! start of a statement, for the context the current file shows.
+//! `textDocument/completion` (`language-server.md`, "Completion"): directive names where a
+//! statement starts, and among arguments what `analysis::completion` asks for, looked up in the
+//! configurations reaching the file, the database and the disk.
 
 use std::collections::{BTreeMap, HashSet};
+use std::path::Path;
 
 use lsp_server::ResponseError;
 use lsp_types::{
     CompletionItem, CompletionItemKind, CompletionItemLabelDetails, CompletionItemTag,
-    CompletionParams, CompletionResponse, CompletionTextEdit, InsertTextFormat, TextEdit,
+    CompletionParams, CompletionResponse, CompletionTextEdit, Documentation, InsertTextFormat,
+    MarkupContent, MarkupKind, TextEdit,
 };
 use nginx_conf_lang::analysis::availability::{offered, target_version};
+use nginx_conf_lang::analysis::completion::{Request, Want, WordKind, request};
 use nginx_conf_lang::analysis::context::{Place, name, place_at};
 use nginx_conf_lang::analysis::cursor::name_slot;
-use nginx_conf_lang::db::{ContextSet, Database, Directive};
+use nginx_conf_lang::analysis::symbols::{Kind, Protocol};
+use nginx_conf_lang::db::{ContextSet, Database, Directive, Source};
 use nginx_conf_lang::syntax::{SyntaxNode, ast};
 
+use super::document::Document;
 use super::server::Ctx;
+use super::workspace::Configurations;
 
 pub fn complete(
     ctx: &Ctx<'_>, params: &CompletionParams,
 ) -> Result<Option<CompletionResponse>, ResponseError> {
     let position = &params.text_document_position;
-    let document = ctx.document(&position.text_document.uri)?;
+    let uri = &position.text_document.uri;
+    let document = ctx.document(uri)?;
     let lines = document.lines(ctx.encoding);
     let at = lines.offset(position.position);
     let root = document.parse.syntax();
-    let Some(replace) = name_slot(&root, at) else {
+    let file = document.parse.tree();
+    if let Some(replace) = name_slot(&root, at)
+        && let Place::Directives(contexts) = place_at(ctx.db, &file, at, ctx.top)
+    {
+        return Ok(Some(CompletionResponse::Array(directive_names(
+            ctx, document, &root, replace, contexts, at,
+        ))));
+    }
+    let Some(request) = request(ctx.db, &file, at, ctx.top) else {
         return Ok(None);
     };
-    let Place::Directives(contexts) = place_at(ctx.db, &document.parse.tree(), at, ctx.top) else {
-        return Ok(None);
-    };
+    let path = ctx.ws.path_of(uri);
+    let items = argument_items(ctx, document, path, &request, at);
+    let edit_range = lines.range(request.range.clone());
+    let items = items
+        .into_iter()
+        .enumerate()
+        .map(|(index, mut item)| {
+            let new_text = item
+                .insert_text
+                .take()
+                .unwrap_or_else(|| item.label.clone());
+            item.text_edit = Some(CompletionTextEdit::Edit(TextEdit::new(edit_range, new_text)));
+            item.insert_text_format = Some(InsertTextFormat::PLAIN_TEXT);
+            item.sort_text = Some(format!("{index:05}"));
+            item
+        })
+        .collect();
+    Ok(Some(CompletionResponse::Array(items)))
+}
+
+/// Directive names for the name at `replace`, in a block of `contexts`.
+fn directive_names(
+    ctx: &Ctx<'_>, document: &Document, root: &SyntaxNode, replace: std::ops::Range<usize>,
+    contexts: ContextSet, at: usize,
+) -> Vec<CompletionItem> {
+    let lines = document.lines(ctx.encoding);
     let prefix = document.text.get(replace.start..at).unwrap_or_default();
     // Renaming a directive whose arguments follow on its line: the snippet would repeat them.
     let rest_of_line = document
@@ -41,9 +80,9 @@ pub fn complete(
         .unwrap_or_default()
         .trim();
     let has_args = !rest_of_line.is_empty() && !rest_of_line.starts_with('#');
-    let used = modules_used(ctx.db, &root);
+    let used = modules_used(ctx.db, root);
     let edit_range = lines.range(replace);
-    let items = directive_items(ctx, contexts, prefix, &used)
+    directive_items(ctx, contexts, prefix, &used)
         .into_iter()
         .map(|mut item| {
             let snippet = item.insert_text.take().filter(|_| !has_args);
@@ -54,8 +93,153 @@ pub fn complete(
             item.text_edit = Some(CompletionTextEdit::Edit(TextEdit::new(edit_range, new_text)));
             item
         })
+        .collect()
+}
+
+/// The items for an argument `request`, in its order: each want's candidates in turn.
+fn argument_items(
+    ctx: &Ctx<'_>, document: &Document, path: Option<&Path>, request: &Request, at: usize,
+) -> Vec<CompletionItem> {
+    let mut items = Vec::new();
+    for want in &request.wants {
+        match want {
+            Want::Words(words) => {
+                items.extend(words.iter().map(|word| {
+                    CompletionItem {
+                        label: word.label.clone(),
+                        kind: Some(word_kind(word.kind)),
+                        detail: word.detail.clone(),
+                        ..CompletionItem::default()
+                    }
+                }));
+            }
+            Want::Variables(protocol) => {
+                items.extend(variables(ctx, document, path, *protocol, at));
+            }
+            Want::Names(kind, protocol) => {
+                for name in names(ctx, document, path, *kind, *protocol, at) {
+                    items.push(CompletionItem {
+                        label: name,
+                        kind: Some(CompletionItemKind::REFERENCE),
+                        detail: Some(kind.describe().to_owned()),
+                        ..CompletionItem::default()
+                    });
+                }
+            }
+            Want::Paths { dir, relative } => {
+                for entry in ctx.ws.path_entries(path, dir, *relative, &request.typed) {
+                    let (kind, insert) = if entry.dir {
+                        (CompletionItemKind::FOLDER, format!("{}/", entry.name))
+                    } else {
+                        (CompletionItemKind::FILE, entry.name.clone())
+                    };
+                    items.push(CompletionItem {
+                        label: insert.clone(),
+                        kind: Some(kind),
+                        filter_text: Some(entry.name),
+                        insert_text: Some(insert),
+                        ..CompletionItem::default()
+                    });
+                }
+            }
+        }
+    }
+    items
+}
+
+const fn word_kind(kind: WordKind) -> CompletionItemKind {
+    match kind {
+        WordKind::Value => CompletionItemKind::ENUM_MEMBER,
+        WordKind::Parameter => CompletionItemKind::PROPERTY,
+        WordKind::Modifier => CompletionItemKind::OPERATOR,
+        WordKind::Status | WordKind::MimeType => CompletionItemKind::VALUE,
+        WordKind::Header => CompletionItemKind::FIELD,
+        WordKind::Scheme => CompletionItemKind::KEYWORD,
+    }
+}
+
+/// The names of `kind` the configurations reaching the file define, each once.
+fn names(
+    ctx: &Ctx<'_>, document: &Document, path: Option<&Path>, kind: Kind, protocol: Protocol,
+    at: usize,
+) -> Vec<String> {
+    let lookup = path.unwrap_or_else(|| Path::new(""));
+    let mut found: Vec<String> = Vec::new();
+    let mut add = |names: Vec<&str>| {
+        for name in names {
+            if !found.iter().any(|f| f == name) {
+                found.push(name.to_owned());
+            }
+        }
+    };
+    match ctx.ws.configurations(ctx.db, path, &document.parse) {
+        Configurations::Roots(roots) => {
+            for (tree, symbols) in roots {
+                add(symbols.defined_names(tree, kind, protocol, lookup, at));
+            }
+        }
+        Configurations::Alone(alone) => {
+            let (tree, symbols) = alone.as_ref();
+            add(symbols.defined_names(tree, kind, protocol, lookup, at));
+        }
+    }
+    found
+}
+
+/// The variables of `protocol`: those the configuration defines first, then the embedded ones
+/// of enabled modules (not NGINX Plus, D5), a family by its prefix (`http_`).
+fn variables(
+    ctx: &Ctx<'_>, document: &Document, path: Option<&Path>, protocol: Protocol, at: usize,
+) -> Vec<CompletionItem> {
+    let mut items: Vec<CompletionItem> = names(ctx, document, path, Kind::Variable, protocol, at)
+        .into_iter()
+        .map(|name| {
+            CompletionItem {
+                label: name,
+                kind: Some(CompletionItemKind::VARIABLE),
+                detail: Some("defined in the configuration".to_owned()),
+                ..CompletionItem::default()
+            }
+        })
         .collect();
-    Ok(Some(CompletionResponse::Array(items)))
+    let mut seen: HashSet<String> = items.iter().map(|i| i.label.to_ascii_lowercase()).collect();
+    let mut embedded: Vec<&nginx_conf_lang::db::Variable> = ctx
+        .db
+        .variables()
+        .iter()
+        .filter(|v| Protocol::of_module(&v.module) == protocol)
+        .filter(|v| {
+            match &v.source {
+                Source::NginxOss => true,
+                Source::NginxPlus => false,
+                Source::ThirdParty(project) => ctx.settings.module_enabled(project),
+            }
+        })
+        .collect();
+    embedded.sort_by(|a, b| a.name.cmp(&b.name));
+    for variable in embedded {
+        if !seen.insert(variable.name.to_ascii_lowercase()) {
+            continue;
+        }
+        let detail = if variable.prefix {
+            format!("{}, ${}<name>", variable.module, variable.name)
+        } else {
+            variable.module.clone()
+        };
+        items.push(CompletionItem {
+            label: variable.name.clone(),
+            kind: Some(CompletionItemKind::VARIABLE),
+            detail: Some(detail),
+            documentation: variable.doc.clone().map(|doc| {
+                Documentation::MarkupContent(MarkupContent {
+                    kind:  MarkupKind::Markdown,
+                    value: doc,
+                })
+            }),
+            ..CompletionItem::default()
+        });
+    }
+    items
 }
 
 /// The modules of the directives the file already uses, for ordering.
@@ -228,10 +412,8 @@ mod tests {
     }
 
     #[test]
-    fn nothing_at_arguments_comments_strings_and_tables() {
+    fn nothing_in_comments_strings_tables_and_lua() {
         for fixture in [
-            "events {}\nhttp { sendfile $0 }",
-            "events {}\nhttp { sendfile o$0 }",
             "# comm$0ent",
             "events {}\nhttp { add_header X \"a$0\"; }",
             "events {}\nhttp { map $a $b { $0 } }",
@@ -239,6 +421,51 @@ mod tests {
         ] {
             assert_eq!(labels(fixture, 1000), Vec::<String>::new(), "{fixture}");
         }
+    }
+
+    #[test]
+    fn argument_values_in_their_order() {
+        assert_eq!(labels("events {}\nhttp { sendfile $0 }", 10), ["on", "off"]);
+        assert_eq!(labels("events {}\nhttp { sendfile o$0 }", 10), ["on", "off"]);
+        assert_eq!(
+            inserted("events {}\nhttp { gzip_proxied o$0ff; }", "expired"),
+            "expired"
+        );
+    }
+
+    #[test]
+    fn variables_defined_first_then_embedded() {
+        let fixture = "events {}\nhttp { server { set $Mine 1; return 200 $$0; } }";
+        let found = labels(fixture, 1000);
+        assert_eq!(found[0], "Mine");
+        assert!(found.contains(&"host".to_owned()) && found.contains(&"http_".to_owned()));
+        assert!(!found.contains(&"ssl_preread_server_name".to_owned()), "stream only");
+        // Only the name after `$` is replaced.
+        assert_eq!(inserted(fixture, "host"), "host");
+    }
+
+    #[test]
+    fn names_from_the_configuration() {
+        let fixture = "events {}\nhttp {\n  upstream back { server 127.0.0.1; }\n  server {\n    \
+                       location @fallback { }\n    location / { proxy_pass http://$0; }\n    \
+                       error_page 404 @fb;\n  }\n}";
+        assert_eq!(labels(fixture, 10), ["back"]);
+        let fixture = fixture
+            .replace("http://$0", "http://x")
+            .replace("@fb", "@f$0b");
+        assert_eq!(labels(&fixture, 10), ["fallback"]);
+    }
+
+    #[test]
+    fn files_of_an_absolute_path() {
+        let dir =
+            std::env::temp_dir().join(format!("nginx-conf-completion-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        std::fs::write(dir.join("site.pem"), "").unwrap();
+        let fixture = format!("events {{}}\nhttp {{ ssl_certificate {}/$0; }}", dir.display());
+        let found = labels(&fixture, 10);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(found, ["site.pem", "sub/"]);
     }
 
     #[test]

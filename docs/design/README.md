@@ -151,6 +151,7 @@ the linked document, and the ones most worth a second look are repeated in
 | A114 | `Path` kinds                         | every argument naming a file or directory on disk gets an overlay (about 100); not URIs (`try_files`, `index`) or cookie paths (directive-db.md, 2026-12-13)          |
 | A115 | fixed-word arguments                 | the scraper reads enum arrays of other files; custom handlers taking only fixed words get `Flag`/`Enum`, and so the value check (directive-db.md, 2026-12-13)         |
 | A116 | `listen` and `server` parameters     | `Options` specs for completion only, Plus parameters left out; still no check of parameters (D28) (directive-db.md, 2026-12-13)                                       |
+| A117 | path completion base                 | an absolute value through the root's path mappings; a relative one only for `include`, against the root's directory, as links do (language-server.md, 2026-12-13)     |
 
 ### Default (overrule freely)
 
@@ -244,3 +245,5 @@ the linked document, and the ones most worth a second look are repeated in
 | D94 | which quick fixes            | `;`/`}` only where the parser knows the spot; the nearest value within 2 edits; a duplicate's whole line   | [language-server.md](language-server.md)         |
 | D95 | document links               | a non-glob `include`'s file; an absolute `Path` argument through the mappings, when the file exists        | [language-server.md](language-server.md)         |
 | D96 | signature parameters         | words of the syntax line, alternatives and bracket groups joined; the first line that fits is active       | [language-server.md](language-server.md)         |
+| D97 | numbered captures            | `$1` is not completed: nothing tracks which regex is in scope; named captures come from the symbol table   | [language-server.md](language-server.md)         |
+| D98 | argument completion items    | each replaces its part only (after `$`, `@`, `=`, the host, the last path component); library's order      | [language-server.md](language-server.md)         |

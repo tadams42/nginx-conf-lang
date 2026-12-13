@@ -143,6 +143,36 @@ impl Symbols {
             .map(|k| k.name.as_str())
     }
 
+    /// The names of `kind` the configuration defines for `protocol`, as first written, each
+    /// once, sorted. Named locations are those of the `server` holding the directive at byte
+    /// `offset` of the file `path`, or of every `server` outside one, where nginx looks them up
+    /// per request.
+    #[must_use]
+    pub fn defined_names(
+        &self, tree: &ConfigTree, kind: Kind, protocol: Protocol, path: &Path, offset: usize,
+    ) -> Vec<&str> {
+        let scopes: HashSet<NodeId> = if kind == Kind::NamedLocation {
+            tree.nodes()
+                .filter(|(_, n)| tree.path(n.file) == path && n.range().contains(&offset))
+                .filter_map(|(id, _)| server(tree, id))
+                .collect()
+        } else {
+            HashSet::new()
+        };
+        let mut seen = HashSet::new();
+        let mut names: Vec<&str> = self
+            .symbols
+            .iter()
+            .filter(|s| s.role == Role::Definition)
+            .filter(|s| s.key.kind == kind && s.key.protocol == protocol)
+            .filter(|s| scopes.is_empty() || s.key.scope.is_some_and(|id| scopes.contains(&id)))
+            .filter(|s| seen.insert(&s.key))
+            .map(|s| s.name.as_str())
+            .collect();
+        names.sort_unstable();
+        names
+    }
+
     /// What `symbol`, a reference, refers to, as far as `unknown-variable` and
     /// `unknown-named-location` care: [`Resolution::Unknown`] is reported.
     #[must_use]
@@ -282,6 +312,23 @@ mod tests {
                 (Protocol::Stream, Resolution::Unknown),
             ]
         );
+    }
+
+    #[test]
+    fn defined_names_per_kind_and_server() {
+        let text = "events {}\nhttp {\n  upstream back { server 127.0.0.1; }\n  \
+                    server { location @a { } location / { try_files $uri @a; } }\n  \
+                    server { listen 81; location @b { } }\n}\nstream { upstream s { server \
+                    127.0.0.1:1; } }\n";
+        let (tree, symbols) = build(&[("nginx.conf", text)]);
+        let path = Path::new("/w/nginx.conf");
+        let names =
+            |kind, protocol, offset| symbols.defined_names(&tree, kind, protocol, path, offset);
+        assert_eq!(names(Kind::Upstream, Protocol::Http, 0), ["back"]);
+        assert_eq!(names(Kind::Upstream, Protocol::Stream, 0), ["s"]);
+        let in_first = text.find("try_files").unwrap();
+        assert_eq!(names(Kind::NamedLocation, Protocol::Http, in_first), ["a"]);
+        assert_eq!(names(Kind::NamedLocation, Protocol::Http, 0), ["a", "b"]);
     }
 
     #[test]

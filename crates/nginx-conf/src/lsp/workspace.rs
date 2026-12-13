@@ -21,7 +21,9 @@ use nginx_conf_lang::settings::Settings;
 use nginx_conf_lang::syntax::Parse;
 use nginx_conf_lang::text::Encoding;
 use nginx_conf_lang::workspace::fs::{FileSystem, ROOT_NAME};
-use nginx_conf_lang::workspace::{Cache, ContextSource, FileContext, Problem, Scope, Workspace};
+use nginx_conf_lang::workspace::{
+    Cache, ContextSource, DirEntry, FileContext, Problem, Root, Scope, Workspace, path_entries,
+};
 use serde::Serialize;
 
 use super::document::Positions;
@@ -273,6 +275,42 @@ impl WorkspaceState {
         }
         let path = graph.root.mappings.apply(value).0;
         (self.disk.kind(&path) == Some(nginx_conf_lang::workspace::fs::Kind::File)).then_some(path)
+    }
+
+    /// The entries of the directory a path argument being typed in the file at canonical path
+    /// `path` names (`workspace::path_entries`), through each root reaching the file, or the disk
+    /// alone for a file no root reaches. Each name once.
+    pub fn path_entries(
+        &self, path: Option<&Path>, dir: &str, relative: bool, typed: &str,
+    ) -> Vec<DirEntry> {
+        let roots: Vec<&Root> = self
+            .checked
+            .trees()
+            .iter()
+            .filter(|(tree, _)| path.is_some_and(|p| tree.files().iter().any(|f| f == p)))
+            .filter_map(|(tree, _)| {
+                self.model
+                    .graphs()
+                    .iter()
+                    .find(|g| g.root.path == tree.root)
+            })
+            .map(|g| &g.root)
+            .collect();
+        let mut entries: Vec<DirEntry> = Vec::new();
+        let lists = if roots.is_empty() {
+            vec![path_entries(&self.disk, None, dir, relative, typed)]
+        } else {
+            roots
+                .into_iter()
+                .map(|root| path_entries(&self.disk, Some(root), dir, relative, typed))
+                .collect()
+        };
+        for entry in lists.into_iter().flatten() {
+            if !entries.contains(&entry) {
+                entries.push(entry);
+            }
+        }
+        entries
     }
 
     /// The editor's location of `range` in the file at canonical path `path`.

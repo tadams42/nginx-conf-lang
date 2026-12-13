@@ -149,7 +149,7 @@ Update the status column at the end of each session.
 | S20 | `--version` extras: nginx range, licence notices                 | M4      | -          | done   |
 | S12 | symbol tables, goto, references, rename                          | M5      | S11        | done   |
 | S13 | `check`, document links, signature help, quick fixes             | M5      | S12        | done   |
-| S21 | argument completion                                              | M5      | S13        | todo   |
+| S21 | argument completion                                              | M5      | S13        | done   |
 | S22 | include refactorings, `willRenameFiles`                          | M5      | S21        | todo   |
 | S14 | versions, effective values, custom views, regex validation       | M6      | S22        | todo   |
 | S15 | request simulator                                                | M7      | S11        | todo   |
@@ -343,9 +343,10 @@ arguments; signature help from the database's syntax lines.
 
 **S21. Argument completion.** Docs: `roadmap.md` (M5), `language-server.md` ("Completion",
 "Context of a file"), `directive-db.md` (argument kinds).
-Every row of the completion table that S8 left out. The database types few arguments (only the
-`args.toml` overlay sets kinds), so first list which rows the data supports, and bring the gaps
-(more `Path`, `Enum` or `Ref` kinds) to the user before adding overlays.
+Every row of the completion table that S8 left out. The database types only about half the
+arguments (the slot handlers through `handler-args.toml`, and the `args.toml` overlay), so first
+list which rows the data supports, and bring the gaps (more `Path`, `Enum` or `Ref` kinds) to the
+user before adding overlays. (Done: A114 to A117.)
 
 **S22. Include refactorings.** Docs: `language-server.md` ("Refactorings"), `workspace-model.md`
 (roots, path mappings).
@@ -366,6 +367,10 @@ checkpoint after M4, when using M4 day to day can reorder and shape them. Notes 
   `not-an-upstream` hints; goto from `$1` to its regex. A `$` in a directive that compiles
   nothing is text only for the few the oracle or the corpus showed (`server_name`, `error_log`,
   `lua_package_path`, ...).
+- S21 leaves for later: `$1` completion, which needs to know the regex in scope (D97); checking
+  `Options` parameters, whose specs `listen` and upstream `server` now have (D28); `Ref` kinds for
+  the zones no directive refers to (`ssl_session_cache shared:`, `lua_shared_dict`); re-opening
+  completion after `backlog=` or a directory is inserted, which only VS Code's own command can do.
 - S11 leaves for later: about 90 custom handlers return "is duplicate" only on a conflict, and only
   the 7 the corpus showed and stream `limit_conn` are overlaid (D80): an oracle pass over the rest
   settles them. The value checks stay lenient (D77) until the database tells a size from an
