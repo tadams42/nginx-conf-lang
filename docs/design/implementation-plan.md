@@ -38,7 +38,7 @@ S1 foundation ──▶ S2 lexer ──▶ S3 parser ──▶ S6 fmt layout ─
                                                                                   │
           M4:  S19 settings file ─▶ S18 formatter options ─▶ X2 extension settings
                       │
-                      └──▶ S10 workspace ─▶ S11 ConfigTree ─▶ S12 ─▶ S13 ─▶ S14 ─▶ S16
+                      └──▶ S10 workspace ─▶ S11 ConfigTree ─▶ S12 ─▶ S13 ─▶ S21 ─▶ S22 ─▶ S14 ─▶ S16
                                                 │
                                                 └──▶ S15     S17 (needs only S5)
                S20 --version extras (needs nothing, any time)
@@ -129,30 +129,32 @@ Mark each review here when its fixes are in:
 
 Update the status column at the end of each session.
 
-| id  | scope                                                             | roadmap | depends on | status |
-| --- | ----------------------------------------------------------------- | ------- | ---------- | ------ |
-| S1  | foundation: crate merge, CLI skeleton, CI, `xtask`, nginx oracle  | M0      | -          | done   |
-| S2  | lexer                                                             | M0      | S1         | done   |
-| S3  | parser, tree, recovery, corpus, fuzzing                           | M0      | S2         | done   |
-| S4  | directive db: scrapers, `nginx.json`                              | M2      | S1         | done   |
-| S5  | directive db: model, loader, overlays, third-party, notices       | M2      | S4         | done   |
-| S6  | formatter: layout, alignment, wrapping, safety net, `fmt` CLI     | M1      | S3         | done   |
-| S7  | formatter: comments and reflow                                    | M1      | S6         | done   |
-| S8  | server skeleton                                                   | M3      | S3, S5, S7 | done   |
-| S9  | release workflow                                                  | M3      | S8         | done   |
-| X1  | extension repo: skeleton (own repository)                         | -       | S9         | done   |
-| S19 | project settings file: `nginx-conf.json` lookup, merge, reload    | M4      | S8         | done   |
-| S18 | formatter options: settings, `fmt` flags, Lua bodies shifted      | M4      | S19        | done   |
-| X2  | extension: formatter settings, pinned server bumped               | -       | S18        | done   |
-| S10 | workspace model: roots, include graph, contexts, `nginx/status`   | M4      | S19        | done   |
-| S11 | `ConfigTree`, correctness diagnostics, templates, benchmark       | M4      | S10        | done   |
-| S20 | `--version` extras: nginx range, licence notices                  | M4      | -          | done   |
-| S12 | symbol tables, goto, references, rename                           | M5      | S11        | done   |
-| S13 | argument completion, links, signature help, code actions, `check` | M5      | S12        | todo   |
-| S14 | versions, effective values, custom views, regex validation        | M6      | S13        | todo   |
-| S15 | request simulator                                                 | M7      | S11        | todo   |
-| S16 | pitfall lints                                                     | M8      | S14        | todo   |
-| S17 | more modules, `extraDirectives`, scheduled `gen-db`               | M9      | S5         | todo   |
+| id  | scope                                                            | roadmap | depends on | status |
+| --- | ---------------------------------------------------------------- | ------- | ---------- | ------ |
+| S1  | foundation: crate merge, CLI skeleton, CI, `xtask`, nginx oracle | M0      | -          | done   |
+| S2  | lexer                                                            | M0      | S1         | done   |
+| S3  | parser, tree, recovery, corpus, fuzzing                          | M0      | S2         | done   |
+| S4  | directive db: scrapers, `nginx.json`                             | M2      | S1         | done   |
+| S5  | directive db: model, loader, overlays, third-party, notices      | M2      | S4         | done   |
+| S6  | formatter: layout, alignment, wrapping, safety net, `fmt` CLI    | M1      | S3         | done   |
+| S7  | formatter: comments and reflow                                   | M1      | S6         | done   |
+| S8  | server skeleton                                                  | M3      | S3, S5, S7 | done   |
+| S9  | release workflow                                                 | M3      | S8         | done   |
+| X1  | extension repo: skeleton (own repository)                        | -       | S9         | done   |
+| S19 | project settings file: `nginx-conf.json` lookup, merge, reload   | M4      | S8         | done   |
+| S18 | formatter options: settings, `fmt` flags, Lua bodies shifted     | M4      | S19        | done   |
+| X2  | extension: formatter settings, pinned server bumped              | -       | S18        | done   |
+| S10 | workspace model: roots, include graph, contexts, `nginx/status`  | M4      | S19        | done   |
+| S11 | `ConfigTree`, correctness diagnostics, templates, benchmark      | M4      | S10        | done   |
+| S20 | `--version` extras: nginx range, licence notices                 | M4      | -          | done   |
+| S12 | symbol tables, goto, references, rename                          | M5      | S11        | done   |
+| S13 | `check`, document links, signature help, quick fixes             | M5      | S12        | todo   |
+| S21 | argument completion                                              | M5      | S13        | todo   |
+| S22 | include refactorings, `willRenameFiles`                          | M5      | S21        | todo   |
+| S14 | versions, effective values, custom views, regex validation       | M6      | S22        | todo   |
+| S15 | request simulator                                                | M7      | S11        | todo   |
+| S16 | pitfall lints                                                    | M8      | S14        | todo   |
+| S17 | more modules, `extraDirectives`, scheduled `gen-db`              | M9      | S5         | todo   |
 
 After S9 and X1 comes the **dogfooding checkpoint**: install the extension, use it on real
 configurations for a while, and let what hurts most reorder S10 to S17.
@@ -323,11 +325,34 @@ definitions, named captures, the upstream in a URL), the symbol table per `Confi
 a root with an unresolved include) and `unknown-named-location` (named locations are per
 `server`). The server keeps the tables from each rebuild: goto definition (include targets
 too), references, `prepareRename` and rename over every root reaching the file (A107),
-workspace symbols, variable hover, the `function` and `macro` tokens. S13 takes the rest of M5:
-argument completion, links, signature help, code actions with the include refactorings and
-`willRenameFiles`, and `check`.
+workspace symbols, variable hover, the `function` and `macro` tokens. The rest of M5 is split
+three ways (A110): S13, S21 and S22.
 
-**S13 to S17.** Same pattern: the preamble, the roadmap section, and the design doc sections they
+**S13. `check`, links, signature help, quick fixes.** Docs: `roadmap.md` (M5), `cli.md`
+(`nginx-conf check`), `language-server.md` (the capabilities rows for document links, signature
+help and code actions; the quick-fix column of the catalogue; "How the checks run").
+First move the assembly of a file's diagnostics out of the server, so the server and `check`
+share it: every front end shows the same diagnostics. Then `nginx-conf check` with every flag in
+`cli.md`, the three output formats and the exit codes: warnings and errors printed, lower
+severities only when `--deny` asks for them (A111); only what the roots reach, and no root found
+is a usage error (A112); a `PATH` is always a root (A113). Quick fixes are computed in the library
+with the finding that needs them (did you mean, the nearest enum value, remove a duplicate, remove
+the BOM, insert an obvious `;` or `}`), and the server only offers them; after touching the
+`syntax` API, run `cargo +nightly fuzz build`. Document links for `include` and `Path`
+arguments; signature help from the database's syntax lines.
+
+**S21. Argument completion.** Docs: `roadmap.md` (M5), `language-server.md` ("Completion",
+"Context of a file"), `directive-db.md` (argument kinds).
+Every row of the completion table that S8 left out. The database types few arguments (only the
+`args.toml` overlay sets kinds), so first list which rows the data supports, and bring the gaps
+(more `Path`, `Enum` or `Ref` kinds) to the user before adding overlays.
+
+**S22. Include refactorings.** Docs: `language-server.md` ("Refactorings"), `workspace-model.md`
+(roots, path mappings).
+Extract to include, inline include, and `workspace/willRenameFiles`, each one `WorkspaceEdit`,
+with tests over in-memory trees.
+
+**S14 to S17.** Same pattern: the preamble, the roadmap section, and the design doc sections they
 implement (`language-server.md` sections, mostly). Write their specific prompts at the dogfooding
 checkpoint after M4, when using M4 day to day can reorder and shape them. Notes from now:
 

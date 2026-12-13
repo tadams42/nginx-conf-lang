@@ -144,6 +144,10 @@ the linked document, and the ones most worth a second look are repeated in
 | A107 | rename reach                         | every root reaching the file, duplicates dropped; references list the same (language-server.md, 2026-12-13)                                                           |
 | A108 | S12 scope                            | workspace symbols, variable hover, `function`/`macro` tokens and `unknown-named-location` join S12; the include refactorings go to S13 (2026-12-13)                   |
 | A109 | unknown definers                     | a whole `$name` argument of an unknown or disabled directive defines it: one error, not one per use (language-server.md, 2026-12-13)                                  |
+| A110 | rest of M5                           | split three ways: S13 `check`, links, signature help, quick fixes; S21 argument completion; S22 include refactorings (implementation-plan.md, 2026-12-13)             |
+| A111 | what `check` prints                  | errors and warnings; info and hints only when `--deny` is lowered to them. The exit code follows `--deny` (cli.md, 2026-12-13)                                        |
+| A112 | files `check` covers                 | only what the roots reach; no root found under the current directory is a usage error (exit 2), orphans are not checked (cli.md, 2026-12-13)                          |
+| A113 | `check` paths                        | a `PATH` is always a root, context `main`, even a snippet such as `conf.d/site.conf` (cli.md, 2026-12-13)                                                             |
 
 ### Default (overrule freely)
 
