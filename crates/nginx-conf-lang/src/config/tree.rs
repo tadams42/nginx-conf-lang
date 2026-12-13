@@ -13,6 +13,7 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use crate::analysis::context::{self, Place, Step, name, step};
+use crate::code::Code;
 use crate::db::{Context, ContextSet, Database};
 use crate::syntax::Parse;
 use crate::syntax::ast::{self, AstNode};
@@ -81,10 +82,14 @@ impl Node {
 #[derive(Debug, Clone, Default)]
 pub struct ConfigTree {
     /// The root, by canonical path.
-    pub root: PathBuf,
-    files:    Vec<PathBuf>,
-    nodes:    Vec<Node>,
-    top:      Vec<NodeId>,
+    pub root:     PathBuf,
+    /// Whether the tree holds the whole configuration: false for a single file, whose includes
+    /// aren't followed, and for a root with an include that names no readable file or that no
+    /// path mapping covers. What such a tree lacks may define what it uses (A106).
+    pub complete: bool,
+    files:        Vec<PathBuf>,
+    nodes:        Vec<Node>,
+    top:          Vec<NodeId>,
 }
 
 /// More nodes than this and the tree stops growing: includes repeated in many places could
@@ -102,9 +107,14 @@ impl ConfigTree {
                 .push(edge.target.as_path());
         }
         let root = canonical_root(graph).unwrap_or_else(|| graph.root.path.clone());
+        let complete = graph
+            .problems
+            .iter()
+            .all(|p| p.kind.code() == Code::IncludeCycle);
         let mut builder = Builder {
             tree: Self {
                 root: root.clone(),
+                complete,
                 ..Self::default()
             },
             db,
@@ -157,6 +167,10 @@ impl ConfigTree {
     #[must_use]
     #[expect(clippy::indexing_slicing, reason = "ids are only made by this tree")]
     pub fn path(&self, file: FileId) -> &Path { &self.files[file.index()] }
+
+    /// Every file of the tree, by [`FileId`] order.
+    #[must_use]
+    pub fn files(&self) -> &[PathBuf] { &self.files }
 
     /// Every node, in the order they were built (depth first, in file order).
     pub fn nodes(&self) -> impl Iterator<Item = (NodeId, &Node)> {

@@ -309,7 +309,25 @@ crate licences at build time instead of only at release (A73): find a way that k
 `cargo build` working offline and without `cargo about` installed, or bring the trade-off back to
 the user before building it.
 
-**S12 to S17.** Same pattern: the preamble, the roadmap section, and the design doc sections they
+**S12. Symbol tables and cross-references.** Docs: `roadmap.md` (M5), `language-server.md`
+(the capabilities rows for definition, references, rename and workspace symbols; "Hover";
+`unknown-variable` and `unknown-named-location` in the catalogue; "Semantic tokens"),
+`workspace-model.md` ("The resolved configuration", "Docker templates"), `architecture.md`
+("Library modules").
+Oracle cases first (`tests/oracle/symbols.toml`): what defines a variable (`set`, `map`, `geo`,
+named captures in every regex, `set_by_lua*`), that names ignore case, that http and stream are
+apart, which `$` is no variable (regexes, table keys, Lua, directives that don't compile values),
+what refers to an upstream. Per-file extraction in `analysis` (variable references and
+definitions, named captures, the upstream in a URL), the symbol table per `ConfigTree` in
+`config`, replacing check's `defined_variables`. `unknown-variable` (A106: not in orphans, not in
+a root with an unresolved include) and `unknown-named-location` (named locations are per
+`server`). The server keeps the tables from each rebuild: goto definition (include targets
+too), references, `prepareRename` and rename over every root reaching the file (A107),
+workspace symbols, variable hover, the `function` and `macro` tokens. S13 takes the rest of M5:
+argument completion, links, signature help, code actions with the include refactorings and
+`willRenameFiles`, and `check`.
+
+**S13 to S17.** Same pattern: the preamble, the roadmap section, and the design doc sections they
 implement (`language-server.md` sections, mostly). Write their specific prompts at the dogfooding
 checkpoint after M4, when using M4 day to day can reorder and shape them. Notes from now:
 
@@ -317,9 +335,6 @@ checkpoint after M4, when using M4 day to day can reorder and shape them. Notes 
   matching logic.
 - S17 is the one place where a multi-agent workflow pays off: many independent modules with the same
   shape of work.
-- S11 leaves for S12 (symbol tables): `unknown-variable` (A92), which needs every variable-defining
-  construct (`geo`, regex captures, ...) and exempts a template's placeholders, where today's
-  value-check skip knows only `VariableDef` arguments.
 - S11 leaves for later: about 90 custom handlers return "is duplicate" only on a conflict, and only
   the 7 the corpus showed and stream `limit_conn` are overlaid (D80): an oracle pass over the rest
   settles them. The value checks stay lenient (D77) until the database tells a size from an

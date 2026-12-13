@@ -1,0 +1,642 @@
+# Symbols (`language-server.md`, "Diagnostics catalogue" and the capabilities of goto, references
+# and rename): which constructs define a variable, where a variable is visible, which `$` is no
+# variable at all, and what refers to an upstream. The test in
+# `crates/nginx-conf-lang/tests/oracle.rs` runs the checks over every case, `unknown-variable`
+# included.
+
+nginx = "1.30"
+
+[[case]]
+name = "an undefined variable"
+context = "location"
+snippet = 'return 200 $oracle_nope;'
+expect = "error"
+message = 'unknown "oracle_nope" variable'
+
+[case.recorded]
+input = "7473070349f9f7d8"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] unknown "oracle_nope" variable']
+
+[[case]]
+name = "variable names ignore case"
+context = "location"
+snippet = 'return 200 $HOST;'
+expect = "ok"
+
+[case.recorded]
+input = "2bf710c7904ef803"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "a user variable's name ignores case too"
+context = "server"
+snippet = '''
+set $Mixed 1;
+location /a { return 200 $mIXED; }'''
+expect = "ok"
+
+[case.recorded]
+input = "f7def629c7796442"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "a set in one location defines the variable for another"
+context = "server"
+snippet = '''
+location /a { set $oracle_set 1; }
+location /b { return 200 $oracle_set; }'''
+expect = "ok"
+
+[case.recorded]
+input = "d7f728636461278e"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "a use before the definition in file order is fine"
+context = "http"
+snippet = '''
+server { location / { return 200 $oracle_late; } }
+server { listen 8081; location / { set $oracle_late 1; } }'''
+expect = "ok"
+
+[case.recorded]
+input = "f6b46ec014e18075"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "http and stream variables are separate"
+context = "main"
+snippet = '''
+http { server { location / { set $oracle_proto 1; } } }
+stream { server { listen 127.0.0.1:9; return $oracle_proto; } }'''
+expect = "error"
+message = 'unknown "oracle_proto" variable'
+
+[case.recorded]
+input = "41b0820af3a5baf5"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] unknown "oracle_proto" variable']
+
+[[case]]
+name = "a set in stream defines a stream variable"
+context = "stream"
+snippet = '''
+server { listen 127.0.0.1:9; set $oracle_s 1; }
+server { listen 127.0.0.1:10; return $oracle_s; }'''
+expect = "ok"
+
+[case.recorded]
+input = "6eeb36e6268b5bc8"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "map defines its second argument"
+context = "http"
+snippet = '''
+map $uri $oracle_map { default 1; }
+server { location / { return 200 $oracle_map; } }'''
+expect = "ok"
+
+[case.recorded]
+input = "2a9667262c275c4e"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "a map value is a variable reference"
+context = "http"
+snippet = '''
+map $uri $oracle_mv { default $oracle_nope_mv; }
+server { location / { return 200 $oracle_mv; } }'''
+expect = "error"
+message = 'unknown "oracle_nope_mv" variable'
+
+[case.recorded]
+input = "259cda79f4f3654a"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] unknown "oracle_nope_mv" variable']
+
+[[case]]
+name = "a named capture in a map key defines a variable"
+context = "http"
+snippet = '''
+map $uri $oracle_m2 { ~^/(?<oracle_seg>[a-z]+) 1; }
+server { location / { return 200 $oracle_seg; } }'''
+expect = "ok"
+
+[case.recorded]
+input = "35eefa18658a5bbb"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "a named capture in server_name defines a variable"
+context = "http"
+snippet = '''
+server {
+  server_name ~^(?<oracle_sub>.+)\.example\.com$;
+  location / { return 200 $oracle_sub; }
+}'''
+expect = "ok"
+
+[case.recorded]
+input = "4c9847db0297e757"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "a named capture in the P form in a location"
+context = "server"
+snippet = '''
+location ~ ^/(?P<oracle_p>[a-z]+)$ { return 200 $oracle_p; }'''
+expect = "ok"
+
+[case.recorded]
+input = "8a4355f406043d60"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "a named capture in the quote form in a location"
+context = "server"
+snippet = '''
+location ~ "^/(?'oracle_q'[a-z]+)$" { return 200 $oracle_q; }'''
+expect = "ok"
+
+[case.recorded]
+input = "f361fc12864b1f96"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "a named capture in an if defines a variable for every location"
+context = "server"
+snippet = '''
+location /a { if ($uri ~ ^/(?<oracle_if>.*)) { return 200; } }
+location /b { return 200 $oracle_if; }'''
+expect = "ok"
+
+[case.recorded]
+input = "be30e76de7abf458"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "a named capture in rewrite"
+context = "location"
+snippet = 'rewrite ^/(?<oracle_rw>.*)$ /$oracle_rw;'
+expect = "ok"
+
+[case.recorded]
+input = "68bb9d63e27b519d"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "numbered captures are never unknown"
+context = "location"
+snippet = 'return 200 "$1$9x";'
+expect = "ok"
+
+[case.recorded]
+input = "b85c6707932f8b7d"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "a number in braces is a variable name, not a capture"
+context = "location"
+snippet = 'return 200 "${2}";'
+expect = "error"
+message = 'unknown "2" variable'
+
+[case.recorded]
+input = "4035cbe140338f49"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] unknown "2" variable']
+
+[[case]]
+name = "geo defines its last argument"
+context = "http"
+snippet = '''
+geo $oracle_geo { default 0; }
+geo $remote_addr $oracle_geo2 { default 0; }
+server { location / { return 200 $oracle_geo$oracle_geo2; } }'''
+expect = "ok"
+
+[case.recorded]
+input = "6dcdab0cfb0ee295"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "split_clients defines its second argument"
+context = "http"
+snippet = '''
+split_clients $remote_addr $oracle_split { 50% a; * b; }
+server { location / { return 200 $oracle_split; } }'''
+expect = "ok"
+
+[case.recorded]
+input = "4835151f82101763"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "auth_request_set defines its first argument"
+context = "location"
+snippet = '''
+auth_request_set $oracle_auth $upstream_status;
+return 200 $oracle_auth;'''
+expect = "ok"
+
+[case.recorded]
+input = "b74b29f86f874a57"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "an undefined variable in an if condition"
+context = "server"
+snippet = 'if ($oracle_nope_if) { return 200; }'
+expect = "error"
+message = 'unknown "oracle_nope_if" variable'
+
+[case.recorded]
+input = "1eb1d70f39832f12"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] unknown "oracle_nope_if" variable']
+
+[[case]]
+name = "an undefined variable in a single-quoted string"
+context = "location"
+snippet = "add_header X-A '$oracle_nope_q';"
+expect = "error"
+message = 'unknown "oracle_nope_q" variable'
+
+[case.recorded]
+input = "ca1f0b41db930c53"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] unknown "oracle_nope_q" variable']
+
+[[case]]
+name = "an undefined variable in braces"
+context = "location"
+snippet = 'return 200 "${oracle_nope_b}x";'
+expect = "error"
+message = 'unknown "oracle_nope_b" variable'
+
+[case.recorded]
+input = "a631903cd93c0ad9"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] unknown "oracle_nope_b" variable']
+
+[[case]]
+name = "an undefined variable in log_format"
+context = "http"
+snippet = "log_format oracle '$oracle_nope_log';"
+expect = "error"
+message = 'unknown "oracle_nope_log" variable'
+
+[case.recorded]
+input = "d670db939389a330"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] unknown "oracle_nope_log" variable']
+
+[[case]]
+name = "a prefix family variable is known"
+context = "location"
+snippet = 'return 200 "$http_x_oracle $arg_oracle $cookie_oracle";'
+expect = "ok"
+
+[case.recorded]
+input = "d7b6ac49c04753e7"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "a dollar in a location regex is no variable"
+context = "server"
+snippet = 'location ~ ^/a$oracle_x { return 200; }'
+expect = "ok"
+
+[case.recorded]
+input = "9c516c83f59a1e67"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "a dollar in an if regex is no variable"
+context = "server"
+snippet = 'if ($uri ~ ^/a$oracle_x) { return 200; }'
+expect = "ok"
+
+[case.recorded]
+input = "62e7e770340f08c2"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "a dollar in error_log is not compiled"
+context = "main"
+snippet = 'error_log /tmp/$oracle_nope_el.log;'
+expect = "ok"
+
+[case.recorded]
+input = "a53b2899243da168"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "a dollar in server_name is not compiled"
+context = "server"
+snippet = 'server_name $oracle_nope_sn;'
+expect = "ok"
+
+[case.recorded]
+input = "0b3542851b6b292f"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "a dollar in a map key is no variable"
+context = "http"
+snippet = 'map $uri $oracle_mk { $oracle_nope_mk 1; }'
+expect = "ok"
+
+[case.recorded]
+input = "b3f7b7f5bdc58bf0"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "set_by_lua_block defines its first argument"
+openresty = "1.31.9.1"
+context = "location"
+snippet = '''
+set_by_lua_block $oracle_lua { return 1 }
+return 200 $oracle_lua;'''
+expect = "ok"
+
+[case.recorded]
+input = "28037b8948546449"
+version = "openresty/1.31.9.1"
+status = "ok"
+messages = []
+
+[[case]]
+name = "a dollar in a Lua body is no variable"
+openresty = "1.31.9.1"
+context = "location"
+snippet = '''
+content_by_lua_block { local s = "$oracle_nope_lua" ngx.say(s) }'''
+expect = "ok"
+
+[case.recorded]
+input = "e3fd63b83d84cf5b"
+version = "openresty/1.31.9.1"
+status = "ok"
+messages = []
+
+[[case]]
+name = "a dollar in a Lua string is no variable"
+openresty = "1.31.9.1"
+context = "location"
+snippet = '''
+content_by_lua 'ngx.say("$oracle_nope_luas")';'''
+expect = "ok"
+
+[case.recorded]
+input = "3454b8fc5049305f"
+version = "openresty/1.31.9.1"
+status = "ok"
+messages = []
+
+[[case]]
+name = "nginx doesn't check that a named location exists"
+context = "server"
+snippet = '''
+location / { try_files $uri @oracle_missing; error_page 404 = @oracle_missing2; }'''
+expect = "ok"
+
+[case.recorded]
+input = "dc3b92fb421ad094"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "proxy_pass to an upstream"
+context = "http"
+snippet = '''
+upstream oracle_up { server 127.0.0.1:9; }
+server { location / { proxy_pass http://oracle_up/path; } }'''
+expect = "ok"
+
+[case.recorded]
+input = "364a6cc14ae6009e"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "proxy_pass to an upstream's name with a port is an error"
+context = "http"
+snippet = '''
+upstream oracle_up { server 127.0.0.1:9; }
+server { location / { proxy_pass http://oracle_up:8080; } }'''
+expect = "error"
+message = 'may not have port 8080'
+
+[case.recorded]
+input = "56fd6d8272eec746"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] upstream "oracle_up" may not have port 8080 at snippet line 2']
+
+[[case]]
+name = "fastcgi_pass to an upstream without a scheme"
+context = "http"
+snippet = '''
+upstream oracle_fcgi { server 127.0.0.1:9; }
+server { location / { fastcgi_pass oracle_fcgi; } }'''
+expect = "ok"
+
+[case.recorded]
+input = "2159fc22df32a397"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "stream proxy_pass to an upstream"
+context = "stream"
+snippet = '''
+upstream oracle_sup { server 127.0.0.1:9; }
+server { listen 127.0.0.1:10; proxy_pass oracle_sup; }'''
+expect = "ok"
+
+[case.recorded]
+input = "4daf990ded3ec81a"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "an http upstream is no stream upstream"
+context = "main"
+snippet = '''
+http { upstream oracle_hup { server 127.0.0.1:9; } }
+stream { server { listen 127.0.0.1:10; proxy_pass oracle_hup; } }'''
+expect = "error"
+message = 'no port in upstream'
+
+[case.recorded]
+input = "cff4537fb559c02d"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] no port in upstream "oracle_hup" at snippet line 2']
+
+[[case]]
+name = "an unknown zone in proxy_cache"
+context = "http"
+snippet = '''
+server { location / { proxy_cache oracle_zone; } }'''
+expect = "error"
+message = 'zone "oracle_zone" is unknown'
+
+[case.recorded]
+input = "647ab69a3c5f9bab"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] "proxy_cache" zone "oracle_zone" is unknown in the wrapper after the snippet']
+
+[[case]]
+name = "an unknown log format"
+context = "http"
+snippet = '''
+server { access_log /tmp/oracle.log oracle_fmt; }'''
+expect = "error"
+message = 'unknown log format "oracle_fmt"'
+
+[case.recorded]
+input = "c3fb68b54ca78f67"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] unknown log format "oracle_fmt" at snippet line 1']
+
+[[case]]
+name = "an http embedded variable is unknown in stream"
+context = "stream-server"
+snippet = 'return $host;'
+expect = "error"
+message = 'unknown "host" variable'
+
+[case.recorded]
+input = "fd92a0833661fd54"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] unknown "host" variable']
+
+[[case]]
+name = "a stream embedded variable"
+context = "stream-server"
+snippet = 'return $remote_addr$ssl_preread_server_name;'
+expect = "ok"
+
+[case.recorded]
+input = "a9b65b40791bbdf4"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "upstream names ignore case"
+context = "http"
+snippet = '''
+upstream Oracle_Case { server 127.0.0.1:9; }
+server { location / { proxy_pass http://oracle_case; } }'''
+expect = "ok"
+
+[case.recorded]
+input = "f309addc5b15fbe2"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "log format names ignore case"
+context = "http"
+snippet = '''
+log_format Oracle_Fmt '$remote_addr';
+server { access_log /tmp/oracle.log oracle_fmt; }'''
+expect = "ok"
+
+[case.recorded]
+input = "1e6a832903a9e754"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []
+
+[[case]]
+name = "zone names don't ignore case"
+context = "http"
+snippet = '''
+proxy_cache_path /tmp/oracle keys_zone=Oracle_Z:1m;
+server { location / { proxy_cache oracle_z; } }'''
+expect = "error"
+message = 'zone "oracle_z" is unknown'
+
+[case.recorded]
+input = "1a78ae5728b4b6d5"
+version = "nginx/1.30.9"
+status = "error"
+messages = ['[emerg] "proxy_cache" zone "oracle_z" is unknown in the wrapper after the snippet']
+
+[[case]]
+name = "stream has a server_name variable the documentation leaves out"
+context = "stream-server"
+snippet = 'return $server_name;'
+expect = "ok"
+
+[case.recorded]
+input = "862216401f0b1555"
+version = "nginx/1.30.9"
+status = "ok"
+messages = []

@@ -239,6 +239,24 @@ struct TomlFile {
     module:    Option<TomlModule>,
     #[serde(default)]
     directive: Vec<TomlDirective>,
+    /// Embedded variables the documentation leaves out. Overlays only.
+    #[serde(default)]
+    variable:  Vec<TomlVariable>,
+}
+
+/// An embedded variable an overlay adds to a module.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TomlVariable {
+    module:  String,
+    name:    String,
+    /// Why the entry exists. Not loaded.
+    #[serde(rename = "note")]
+    _note:   Option<IgnoredAny>,
+    #[serde(default)]
+    prefix:  bool,
+    doc:     Option<String>,
+    doc_url: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -497,11 +515,17 @@ impl Database {
                 for entry in toml.directive {
                     self.patch(entry).map_err(in_entry)?;
                 }
+                for entry in toml.variable {
+                    self.add_variable(entry).map_err(in_entry)?;
+                }
             }
             FileKind::Module => {
                 let module = toml
                     .module
                     .ok_or_else(|| error("a module file needs a [module] table".to_owned()))?;
+                if !toml.variable.is_empty() {
+                    return Err(error("a module file has no [[variable]] entries".to_owned()));
+                }
                 if self.module(&module.name).is_some() {
                     return Err(error(format!("module {} exists already", module.name)));
                 }
@@ -524,6 +548,34 @@ impl Database {
                 self.sort();
             }
         }
+        Ok(())
+    }
+
+    /// Adds the variable an overlay's `entry` describes to an existing module.
+    fn add_variable(&mut self, entry: TomlVariable) -> Result<(), EntryError> {
+        let id = format!("{} ${}", entry.module, entry.name);
+        let source = self
+            .directives
+            .iter()
+            .find(|d| d.module == entry.module)
+            .map(|d| d.source.clone())
+            .ok_or_else(|| EntryError::new(&id, "no such module"))?;
+        if self
+            .variables
+            .iter()
+            .any(|v| v.module == entry.module && v.name == entry.name)
+        {
+            return Err(EntryError::new(&id, "exists already"));
+        }
+        self.variables.push(Variable {
+            name: entry.name,
+            module: entry.module,
+            source,
+            package: None,
+            prefix: entry.prefix,
+            doc: entry.doc,
+            doc_url: entry.doc_url,
+        });
         Ok(())
     }
 

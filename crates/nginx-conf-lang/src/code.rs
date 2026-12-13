@@ -26,12 +26,14 @@ pub enum Code {
     Arity,
     Duplicate,
     InvalidValue,
+    UnknownVariable,
+    UnknownNamedLocation,
     UnusedSuppression,
 }
 
 impl Code {
     /// Every code, in catalogue order.
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 17] = [
         Self::Syntax,
         Self::Bom,
         Self::IncludeNotFound,
@@ -46,6 +48,8 @@ impl Code {
         Self::Arity,
         Self::Duplicate,
         Self::InvalidValue,
+        Self::UnknownVariable,
+        Self::UnknownNamedLocation,
         Self::UnusedSuppression,
     ];
 
@@ -67,6 +71,8 @@ impl Code {
             Self::Arity => "arity",
             Self::Duplicate => "duplicate",
             Self::InvalidValue => "invalid-value",
+            Self::UnknownVariable => "unknown-variable",
+            Self::UnknownNamedLocation => "unknown-named-location",
             Self::UnusedSuppression => "unused-suppression",
         }
     }
@@ -90,8 +96,11 @@ impl Code {
             | Self::BlockShape
             | Self::Arity
             | Self::Duplicate
-            | Self::InvalidValue => Severity::Error,
-            Self::IncludeNotFound | Self::PlusOnly => Severity::Warning,
+            | Self::InvalidValue
+            | Self::UnknownVariable => Severity::Error,
+            Self::IncludeNotFound | Self::PlusOnly | Self::UnknownNamedLocation => {
+                Severity::Warning
+            }
             Self::RootUnmapped => Severity::Info,
             Self::ContextPragmaIgnored | Self::UnusedSuppression => Severity::Hint,
         }

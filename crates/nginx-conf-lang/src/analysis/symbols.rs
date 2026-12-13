@@ -1,0 +1,696 @@
+//! What one directive defines and refers to (`language-server.md`, the rows of goto definition,
+//! references and rename): variables, upstreams, named locations, zones and `log_format` names.
+//! `config::symbols` gathers these over a root's whole configuration.
+//!
+//! The rules come from `tests/oracle/symbols.toml`:
+//!
+//! - A variable is defined by an argument of kind [`ArgKind::VariableDef`] (`set`, `map`, ...), by
+//!   the last argument of `geo` and `num_map`, and by a named capture (`(?<name>...)`,
+//!   `(?P<name>...)`, `(?'name'...)`) in any regex.
+//! - `$name` and `${name}` refer to a variable in every argument nginx compiles, quoted or not. Not
+//!   in a regex, a table's key, a `location`, a few directives that compile nothing (`server_name`,
+//!   `error_log`, `lua_package_path`, ...), nor in code: the Lua of `*_by_lua` and the Perl of
+//!   `perl_set` and `perl` (D87). `$1` is a capture, never a variable, but `${1}` is a variable
+//!   named `1`.
+//! - An upstream is referred to by a [`ArgKind::Url`] argument whose host has no port: nginx
+//!   rejects `http://name:8080` when `name` is an upstream.
+//! - A named location is defined by `location @name` and referred to by the last argument of
+//!   `try_files`, `error_page` and `post_action` when it starts with `@`.
+
+use std::ops::Range;
+
+use super::args::{IF_REGEX_OPERATORS, LOCATION_MODIFIERS, variables};
+use super::context::{Place, name, resolve};
+use crate::db::{ArgKind, Context, ContextSet, Database, Directive, RefKind, TableKind};
+use crate::syntax::{SyntaxKind, ast};
+
+/// The configurations whose names are apart: a variable or upstream of `http` is unknown to
+/// `stream`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Protocol {
+    Http,
+    Stream,
+}
+
+impl Protocol {
+    /// The protocol of an embedded variable of `module`: `ngx_stream_*` modules' are stream
+    /// variables, every other module's are http ones.
+    #[must_use]
+    pub fn of_module(module: &str) -> Self {
+        if module.starts_with("ngx_stream_") {
+            Self::Stream
+        } else {
+            Self::Http
+        }
+    }
+
+    /// The protocol of a place of `contexts`: `http` if any of them is one of its contexts, else
+    /// `stream` if any is one of its. `None` for `main`, `events` and `mail`, which define and
+    /// refer to nothing.
+    #[must_use]
+    pub fn of(contexts: ContextSet) -> Option<Self> {
+        let http = contexts.iter().any(|c| {
+            matches!(
+                c,
+                Context::Http
+                    | Context::HttpServer
+                    | Context::HttpLocation
+                    | Context::HttpIfInServer
+                    | Context::HttpIfInLocation
+                    | Context::HttpLimitExcept
+                    | Context::HttpUpstream
+            )
+        });
+        let stream = contexts.iter().any(|c| {
+            matches!(c, Context::Stream | Context::StreamServer | Context::StreamUpstream)
+        });
+        if http {
+            Some(Self::Http)
+        } else if stream {
+            Some(Self::Stream)
+        } else {
+            None
+        }
+    }
+}
+
+/// What kind of thing a name names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Kind {
+    Variable,
+    Upstream,
+    NamedLocation,
+    /// A zone or `log_format` name, by what defines it.
+    Ref(RefKind),
+}
+
+impl Kind {
+    /// Whether two names of this kind are the same name whatever their case, as nginx compares
+    /// them: variables, upstreams and log formats, not zones (`tests/oracle/symbols.toml`). Named
+    /// locations are compared as written (`ngx_http_named_location`).
+    #[must_use]
+    pub const fn ignores_case(self) -> bool {
+        matches!(self, Self::Variable | Self::Upstream | Self::Ref(RefKind::LogFormat))
+    }
+
+    /// The kind as messages name it.
+    #[must_use]
+    pub const fn describe(self) -> &'static str {
+        match self {
+            Self::Variable => "variable",
+            Self::Upstream => "upstream",
+            Self::NamedLocation => "named location",
+            Self::Ref(RefKind::LogFormat) => "log format",
+            Self::Ref(_) => "zone",
+        }
+    }
+}
+
+/// Whether an [`Occurrence`] defines its name or uses it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Role {
+    Definition,
+    Reference,
+}
+
+/// A name in a directive.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Occurrence {
+    pub kind:  Kind,
+    pub role:  Role,
+    /// The name as written, without `$`, `@` or braces.
+    pub name:  String,
+    /// The bytes of the name in the file, which a rename replaces.
+    pub range: Range<usize>,
+    /// The bytes of the whole reference, `$name`, `${name}` or `@name`, for diagnostics and
+    /// hover.
+    pub span:  Range<usize>,
+}
+
+/// The names `directive` defines and refers to, in `place`. A table entry's key (`map`'s) may
+/// define named captures, and a `map` value refers to variables; other table entries hold no
+/// names. A directive the database doesn't know holds none either, since nothing tells what
+/// its arguments are.
+#[must_use]
+pub fn occurrences(db: &Database, directive: &ast::Directive, place: Place) -> Vec<Occurrence> {
+    let mut found = Vec::new();
+    match place {
+        Place::Table(TableKind::Map) => map_entry(directive, &mut found),
+        Place::Directives(contexts) => {
+            let entries = resolve(db, directive, contexts);
+            if !entries.is_empty() {
+                Reader {
+                    directive,
+                    entries: &entries,
+                }
+                .scan(&mut found);
+            }
+        }
+        Place::Table(_) | Place::Raw => {}
+    }
+    found
+}
+
+/// Whether `$name`, in braces or not, is a numbered capture (`$1`) rather than a variable.
+/// `${1}` is a variable named `1`.
+fn is_capture(name: &str, braced: bool) -> bool {
+    !braced && name.starts_with(|c: char| c.is_ascii_digit())
+}
+
+/// The variable references in `token`, skipping captures.
+fn variable_refs(token: &crate::syntax::SyntaxToken, found: &mut Vec<Occurrence>) {
+    let text = token.text();
+    let base = usize::from(token.text_range().start());
+    for variable in variables(text, base) {
+        let braced = text.as_bytes().get(variable.range.start - base + 1) == Some(&b'{');
+        if is_capture(variable.name, braced) {
+            continue;
+        }
+        let offset = if braced { 2 } else { 1 };
+        let start = variable.range.start + offset;
+        found.push(Occurrence {
+            kind:  Kind::Variable,
+            role:  Role::Reference,
+            name:  variable.name.to_owned(),
+            range: start..start + variable.name.len(),
+            span:  variable.range.clone(),
+        });
+    }
+}
+
+/// The named captures of the regex `token` defines.
+fn captures(token: &crate::syntax::SyntaxToken, found: &mut Vec<Occurrence>) {
+    let base = usize::from(token.text_range().start());
+    for range in named_captures(token.text()) {
+        let name = token
+            .text()
+            .get(range.clone())
+            .unwrap_or_default()
+            .to_owned();
+        let range = base + range.start..base + range.end;
+        found.push(Occurrence {
+            kind: Kind::Variable,
+            role: Role::Definition,
+            name,
+            span: range.clone(),
+            range,
+        });
+    }
+}
+
+/// The bytes of each capture name in the regex `text`: `(?<name>`, `(?P<name>` and `(?'name'`,
+/// not after a backslash that escapes the `(`. A lookbehind (`(?<=`, `(?<!`) is no name, since a
+/// name starts with a letter or `_`.
+#[must_use]
+pub fn named_captures(text: &str) -> Vec<Range<usize>> {
+    let bytes = text.as_bytes();
+    let mut found = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes.get(i) {
+            Some(b'\\') => {
+                i += 2;
+                continue;
+            }
+            Some(b'(') => {}
+            _ => {
+                i += 1;
+                continue;
+            }
+        }
+        let rest = bytes.get(i + 1..).unwrap_or_default();
+        let (skip, close) = if rest.starts_with(b"?<") {
+            (3, b'>')
+        } else if rest.starts_with(b"?P<") {
+            (4, b'>')
+        } else if rest.starts_with(b"?'") {
+            (3, b'\'')
+        } else {
+            i += 1;
+            continue;
+        };
+        let start = i + skip;
+        let len = bytes
+            .get(start..)
+            .unwrap_or_default()
+            .iter()
+            .take_while(|b| b.is_ascii_alphanumeric() || **b == b'_')
+            .count();
+        let named = len > 0
+            && bytes
+                .get(start)
+                .is_some_and(|b| b.is_ascii_alphabetic() || *b == b'_')
+            && bytes.get(start + len) == Some(&close);
+        if named {
+            found.push(start..start + len);
+        }
+        i = start;
+    }
+    found
+}
+
+/// A `map` entry: its key may be a regex with named captures; its value refers to variables.
+fn map_entry(entry: &ast::Directive, found: &mut Vec<Occurrence>) {
+    let Some(key) = entry.name() else {
+        return;
+    };
+    if name(entry).as_deref() == Some("include") {
+        return;
+    }
+    let key = key.token();
+    let unquoted = key.text().trim_start_matches(['"', '\'']);
+    if unquoted.starts_with('~') {
+        captures(&key, found);
+    }
+    for arg in entry.args() {
+        variable_refs(&arg.token(), found);
+    }
+}
+
+/// Directives whose arguments nginx never compiles, so a `$` in them is text: shown by the
+/// oracle for `server_name` and `error_log`. lua-nginx-module replaces `$prefix` in its search
+/// paths itself.
+const NOT_COMPILED: [&str; 6] = [
+    "server_name",
+    "error_log",
+    "include",
+    "listen",
+    "lua_package_path",
+    "lua_package_cpath",
+];
+
+/// Directives whose arguments starting with `~` are regexes.
+const TILDE_REGEX: [&str; 5] = [
+    "server_name",
+    "valid_referers",
+    "proxy_redirect",
+    "proxy_cookie_domain",
+    "proxy_cookie_path",
+];
+
+/// The schemes before an upstream's name in a URL argument.
+const SCHEMES: [&str; 6] = [
+    "http://",
+    "https://",
+    "grpc://",
+    "grpcs://",
+    "uwsgi://",
+    "suwsgi://",
+];
+
+/// The index of the code argument (Lua, Perl) of a directive named `name`, if it has one (D87):
+/// the string forms of `*_by_lua`, whose `set_by_lua` takes the variable first, and `perl_set`
+/// and `perl`.
+fn code_arg(name: &str) -> Option<usize> {
+    match name {
+        "set_by_lua" | "perl_set" => Some(1),
+        "perl" => Some(0),
+        _ if name.ends_with("_by_lua") => Some(0),
+        _ => None,
+    }
+}
+
+/// One directive being read, with the database entries it can be.
+struct Reader<'a, 'd> {
+    directive: &'a ast::Directive,
+    entries:   &'a [&'d Directive],
+}
+
+impl Reader<'_, '_> {
+    /// The kind of argument `index`, from the first entry that says.
+    fn kind(&self, index: usize) -> Option<&ArgKind> {
+        self.entries.iter().find_map(|e| e.arg(index))
+    }
+
+    fn scan(&self, found: &mut Vec<Occurrence>) {
+        let Some(directive_name) = name(self.directive) else {
+            return;
+        };
+        let args: Vec<ast::Arg> = self.directive.args().collect();
+        match directive_name.as_str() {
+            "location" => return location(&args, found),
+            "geo" | "num_map" => {
+                if let Some((last, rest)) = args.split_last() {
+                    if let Some(def) = variable_def(&last.token()) {
+                        found.push(def);
+                    }
+                    for arg in rest {
+                        variable_refs(&arg.token(), found);
+                    }
+                }
+                return;
+            }
+            _ => {}
+        }
+        let tilde = TILDE_REGEX.contains(&directive_name.as_str());
+        let compiled = !NOT_COMPILED.contains(&directive_name.as_str());
+        let code = code_arg(&directive_name);
+        let mut regex_next = false;
+        let last = args.len().saturating_sub(1);
+        for (index, arg) in args.iter().enumerate() {
+            let token = arg.token();
+            let text = token.text();
+            let unquoted = text.trim_start_matches(['"', '\'']);
+            let kind = self.kind(index);
+            let regex = std::mem::take(&mut regex_next)
+                || kind == Some(&ArgKind::Regex)
+                || (tilde && unquoted.starts_with('~'));
+            if directive_name == "if" && IF_REGEX_OPERATORS.contains(&text) {
+                regex_next = true;
+                continue;
+            }
+            if regex {
+                captures(&token, found);
+                continue;
+            }
+            if code == Some(index) {
+                continue;
+            }
+            let named_location = (index == last
+                && index > 0
+                && matches!(directive_name.as_str(), "try_files" | "error_page"))
+                || directive_name == "post_action";
+            if named_location && unquoted.starts_with('@') {
+                if let Some(occurrence) =
+                    prefixed(&token, '@', Kind::NamedLocation, Role::Reference)
+                {
+                    found.push(occurrence);
+                }
+                continue;
+            }
+            match kind {
+                Some(ArgKind::VariableDef) => {
+                    found.extend(variable_def(&token));
+                    continue;
+                }
+                Some(ArgKind::Define(ref_kind)) => {
+                    found.extend(plain(&token, symbol_kind(*ref_kind), Role::Definition));
+                    continue;
+                }
+                Some(ArgKind::Ref(ref_kind)) => {
+                    found.extend(plain(&token, symbol_kind(*ref_kind), Role::Reference));
+                    continue;
+                }
+                Some(ArgKind::Url) => found.extend(upstream_in_url(&token)),
+                Some(ArgKind::Options(specs)) => found.extend(option(&token, specs)),
+                _ => {}
+            }
+            if compiled {
+                variable_refs(&token, found);
+            }
+        }
+    }
+}
+
+/// `location`: a named location's definition, or the named captures of a regex. Nothing in a
+/// `location` refers to a variable.
+fn location(args: &[ast::Arg], found: &mut Vec<Occurrence>) {
+    let Some(first) = args.first() else {
+        return;
+    };
+    let token = first.token();
+    let text = token.text();
+    if LOCATION_MODIFIERS.contains(&text) {
+        if text.starts_with('~')
+            && let Some(pattern) = args.get(1)
+        {
+            captures(&pattern.token(), found);
+        }
+        return;
+    }
+    let unquoted = text.trim_start_matches(['"', '\'']);
+    if unquoted.starts_with('@') {
+        found.extend(prefixed(&token, '@', Kind::NamedLocation, Role::Definition));
+    } else if unquoted.starts_with('~') {
+        captures(&token, found);
+    }
+}
+
+const fn symbol_kind(kind: RefKind) -> Kind {
+    match kind {
+        RefKind::Upstream => Kind::Upstream,
+        other => Kind::Ref(other),
+    }
+}
+
+/// The bytes inside `token`'s quotes, if it has any, as a range of the file.
+fn inner(token: &crate::syntax::SyntaxToken) -> (usize, &str) {
+    let text = token.text();
+    let base = usize::from(token.text_range().start());
+    if token.kind() == SyntaxKind::QuotedString && text.len() >= 2 {
+        (base + 1, text.get(1..text.len() - 1).unwrap_or_default())
+    } else {
+        (base, text)
+    }
+}
+
+/// A name that is the whole argument, unless it is `off` or holds a variable.
+fn plain(token: &crate::syntax::SyntaxToken, kind: Kind, role: Role) -> Option<Occurrence> {
+    let (start, text) = inner(token);
+    if text.is_empty() || text == "off" || text.contains('$') {
+        return None;
+    }
+    let range = start..start + text.len();
+    Some(Occurrence {
+        kind,
+        role,
+        name: text.to_owned(),
+        span: range.clone(),
+        range,
+    })
+}
+
+/// A name after `prefix` (`@`): the argument without it.
+fn prefixed(
+    token: &crate::syntax::SyntaxToken, prefix: char, kind: Kind, role: Role,
+) -> Option<Occurrence> {
+    let (start, text) = inner(token);
+    let name = text.strip_prefix(prefix)?;
+    if name.is_empty() || name.contains('$') {
+        return None;
+    }
+    Some(Occurrence {
+        kind,
+        role,
+        name: name.to_owned(),
+        range: start + prefix.len_utf8()..start + text.len(),
+        span: start..start + text.len(),
+    })
+}
+
+/// The variable `set $name` defines: the argument without `$` (or `${...}`).
+fn variable_def(token: &crate::syntax::SyntaxToken) -> Option<Occurrence> {
+    let (start, text) = inner(token);
+    let (offset, name) = match text.strip_prefix("${") {
+        Some(rest) => (2, rest.strip_suffix('}')?),
+        None => (1, text.strip_prefix('$')?),
+    };
+    if name.is_empty() || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+        return None;
+    }
+    Some(Occurrence {
+        kind:  Kind::Variable,
+        role:  Role::Definition,
+        name:  name.to_owned(),
+        range: start + offset..start + offset + name.len(),
+        span:  start..start + text.len(),
+    })
+}
+
+/// The upstream a URL names: its host after an optional scheme, when it has no port, no
+/// variable and is no `unix:` socket.
+fn upstream_in_url(token: &crate::syntax::SyntaxToken) -> Option<Occurrence> {
+    let (start, text) = inner(token);
+    let scheme = SCHEMES
+        .iter()
+        .find(|s| {
+            text.get(..s.len())
+                .is_some_and(|head| head.eq_ignore_ascii_case(s))
+        })
+        .map_or(0, |s| s.len());
+    let rest = text.get(scheme..).unwrap_or_default();
+    let host = rest.split('/').next().unwrap_or_default();
+    if host.is_empty() || host.contains([':', '$', '[']) {
+        return None;
+    }
+    let range = start + scheme..start + scheme + host.len();
+    Some(Occurrence {
+        kind: Kind::Upstream,
+        role: Role::Reference,
+        name: host.to_owned(),
+        span: range.clone(),
+        range,
+    })
+}
+
+/// A `key=value` parameter whose value names a zone (`keys_zone=name:10m`, `zone=name`): the
+/// name before any `:`.
+fn option(
+    token: &crate::syntax::SyntaxToken, specs: &[crate::db::OptionSpec],
+) -> Option<Occurrence> {
+    let (start, text) = inner(token);
+    let (key, value) = text.split_once('=')?;
+    let spec = specs.iter().find(|s| s.name == key)?;
+    let (kind, role) = match spec.value.as_ref()? {
+        ArgKind::Define(kind) => (symbol_kind(*kind), Role::Definition),
+        ArgKind::Ref(kind) => (symbol_kind(*kind), Role::Reference),
+        _ => return None,
+    };
+    let name = value.split(':').next().unwrap_or_default();
+    if name.is_empty() || name.contains('$') {
+        return None;
+    }
+    let at = start + key.len() + 1;
+    Some(Occurrence {
+        kind,
+        role,
+        name: name.to_owned(),
+        range: at..at + name.len(),
+        span: at..at + name.len(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::database;
+    use crate::syntax::parse;
+
+    /// Every occurrence in the directives of `text`, at `contexts`' top level and in their blocks,
+    /// as `role kind name "text of range"`.
+    fn found(text: &str, top: Context) -> Vec<String> {
+        let db = database();
+        let parse = parse(text);
+        let mut out = Vec::new();
+        let mut stack: Vec<(ast::Directive, Place)> = parse
+            .tree()
+            .directives()
+            .map(|d| (d, Place::Directives(ContextSet::EMPTY.with(top))))
+            .collect();
+        stack.reverse();
+        while let Some((directive, place)) = stack.pop() {
+            for o in occurrences(db, &directive, place) {
+                let role = match o.role {
+                    Role::Definition => "def",
+                    Role::Reference => "ref",
+                };
+                assert!(text[o.span.clone()].contains(&text[o.range.clone()]));
+                out.push(format!("{role} {:?} {} {:?}", o.kind, o.name, &text[o.range]));
+            }
+            if let (Some(block), Place::Directives(contexts)) = (directive.block(), place) {
+                let inner = crate::analysis::context::body_place(db, &directive, contexts);
+                let mut children: Vec<_> = block.directives().map(|d| (d, inner)).collect();
+                children.reverse();
+                stack.extend(children);
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn capture_names() {
+        let text = r"^/(?<a>x)(?P<b_1>y)(?'c'z)(?<=w)(?<!v)\(?<no>)";
+        let names: Vec<&str> = named_captures(text).into_iter().map(|r| &text[r]).collect();
+        assert_eq!(names, ["a", "b_1", "c"]);
+    }
+
+    #[test]
+    fn variables_defined_and_used() {
+        expect_test::expect![[r#"
+            [
+                "def Variable a \"a\"",
+                "ref Variable b \"b\"",
+                "ref Variable c \"c\"",
+                "ref Variable uri \"uri\"",
+                "def Variable m \"m\"",
+                "def Variable cap \"cap\"",
+                "ref Variable x \"x\"",
+                "def Variable g \"g\"",
+                "def Variable g2 \"g2\"",
+                "ref Variable remote_addr \"remote_addr\"",
+            ]
+        "#]]
+        .assert_debug_eq(&found(
+            "server { set $a \"$b${c}$1\"; }\nmap $uri $m { ~^(?<cap>.) $x; default 0; }\n\
+             geo $g { }\ngeo $remote_addr $g2 { }\n",
+            Context::Http,
+        ));
+    }
+
+    #[test]
+    fn no_variables_in_regexes_locations_and_code() {
+        expect_test::expect![[r#"
+            [
+                "def Variable n \"n\"",
+                "ref Variable uri \"uri\"",
+                "def Variable i \"i\"",
+                "def Variable r \"r\"",
+                "ref Variable r \"r\"",
+                "def Variable s \"s\"",
+                "def NamedLocation fb \"fb\"",
+                "ref Variable uri \"uri\"",
+                "ref NamedLocation fb \"fb\"",
+            ]
+        "#]]
+        .assert_debug_eq(&found(
+            "location ~ ^/(?<n>.*)$x {\n\
+               if ($uri ~* ^/(?<i>.)$y) { }\n\
+               rewrite ^/(?<r>.*)$z /$r;\n\
+               content_by_lua 'ngx.say(\"$lua\")';\n\
+             }\n\
+             server_name ~^(?<s>.+)$ $plain;\n\
+             error_log /tmp/$e.log;\n\
+             location @fb { }\n\
+             location / { try_files $uri @fb; }\n",
+            Context::HttpServer,
+        ));
+    }
+
+    #[test]
+    fn upstreams_zones_and_formats() {
+        expect_test::expect![[r#"
+            [
+                "def Upstream b \"b\"",
+                "def Ref(ProxyCacheZone) z \"z\"",
+                "ref Variable binary_remote_addr \"binary_remote_addr\"",
+                "def Ref(LimitReqZone) lr \"lr\"",
+                "def Ref(LogFormat) main \"main\"",
+                "ref Variable remote_addr \"remote_addr\"",
+                "ref Upstream b \"b\"",
+                "ref Upstream b \"b\"",
+                "ref Ref(ProxyCacheZone) z \"z\"",
+                "ref Ref(LimitReqZone) lr \"lr\"",
+                "ref Ref(LogFormat) main \"main\"",
+            ]
+        "#]]
+        .assert_debug_eq(&found(
+            "upstream b { }\n\
+             proxy_cache_path /c keys_zone=z:10m;\n\
+             limit_req_zone $binary_remote_addr zone=lr:1m rate=1r/s;\n\
+             log_format main '$remote_addr';\n\
+             server { location / {\n\
+               proxy_pass http://b/x;\n\
+               proxy_pass http://b:8080;\n\
+               fastcgi_pass b;\n\
+               proxy_cache z;\n\
+               proxy_cache off;\n\
+               limit_req zone=lr;\n\
+               access_log /l main;\n\
+             } }\n",
+            Context::Http,
+        ));
+    }
+
+    #[test]
+    fn protocols() {
+        assert_eq!(
+            Protocol::of(ContextSet::EMPTY.with(Context::HttpLocation)),
+            Some(Protocol::Http)
+        );
+        assert_eq!(
+            Protocol::of(ContextSet::EMPTY.with(Context::StreamServer)),
+            Some(Protocol::Stream)
+        );
+        assert_eq!(Protocol::of(ContextSet::EMPTY.with(Context::Mail)), None);
+    }
+}

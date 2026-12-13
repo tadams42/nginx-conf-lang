@@ -1,10 +1,12 @@
 //! The correctness diagnostics of the resolved configuration (`language-server.md`, "Diagnostics
 //! catalogue"): `unknown-directive`, `plus-only`, `wrong-context`, `block-shape`, `arity`,
-//! `duplicate` and `invalid-value`.
+//! `duplicate` and `invalid-value`, then `unknown-variable` and `unknown-named-location`.
 //!
-//! Each directive gets at most one, in the order `nginx -t` checks it (`ngx_conf_handler`): the
-//! name, the context, the block shape, the argument count, then the handler's own checks
-//! (duplicate, value). So the diagnostic is the error nginx would stop at.
+//! Each directive gets at most one of the first seven, in the order `nginx -t` checks it
+//! (`ngx_conf_handler`): the name, the context, the block shape, the argument count, then the
+//! handler's own checks (duplicate, value). So the diagnostic is the error nginx would stop at.
+//! The names it uses are checked after, as nginx checks variables once the whole configuration
+//! is read, and only in a [`ConfigTree::complete`] tree (A106).
 //!
 //! A file included in several places is checked once in each, as it appears in each
 //! [`ConfigTree`]. A diagnostic found in only some of them names the include sites it comes from,
@@ -14,9 +16,11 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
+use super::symbols::{Key, Resolution, Symbols, embedded};
 use super::tree::{ConfigTree, FileId, Node, NodeId};
 use crate::analysis::args::{unquote, variables};
 use crate::analysis::context::{self, Place, template};
+use crate::analysis::symbols::{Kind, Protocol, Role};
 use crate::code::Code;
 use crate::db::{ArgKind, Arity, Context, ContextSet, Database, Directive, Source};
 use crate::settings::Settings;
@@ -89,20 +93,20 @@ impl Checks {
 
     /// Checks `tree` under `settings` (the settings of its root).
     pub fn add(&mut self, tree: &ConfigTree, db: &Database, settings: &Settings) {
-        let templates = tree
-            .nodes()
-            .any(|(_, n)| template(tree.path(n.file)).is_some());
-        let defined = if templates {
-            defined_variables(tree, db)
-        } else {
-            HashSet::new()
-        };
+        self.add_with(tree, &Symbols::build(tree, db), db, settings);
+    }
+
+    /// Checks `tree`, whose symbol table is `symbols`, under `settings` (the settings of its
+    /// root).
+    pub fn add_with(
+        &mut self, tree: &ConfigTree, symbols: &Symbols, db: &Database, settings: &Settings,
+    ) {
         let mut walk = Walk {
             tree,
             db,
             settings,
             checks: self,
-            defined,
+            symbols,
             base: tree.root.parent().map_or_default(Path::to_path_buf),
             names: None,
             sites: vec![Site::Root(tree.root.clone())],
@@ -169,8 +173,8 @@ struct Walk<'a> {
     db:       &'a Database,
     settings: &'a Settings,
     checks:   &'a mut Checks,
-    /// Variables the tree defines (`set`, `map`, ...), for telling placeholders in templates.
-    defined:  HashSet<String>,
+    /// The names the tree defines and uses.
+    symbols:  &'a Symbols,
     /// The root's directory, which paths in messages are shown relative to.
     base:     PathBuf,
     /// Every directive name, sorted, for "did you mean".
@@ -269,6 +273,9 @@ impl<'a> Walk<'a> {
             }
             self.met.insert((node.file, site));
             let descend = self.directive(id, node, site, &mut seen);
+            if tree.complete {
+                self.names(id, node, site);
+            }
             if descend && !node.is_include() && !node.children.is_empty() {
                 self.level(&node.children, site);
             }
@@ -408,6 +415,60 @@ impl<'a> Walk<'a> {
         true
     }
 
+    /// `unknown-variable` and `unknown-named-location` for the names directive `id` uses.
+    fn names(&mut self, id: NodeId, node: &Node, site: SiteId) {
+        for symbol in self.symbols.of_node(id) {
+            if symbol.role != Role::Reference
+                || self
+                    .symbols
+                    .resolve(self.tree, symbol, self.db, self.settings)
+                    != Resolution::Unknown
+            {
+                continue;
+            }
+            let issue = match symbol.key.kind {
+                Kind::Variable => {
+                    let name = &symbol.name;
+                    let message = match self.suggest_variable(&symbol.key) {
+                        Some(close) => {
+                            format!("unknown \"{name}\" variable, did you mean \"{close}\"?")
+                        }
+                        None => format!("unknown \"{name}\" variable"),
+                    };
+                    Issue::new(symbol.span.clone(), Code::UnknownVariable, message)
+                }
+                Kind::NamedLocation => {
+                    let message = format!(
+                        "named location \"@{}\" is not defined in this server",
+                        symbol.name
+                    );
+                    Issue::new(symbol.span.clone(), Code::UnknownNamedLocation, message)
+                }
+                Kind::Upstream | Kind::Ref(_) => continue,
+            };
+            self.report(node, issue, site);
+        }
+    }
+
+    /// The variable closest to the unknown `key`'s name, at most two edits away: one the
+    /// configuration defines for its protocol, or an embedded one.
+    fn suggest_variable(&self, key: &Key) -> Option<String> {
+        let db = self.db;
+        let defined = self.symbols.variables(key.protocol);
+        let embedded = db
+            .variables()
+            .iter()
+            .filter(|v| !v.prefix && Protocol::of_module(&v.module) == key.protocol)
+            .map(|v| v.name.as_str());
+        defined
+            .chain(embedded)
+            .filter_map(|candidate| {
+                Some((edit_distance(&key.name, candidate, 2)?, candidate.to_owned()))
+            })
+            .min()
+            .map(|(_, name)| name)
+    }
+
     /// The database entries of the directive whose modules are enabled, or why there are none:
     /// an unknown name, NGINX Plus, a module the settings leave out.
     fn known(
@@ -529,7 +590,7 @@ impl<'a> Walk<'a> {
                 continue;
             };
             let value = unquote(arg);
-            if is_template && self.has_placeholder(&value) {
+            if is_template && self.has_placeholder(node, &value) {
                 continue;
             }
             let message = match kind {
@@ -573,12 +634,23 @@ impl<'a> Walk<'a> {
         None
     }
 
-    /// Whether `value` holds an envsubst placeholder: a variable neither the database nor the
-    /// tree defines (`workspace-model.md`, "Docker templates").
-    fn has_placeholder(&self, value: &str) -> bool {
-        variables(value, 0)
-            .iter()
-            .any(|v| self.db.variable(v.name).is_empty() && !self.defined.contains(v.name))
+    /// Whether `value`, an argument of `node`, holds an envsubst placeholder: a variable neither
+    /// the database nor the tree defines (`workspace-model.md`, "Docker templates").
+    fn has_placeholder(&self, node: &Node, value: &str) -> bool {
+        let Place::Directives(contexts) = node.place else {
+            return false;
+        };
+        let protocol = Protocol::of(contexts).unwrap_or(Protocol::Http);
+        variables(value, 0).iter().any(|v| {
+            let name = v.name.to_ascii_lowercase();
+            let key = Key {
+                kind: Kind::Variable,
+                protocol,
+                scope: None,
+                name,
+            };
+            !embedded(self.db, self.settings, protocol, &key.name) && !self.symbols.is_defined(&key)
+        })
     }
 
     /// The known directive closest to `name`, at most two edits away, preferring those allowed
@@ -674,29 +746,6 @@ fn takes(arity: &Arity) -> String {
         Some(max) => format!("it takes {} to {max} arguments", arity.min),
         None => format!("it takes at least {} argument{}", arity.min, plural(arity.min)),
     }
-}
-
-/// The variables the tree defines: the arguments of kind [`ArgKind::VariableDef`].
-fn defined_variables(tree: &ConfigTree, db: &Database) -> HashSet<String> {
-    let mut defined = HashSet::new();
-    for (_, node) in tree.nodes() {
-        let Place::Directives(contexts) = node.place else {
-            continue;
-        };
-        let entries = db
-            .named(&node.name)
-            .iter()
-            .filter(|e| !e.contexts.intersection(contexts).is_empty());
-        for entry in entries {
-            for (index, arg) in node.directive.args().enumerate() {
-                if entry.arg(index) == Some(&ArgKind::VariableDef) {
-                    let value = unquote(&arg);
-                    defined.insert(value.trim_start_matches('$').to_owned());
-                }
-            }
-        }
-    }
-    defined
 }
 
 /// `ngx_atoi`: digits only.

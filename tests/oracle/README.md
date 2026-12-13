@@ -19,11 +19,13 @@ against a real `nginx -t` instead of a reading of its C source. The design is in
   emulate, listed in `NOT_EMULATED` in `crates/nginx-conf-lang/tests/oracle.rs`. In
   `parser.toml`, one of the parser's messages must equal the case's `message`.
 - And it runs every case through the correctness checks (`unknown-directive`, `wrong-context`,
-  `block-shape`, `arity`, `duplicate`, `invalid-value`), as the root of a workspace of its own
-  with the case's `files`. An error nginx reports with one of those must be found at the line
-  nginx names, with nothing before it in that file, and a case nginx accepts must get no
-  correctness error. `LENIENT` in the test lists the cases where the checks knowingly accept what
-  nginx rejects. `diagnostics.toml` holds the cases written for the checks.
+  `block-shape`, `arity`, `duplicate`, `invalid-value`, `unknown-variable`), as the root of a
+  workspace of its own with the case's `files`. An error nginx reports with one of those must be
+  found at the line nginx names, with nothing before it in that file (an unknown variable, which
+  nginx names without a line, by its name), and a case nginx accepts must get no correctness
+  error. `LENIENT` in the test lists the cases where the checks knowingly accept what nginx
+  rejects. `diagnostics.toml` holds the cases written for the checks, `symbols.toml` those about
+  variables and the names directives define and use.
 
 Re-running the oracle is a deliberate act: after adding or changing cases, or bumping the nginx
 version. Review the diff of the recorded results like code.

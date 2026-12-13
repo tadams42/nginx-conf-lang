@@ -50,6 +50,10 @@ const OVERLAYS: &[DataFile<'static>] = &[
         path: "overlays/repeatable.toml",
         text: include_str!("../data/overlays/repeatable.toml"),
     },
+    DataFile {
+        path: "overlays/variables.toml",
+        text: include_str!("../data/overlays/variables.toml"),
+    },
 ];
 
 /// The embedded third-party modules. A test checks that this lists every file of
@@ -122,7 +126,8 @@ impl Database {
     pub fn variables(&self) -> &[Variable] { &self.variables }
 
     /// The variables `$name` (without `$`) means: the plain variables of that name if there are
-    /// any, otherwise the families with the longest prefix of it.
+    /// any, otherwise the families with the longest prefix of it. A family's bare prefix (`$arg_`)
+    /// is one of it, as for nginx.
     #[must_use]
     pub fn variable(&self, name: &str) -> Vec<&Variable> {
         let exact: Vec<&Variable> = self
@@ -136,7 +141,7 @@ impl Database {
         let families = self
             .variables
             .iter()
-            .filter(|v| v.prefix && name.len() > v.name.len() && name.starts_with(v.name.as_str()));
+            .filter(|v| v.prefix && name.starts_with(v.name.as_str()));
         let longest = families.clone().map(|v| v.name.len()).max();
         families.filter(|v| Some(v.name.len()) == longest).collect()
     }

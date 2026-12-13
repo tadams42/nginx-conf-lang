@@ -309,7 +309,7 @@ pub struct OptionSpec {
 }
 
 /// The kinds of named things directives define and refer to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum RefKind {
     /// `upstream` blocks, separately for `http` and `stream`.

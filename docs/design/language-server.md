@@ -146,8 +146,8 @@ Every diagnostic has a stable code (shown in the editor, used to disable it in s
 | `invalid-value`           | error    | bad flag, enum, size, time or number                                           | nearest valid enum value           |
 | `duplicate`               | error    | a second non-repeatable directive at the same level                            | remove                             |
 | `duplicate-location`      | error    | two `location` blocks with the same modifier and pattern                       | -                                  |
-| `unknown-variable`        | error    | variable not defined anywhere in the root's `ConfigTree`, but see (\*). M5     | did you mean                       |
-| `unknown-named-location`  | warning  | `@name` used but never defined                                                 | -                                  |
+| `unknown-variable`        | error    | variable defined nowhere in the root's `ConfigTree`, but see (\*) and A106     | did you mean                       |
+| `unknown-named-location`  | warning  | `@name` used but not defined in its `server`                                   | -                                  |
 | `include-not-found`       | warning  | non-glob include target missing, a directory, or unreadable (but see A90)      | -                                  |
 | `include-cycle`           | error    | include forms a cycle                                                          | -                                  |
 | `regex`                   | error    | the regex fails to parse (see note below)                                      | -                                  |
@@ -189,10 +189,23 @@ How the checks run (M4: `unknown-directive`, `plus-only`, `wrong-context`, `bloc
   plain size from one that takes variables, so the checks accept what either takes (D77).
   Arguments of other kinds, and of directives that may be one of several entries, are not
   checked.
-- Every rule is an oracle case (`tests/oracle/diagnostics.toml`), and a test runs the checks over
-  every recorded case: an error nginx reports must be found at its line, and a configuration
-  nginx accepts gets none. The vendored corpus gets no correctness error either, but for modules
-  the database lacks.
+- **Names used** (M5: `unknown-variable`, `unknown-named-location`) come after a directive's one
+  diagnostic, as nginx checks variables once the whole configuration is read. They read the root's
+  symbol table (`config::symbols`): a variable is known if anything in the protocol's configuration
+  defines it (`set`, `map`, `geo`, a named capture in any regex, `set_by_lua*`, ...) or it is
+  embedded in that protocol (http's `$host` is unknown in `stream`), whatever its case; `$1` is a
+  capture, never unknown. `$` in a regex, a table's key, a `location`, Lua or Perl code (D87) or a
+  directive that compiles nothing (`server_name`, `error_log`) is text. A named location is looked
+  up in the `server` holding the reference (D88). Neither is reported in a file no root reaches, nor
+  anywhere in a root with an include that names no readable file or that no path mapping covers,
+  since what is missing may define the name (A106). In a Docker template a variable nothing defines
+  is a placeholder, not unknown. The message suggests a defined or embedded variable at most two
+  edits away.
+- Every rule is an oracle case (`tests/oracle/diagnostics.toml`, `tests/oracle/symbols.toml`),
+  and a test runs the checks over every recorded case: an error nginx reports must be found at
+  its line (an unknown variable, which nginx names without a line, by its name), and a
+  configuration nginx accepts gets none. The vendored corpus gets no correctness error either,
+  but for modules the database lacks.
 
 Every front end shows the same diagnostics for a file: the library puts them together
 (`config::diagnostics`) from the file's syntax, what the include graphs and the checks found in

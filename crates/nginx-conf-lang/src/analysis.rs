@@ -10,3 +10,4 @@ pub mod availability;
 pub mod context;
 pub mod cursor;
 pub mod suppress;
+pub mod symbols;

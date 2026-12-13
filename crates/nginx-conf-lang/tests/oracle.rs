@@ -340,6 +340,13 @@ fn code_of(message: &str) -> Option<&'static str> {
     .map(|(_, code)| code)
 }
 
+/// The variable an nginx `unknown "name" variable` message names.
+fn unknown_variable(message: &str) -> Option<&str> {
+    message
+        .strip_prefix("[emerg] unknown \"")?
+        .strip_suffix("\" variable")
+}
+
 /// Where an nginx message points: the file relative to the prefix and the line, `None` for the
 /// wrapper.
 fn position_of(message: &str) -> Option<(String, usize)> {
@@ -427,8 +434,8 @@ fn header_end_line(text: &str, offset: usize) -> usize {
 
 /// Every recorded case run through the correctness checks, as the root `nginx.conf` of a workspace
 /// of its own: an error nginx reports with a correctness code must be found at its line, with
-/// that code, and nothing before it in that file; a configuration nginx accepts must get no
-/// correctness error.
+/// that code, and nothing before it in that file; an unknown variable must be found by name; a
+/// configuration nginx accepts must get no correctness error.
 #[test]
 fn checks_agree_with_cases() {
     // Where the checks knowingly accept what nginx rejects: the database doesn't tell size from
@@ -473,6 +480,20 @@ fn checks_agree_with_cases() {
                 }
                 None => {}
                 Some(message) => {
+                    // nginx checks variables once the whole configuration is read, so its
+                    // message names no line: the checks must name the same variable.
+                    if let Some(variable) = unknown_variable(message) {
+                        let quoted = format!("unknown \"{variable}\" variable");
+                        let hit = errors
+                            .iter()
+                            .any(|(.., c, m)| *c == "unknown-variable" && m.starts_with(&quoted));
+                        if !hit {
+                            problems.push(format!(
+                                "{what}: nginx says {message:?}, the checks say {errors:?}"
+                            ));
+                        }
+                        continue;
+                    }
                     let Some((file, line)) = position_of(message) else {
                         continue;
                     };

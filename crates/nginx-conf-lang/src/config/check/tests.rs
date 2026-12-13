@@ -372,3 +372,66 @@ fn context_pragmas() {
         "{unknown:?}"
     );
 }
+
+/// The findings of `/w/nginx.conf` and `files` next to it, as `path:line: code: message`.
+fn check_root(files: &[(&str, &str)]) -> Vec<String> {
+    let mut fs = MemoryFs::new();
+    for (path, text) in files {
+        fs.file(format!("/w/{path}"), *text);
+    }
+    let shown: Vec<(String, &str)> = files
+        .iter()
+        .map(|(path, text)| (format!("/w/{path}"), *text))
+        .collect();
+    let shown: Vec<(&str, &str)> = shown.iter().map(|(p, t)| (p.as_str(), *t)).collect();
+    render(&check_fs(&fs), &shown)
+}
+
+#[test]
+fn unknown_variables_in_a_whole_configuration() {
+    let root = "events {}\nhttp {\n  server {\n    location /a { set $Mine 1; }\n    \
+                location /b { return 200 \"$mine $HOST $http_x_y $arg_ $1\"; }\n    \
+                location /c { return 200 $hots; }\n    \
+                location /d { return 200 $nothing_like_it; }\n  }\n}\n\
+                stream { server { listen 1; return $mine; } }\n";
+    expect_test::expect![[r#"
+        [
+            "/w/nginx.conf:6: unknown-variable: unknown \"hots\" variable, did you mean \"host\"?",
+            "/w/nginx.conf:7: unknown-variable: unknown \"nothing_like_it\" variable",
+            "/w/nginx.conf:10: unknown-variable: unknown \"mine\" variable",
+        ]
+    "#]]
+    .assert_debug_eq(&check_root(&[("nginx.conf", root)]));
+}
+
+/// A106: a configuration the server can't see whole, and a file no root reaches, get no
+/// `unknown-variable`: what they lack may define it.
+#[test]
+fn no_unknown_variables_where_definitions_may_be_missing() {
+    let root = "events {}\nhttp {\n  include missing.conf;\n  \
+                server { return 200 $defined_elsewhere; }\n}\n";
+    let found = check_root(&[("nginx.conf", root)]);
+    assert!(found.iter().all(|f| !f.contains("unknown-variable")), "{found:#?}");
+    assert!(check(&["http-server"], "return 200 $defined_elsewhere;\n").is_empty());
+}
+
+#[test]
+fn placeholders_of_an_included_template_are_no_unknown_variables() {
+    let root = "events {}\nhttp { include default.conf.template; }\n";
+    let template = "server { listen ${NGINX_PORT}; return 200 $host; }\n";
+    let found = check_root(&[("nginx.conf", root), ("default.conf.template", template)]);
+    assert!(found.is_empty(), "{found:#?}");
+}
+
+#[test]
+fn named_locations_are_looked_up_in_their_server() {
+    let root = "events {}\nhttp {\n  server {\n    location @fallback { }\n    \
+                location / { try_files $uri @fallback; }\n  }\n  \
+                server {\n    listen 81;\n    error_page 404 = @fallback;\n  }\n}\n";
+    expect_test::expect![[r#"
+        [
+            "/w/nginx.conf:9: unknown-named-location: named location \"@fallback\" is not defined in this server",
+        ]
+    "#]]
+    .assert_debug_eq(&check_root(&[("nginx.conf", root)]));
+}

@@ -171,8 +171,8 @@ alone (the suffixes above, the image's defaults), and changes three things for i
   placeholder, and hover says it is replaced from the environment when the container starts.
 - **Values.** An argument containing a placeholder gets no `invalid-value` check, since its real
   value is only known at start-up (`listen ${NGINX_PORT};`). Arity is still checked. "Defined in
-  the `ConfigTree`" means an argument of kind `VariableDef` (`set`, `map`, ...) for now; M5's
-  symbol tables add the rest (`geo`, regex captures), and the colouring and hover come with them.
+  the `ConfigTree`" means anything the root's symbol table counts as a definition (`set`, `map`,
+  `geo`, named captures, ...), and "known to the database" an embedded variable of the protocol.
 - **Context.** A template no root includes gets `Http` (`*.template`) or `Stream`
   (`*.stream-template`) as its default context instead of an inferred one. A
   `# nginx-conf: context=...` pragma still wins, and so does a real include site.

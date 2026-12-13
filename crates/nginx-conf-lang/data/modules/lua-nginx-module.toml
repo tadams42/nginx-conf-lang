@@ -2093,6 +2093,8 @@ name = "set_by_lua"
 deprecated = { replacement = "set_by_lua_block" } # hand: the README discourages it since v0.9.17
 contexts = ["http-if-in-location", "http-if-in-server", "http-location", "http-server"]
 arity = { min = 2 }
+args = [{ type = "variable-def" }, { type = "complex" }] # hand: defines its first argument
+rest = { type = "complex" } # hand
 syntax = ["set_by_lua $res <lua-script-str> [$arg1 $arg2 ...]"]
 doc_url = "https://github.com/openresty/lua-nginx-module#set_by_lua"
 doc = '''
@@ -2119,6 +2121,7 @@ name = "set_by_lua_block"
 contexts = ["http-if-in-location", "http-if-in-server", "http-location", "http-server"]
 body = { kind = "raw" }
 arity = { min = 1, max = 1 }
+args = [{ type = "variable-def" }] # hand: defines its first argument
 syntax = ["set_by_lua_block $res { lua-script }"]
 doc_url = "https://github.com/openresty/lua-nginx-module#set_by_lua_block"
 doc = '''
@@ -2176,6 +2179,8 @@ This directive was first introduced in the `v0.9.17` release.'''
 name = "set_by_lua_file"
 contexts = ["http-if-in-location", "http-if-in-server", "http-location", "http-server"]
 arity = { min = 2 }
+args = [{ type = "variable-def" }, { type = "path" }] # hand: defines its first argument
+rest = { type = "complex" } # hand
 syntax = ["set_by_lua_file $res <path-to-lua-script-file> [$arg1 $arg2 ...]"]
 doc_url = "https://github.com/openresty/lua-nginx-module#set_by_lua_file"
 doc = '''

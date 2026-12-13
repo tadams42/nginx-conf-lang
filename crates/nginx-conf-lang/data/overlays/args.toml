@@ -305,6 +305,29 @@ name = "auth_request_set"
 args = [{ type = "variable-def" }, { type = "complex" }]
 
 [[directive]]
+module = "ngx_http_json_module"
+name = "json_set"
+args = [{ type = "variable-def" }, { type = "complex" }, { type = "complex" }]
+
+[[directive]]
+module = "ngx_http_auth_jwt_module"
+name = "auth_jwt_claim_set"
+args = [{ type = "variable-def" }]
+rest = { type = "complex" }
+
+[[directive]]
+module = "ngx_http_auth_jwt_module"
+name = "auth_jwt_header_set"
+args = [{ type = "variable-def" }]
+rest = { type = "complex" }
+
+[[directive]]
+module = "ngx_http_db_module"
+name = "db_var"
+args = [{ type = "variable-def" }]
+rest = { type = "complex" }
+
+[[directive]]
 module = "ngx_http_rewrite_module"
 name = "rewrite"
 args = [{ type = "regex" }, { type = "complex" }, { type = "enum", values = ["last", "break", "redirect", "permanent"] }]
@@ -314,5 +337,6 @@ module = "ngx_http_fastcgi_module"
 name = "fastcgi_split_path_info"
 args = [{ type = "regex" }]
 
-# Not here, since a kind per position can't say it: `geo [$address] $variable` defines its last
-# argument, and `location` takes a regex only after `~` or `~*`. The analysis layer handles both.
+# Not here, since a kind per position can't say it: `geo [$address] $variable` and `num_map
+# [$number] $variable` define their last argument, and `location` takes a regex only after `~` or
+# `~*`. The analysis layer (`analysis::symbols`) handles them.

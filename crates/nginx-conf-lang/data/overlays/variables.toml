@@ -1,0 +1,8 @@
+# Embedded variables the nginx.org documentation leaves out, so `gen-db` doesn't scrape them. Each
+# one is shown to exist by a configuration real nginx runs (the corpus) or an oracle case.
+
+[[variable]]
+module = "ngx_stream_core_module"
+name = "server_name"
+note = "Since 1.25.5, with stream `server_name`; used by tests/corpus/nginx-tests/stream_server_name.conf."
+doc = "name of the server which accepted a connection"

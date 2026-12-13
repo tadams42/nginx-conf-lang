@@ -242,10 +242,13 @@ source states in machine-readable form, and the decisions on the cross-check rep
 - `args.toml`: `Ref`/`Define` pairs (`proxy_cache` refers to `keys_zone` of `proxy_cache_path`),
   `Url` for the `*_pass` directives, `VariableDef` for the directives that define a variable at a
   fixed position (`set`, `map`, `split_clients`, `perl_set`, `js_set`, `js_var`,
-  `auth_request_set`), `Regex` for `rewrite` and `fastcgi_split_path_info`, and the `Options`
-  around them. `geo [$address] $variable` and `location ~ regex` don't fit a kind per position:
-  the variable is the last argument, the regex follows a modifier. The analysis layer reads those
-  two itself.
+  `auth_request_set`, `json_set`, and the Plus ones), `Regex` for `rewrite` and
+  `fastcgi_split_path_info`, and the `Options` around them. `geo [$address] $variable`, `num_map`
+  and `location ~ regex` don't fit a kind per position: the variable is the last argument, the
+  regex follows a modifier. The analysis layer (`analysis::symbols`) reads those itself.
+  lua-nginx-module's `set_by_lua*` get their `VariableDef` in its module file.
+- `variables.toml`: embedded variables the documentation leaves out (`[[variable]]` entries, only
+  allowed in overlays), each backed by the corpus or an oracle case: stream's `$server_name` (D89).
 - `repeatable.toml`: directives the scraper calls not repeatable because their handler returns
   "is duplicate", though only on a conflict between two occurrences (`limit_req` with the same
   zone twice, `proxy_redirect off` next to a rule). Each is confirmed by a "repeat ..." oracle

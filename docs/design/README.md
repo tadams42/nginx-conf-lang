@@ -140,6 +140,9 @@ the linked document, and the ones most worth a second look are repeated in
 | A103 | `nginx/reloadWorkspace`              | reads every `nginx-conf.json` again too, a full start over (language-server.md, 2026-12-12)                                                                           |
 | A104 | a linked `nginx.conf` in the scan    | a root when it leads to a file, with the link's directory as the prefix; directory links not followed (workspace-model.md, 2026-12-12)                                |
 | A105 | `fmt --version`                      | the same two lines as `nginx-conf --version`, nginx range included (cli.md, 2026-12-12)                                                                               |
+| A106 | where names go unchecked             | no `unknown-variable` in a file no root reaches, nor in a root with an include naming no readable file or no mapping (language-server.md, 2026-12-13)                 |
+| A107 | rename reach                         | every root reaching the file, duplicates dropped; references list the same (language-server.md, 2026-12-13)                                                           |
+| A108 | S12 scope                            | workspace symbols, variable hover, `function`/`macro` tokens and `unknown-named-location` join S12; the include refactorings go to S13 (2026-12-13)                   |
 
 ### Default (overrule freely)
 
@@ -223,3 +226,6 @@ the linked document, and the ones most worth a second look are repeated in
 | D84 | "did you mean"               | in the `unknown-directive` message: at most two edits, preferring names allowed in the context             | [language-server.md](language-server.md)         |
 | D85 | mail in orphan inference     | not inferred: rare in snippets; markers (`protocol`, `auth_http`) could come later, a pragma works now     | [workspace-model.md](workspace-model.md)         |
 | D86 | breaking the A98 cycle       | `ConfigTree` and checks moved up into `config`, over `workspace`; the handlers keep `analysis::context`    | [architecture.md](architecture.md)               |
+| D87 | `$` in code                  | the Lua of `*_by_lua` and the Perl of `perl_set` and `perl` told by name: no `Code` argument kind          | [language-server.md](language-server.md)         |
+| D88 | named locations              | one namespace per `server`, compared as written; `unknown-named-location` skips what A106 skips            | [language-server.md](language-server.md)         |
+| D89 | variables the docs miss      | `[[variable]]` entries in overlays only, each backed by the corpus or an oracle case                       | [directive-db.md](directive-db.md)               |
