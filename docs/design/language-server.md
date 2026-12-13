@@ -402,7 +402,7 @@ Legend (standard types where they fit, custom ones declared in the legend):
 | `function`         | upstream and named-location references                                 | `declaration` at definition                |
 | `macro`            | envsubst placeholders in Docker templates (A67)                        |                                            |
 | `comment`          | comments                                                               |                                            |
-| `unknownDirective` | names not in the db (custom type, rendered like an error by default)   |                                            |
+| `unknownDirective` | names not in the db or of a disabled module (custom type, error-like)  |                                            |
 
 nginx expands variables in single-quoted strings too, since the quotes are gone before it compiles
 a value (`log_format main '$remote_addr ...'`).

@@ -17,10 +17,10 @@ use lsp_types::{
 use nginx_conf_lang::analysis::args::{
     self, IF_OPERATORS, IF_REGEX_OPERATORS, LOCATION_MODIFIERS, looks_numeric,
 };
-use nginx_conf_lang::analysis::availability::embedded;
+use nginx_conf_lang::analysis::availability::{embedded, enabled};
 use nginx_conf_lang::analysis::context::{Place, body_place, name};
 use nginx_conf_lang::analysis::symbols::{Kind, Protocol, Role, occurrences};
-use nginx_conf_lang::db::Database;
+use nginx_conf_lang::db::{Database, Directive};
 use nginx_conf_lang::settings::Settings;
 use nginx_conf_lang::syntax::ast::{self, AstNode};
 use nginx_conf_lang::syntax::{SyntaxKind, SyntaxToken};
@@ -207,7 +207,13 @@ fn classify_directive(
     let (Some(name_node), Some(directive_name)) = (directive.name(), name(directive)) else {
         return;
     };
-    let entries = env.db.named(&directive_name);
+    // A disabled module's directive is unknown, as the diagnostics say (D79).
+    let entries: Vec<&Directive> = env
+        .db
+        .named(&directive_name)
+        .iter()
+        .filter(|d| enabled(&d.source, env.settings))
+        .collect();
     let block = directive.block().is_some() || directive.raw_block().is_some();
     let kind = match (entries.is_empty(), block) {
         (true, _) => Type::UnknownDirective,
@@ -343,14 +349,16 @@ mod tests {
     use super::*;
 
     /// Each classified range as `kind text`.
-    fn tokens(text: &str) -> Vec<String> {
+    fn tokens(text: &str) -> Vec<String> { tokens_with(text, &Settings::default()) }
+
+    /// [`tokens`] under `settings`.
+    fn tokens_with(text: &str, settings: &Settings) -> Vec<String> {
         let file = parse(text).tree();
         let top = Place::Directives(file_contexts(database(), &file));
-        let settings = Settings::default();
         let placeholders = HashSet::new();
         let env = Env {
-            db:           database(),
-            settings:     &settings,
+            db: database(),
+            settings,
             placeholders: &placeholders,
         };
         let mut found = classify(&env, &file, top);
@@ -398,6 +406,15 @@ mod tests {
             ]
         "#]]
         .assert_debug_eq(&tokens(text));
+    }
+
+    #[test]
+    fn directives_of_disabled_modules_are_unknown() {
+        let text = "http { server { location / { content_by_lua_block { } } } }";
+        let none: Settings = serde_json::from_value(serde_json::json!({ "modules": [] })).unwrap();
+        let lua = |kind: &str| format!("{kind} content_by_lua_block");
+        assert!(tokens(text).contains(&lua("Namespace")));
+        assert!(tokens_with(text, &none).contains(&lua("UnknownDirective")));
     }
 
     #[test]
