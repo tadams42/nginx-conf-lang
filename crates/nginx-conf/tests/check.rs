@@ -9,14 +9,22 @@ use std::fs;
 use std::path::Path;
 use std::process::{Command, Output};
 
-fn run(dir: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_nginx-conf"))
+fn run(dir: &Path, args: &[&str]) -> Output { run_in(dir, args, None) }
+
+/// `nginx-conf check` in `dir`, with `GITHUB_WORKSPACE` set to `workspace` or, as outside CI,
+/// unset (CI sets it for the tests too).
+fn run_in(dir: &Path, args: &[&str], workspace: Option<&Path>) -> Output {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_nginx-conf"));
+    command
         .arg("check")
         .args(args)
         .current_dir(dir)
         .env("NO_COLOR", "1")
-        .output()
-        .unwrap()
+        .env_remove("GITHUB_WORKSPACE");
+    if let Some(workspace) = workspace {
+        command.env("GITHUB_WORKSPACE", workspace);
+    }
+    command.output().unwrap()
 }
 
 fn code(output: &Output) -> i32 { output.status.code().unwrap() }
@@ -227,4 +235,28 @@ fn github_output_is_workflow_commands() {
     "#]]
     .assert_eq(&stdout(&output));
     assert_eq!(stderr(&output), "");
+}
+
+#[test]
+fn github_paths_are_relative_to_the_workspace() {
+    let dir = tree(&[("deploy/nginx.conf", "events {}\ngzipp on;\n")]);
+    let deploy = dir.path().join("deploy");
+    let output = run_in(&deploy, &["--format", "github"], Some(dir.path()));
+    assert!(
+        stdout(&output).starts_with("::error file=deploy/nginx.conf,line=2,"),
+        "{}",
+        stdout(&output)
+    );
+    // The other formats stay relative to the current directory.
+    let output = run_in(&deploy, &[], Some(dir.path()));
+    assert!(stdout(&output).starts_with("nginx.conf:2:1:"), "{}", stdout(&output));
+}
+
+#[test]
+fn a_root_that_cant_be_read_is_an_error() {
+    let dir = tree(&[]);
+    fs::write(dir.path().join("nginx.conf"), b"\xff\xfe events {}\n").unwrap();
+    let output = run(dir.path(), &[]);
+    assert_eq!(code(&output), 2);
+    assert_eq!(stderr(&output), "nginx.conf: error: can't read: not UTF-8\n");
 }

@@ -64,7 +64,8 @@ error. In-file `# nginx-conf: allow(...)` comments apply as in the editor.
 What is checked: every file the roots reach, and nothing else (A112). A `PATH` is always a root,
 its context `main`, even when it is a snippet such as `conf.d/site.conf` (A113). Without `PATH`
 the roots come from the `roots` setting, else from the scan of the current directory for
-`nginx.conf` files; when none is found, or a named root is no file, `check` exits with `2`. A file
+`nginx.conf` files; when none is found, or a root is no file, can't be read or isn't UTF-8,
+`check` exits with `2` (A65's `PATH: error: message`). A file
 no root reaches is not checked: the editor checks such a file alone, in its inferred context,
 once it is opened, but in CI a wrong inference would only be noise.
 
@@ -80,7 +81,9 @@ position, files shown relative to the current directory (D92):
   `severity` (`error`, `warning`, `info`, `hint`), `code`, `message`, and `related`, a list of
   objects with the same position keys and a `message`. Nothing on stderr.
 - `github`: one workflow command each, `::error`, `::warning`, or `::notice` for information and
-  hints, with `file`, `line`, `col`, `endLine`, `endColumn` and the title `nginx-conf <code>`.
+  hints, with `file`, `line`, `col`, `endLine`, `endColumn` and the title `nginx-conf <code>`. The
+  files are relative to `$GITHUB_WORKSPACE` when it is set, as GitHub resolves them there, so a
+  step with another `working-directory` keeps its annotations.
 
 One settings object holds for the whole run (D93): the settings file's, with the flags over it.
 The local side of `--path-mapping` is relative to the current directory; the deployed side must

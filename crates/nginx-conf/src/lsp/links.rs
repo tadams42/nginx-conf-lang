@@ -1,7 +1,8 @@
-//! `textDocument/documentLink` (`language-server.md`, "Capabilities"): an `include` naming one
-//! file opens it, and so does a `Path` argument that names a file on disk, found as nginx would
-//! find it in each root reaching the document. A glob, a value with variables and a file no root
-//! reaches get no link: what they name isn't one known file.
+//! `textDocument/documentLink` (`language-server.md`, "Links and signature help"): an `include`
+//! naming one file opens it, and so does an absolute `Path` argument that names a file on disk
+//! through a root's path mappings. A glob, a relative `Path` (nginx resolves it against its
+//! compiled-in prefix, `ngx_conf_full_name(cycle, name, 0)`), a value with variables and a file no
+//! root reaches get no link: what they name isn't one known file.
 
 use std::ops::Range;
 use std::path::PathBuf;

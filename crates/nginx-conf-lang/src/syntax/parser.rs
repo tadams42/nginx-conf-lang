@@ -352,6 +352,15 @@ fn unclosed_block_error(input: &str, root: &SyntaxNode) -> Option<SyntaxError> {
         .min_by_key(|(_, dedented)| *dedented);
     // The `}` goes on a line of its own, indented as the block's directive: before the dedented
     // line, or at the end of the file.
+    // Its line ends as the file's first line does.
+    let line_break = if input
+        .find('\n')
+        .is_some_and(|lf| input[..lf].ends_with('\r'))
+    {
+        "\r\n"
+    } else {
+        "\n"
+    };
     let insert = |block: &SyntaxNode, at: usize| {
         let header = block.parent().map_or(0, |d| offset(d.text_range().start()));
         let line_start = input[..header].rfind('\n').map_or(0, |lf| lf + 1);
@@ -367,9 +376,10 @@ fn unclosed_block_error(input: &str, root: &SyntaxNode) -> Option<SyntaxError> {
         } else {
             ""
         };
+        let newline = if newline.is_empty() { "" } else { line_break };
         Insert {
             offset: at,
-            text:   format!("{newline}{indent}}}\n"),
+            text:   format!("{newline}{indent}}}{line_break}"),
         }
     };
     let (block, message, insert) = if let Some((block, dedented)) = culprit {
@@ -988,6 +998,8 @@ mod tests {
             // Otherwise at the end, on a line of its own.
             ("http {\n  gzip on;\n", "http {\n  gzip on;\n}\n"),
             ("http {\n  gzip on;", "http {\n  gzip on;\n}\n"),
+            // The file's line ending.
+            ("http {\r\n  gzip on;", "http {\r\n  gzip on;\r\n}\r\n"),
         ] {
             let text = mended(input);
             assert_eq!(text.as_deref(), Some(expected), "{input:?}");

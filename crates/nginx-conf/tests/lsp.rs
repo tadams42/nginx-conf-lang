@@ -1033,11 +1033,13 @@ fn includes_and_path_arguments_link_to_their_files() {
         std::fs::write(path, text).unwrap();
     };
     let root_text = "events {}\nhttp {\n  include conf.d/site.conf;\n  include conf.d/*.conf;\n  \
-                     include /etc/nginx/mime.types;\n  access_log logs/a.log;\n  access_log \
-                     logs/$host.log;\n  access_log /var/log/none.log;\n}\n";
+                     include /etc/nginx/mime.types;\n  access_log /etc/nginx/logs/a.log;\n  access_log \
+                     logs/a.log;\n  access_log /etc/nginx/logs/$host.log;\n  access_log \
+                     /var/log/none.log;\n}\n";
     write("nginx.conf", root_text);
     write("conf.d/site.conf", "server {}\n");
     write("deploy/mime.types", "types {}\n");
+    write("deploy/logs/a.log", "");
     write("logs/a.log", "");
     let root = format!("{folder_uri}/nginx.conf");
     let options = json!({ "pathMappings": { "/etc/nginx": format!("{}/deploy", dir.display()) } });
@@ -1064,13 +1066,14 @@ fn includes_and_path_arguments_link_to_their_files() {
             )
         })
         .collect();
-    // No link for the glob, the value with a variable, or the log file that isn't there.
+    // No link for the glob, the relative path (nginx resolves it against its compiled-in prefix),
+    // the value with a variable, or the log file that isn't there.
     assert_eq!(
         links,
         [
             (2, 10, "/conf.d/site.conf".to_owned()),
             (4, 10, "/deploy/mime.types".to_owned()),
-            (5, 13, "/logs/a.log".to_owned()),
+            (5, 13, "/deploy/logs/a.log".to_owned()),
         ]
     );
     assert_eq!(session.shut_down(), 0_i32);

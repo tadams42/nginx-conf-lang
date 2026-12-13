@@ -35,7 +35,7 @@ crates/nginx-conf-lang/src/
   db/            directive and variable model, embedded data, overlays, versions (directive-db.md)
   workspace/     virtual file system, roots, path mappings, include graph       (workspace-model.md)
   analysis/      what one file tells: contexts, argument words, cursor, suppression comments,
-                 the names a directive defines and uses
+                 the names a directive defines and uses, the parameters of syntax lines
   config/        what a root's whole configuration tells: ConfigTree, symbol tables, checks,
                  diagnostics, later effective values, simulator
   fmt/           formatter                                                      (formatter.md)

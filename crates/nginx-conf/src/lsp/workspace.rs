@@ -262,17 +262,16 @@ impl WorkspaceState {
         sites
     }
 
-    /// The file a path argument `value` names in the configuration of the root at `root`: a
-    /// relative path against the root's directory, an absolute one through the root's path
-    /// mappings. `None` when that is no file on disk.
+    /// The file an absolute path argument `value` names in the configuration of the root at
+    /// `root`, through the root's path mappings. `None` for a relative path, which nginx resolves
+    /// against its compiled-in prefix, unknown here, and when that is no file on disk.
     pub fn path_argument(&self, root: &Path, value: &str) -> Option<PathBuf> {
         let graph = self.model.graphs().iter().find(|g| g.root.path == root)?;
         let value = Path::new(value);
-        let path = if value.is_absolute() {
-            graph.root.mappings.apply(value).0
-        } else {
-            root.parent()?.join(value)
-        };
+        if !value.is_absolute() {
+            return None;
+        }
+        let path = graph.root.mappings.apply(value).0;
         (self.disk.kind(&path) == Some(nginx_conf_lang::workspace::fs::Kind::File)).then_some(path)
     }
 

@@ -17,7 +17,7 @@ use nginx_conf_lang::config::diagnostics::Diagnostic;
 use nginx_conf_lang::db::{Version, database};
 use nginx_conf_lang::settings::{Settings, Severity};
 use nginx_conf_lang::text::Lines;
-use nginx_conf_lang::workspace::{Cache, Scope, Workspace};
+use nginx_conf_lang::workspace::{Cache, ProblemKind, Scope, Workspace};
 use serde::Serialize;
 
 use crate::disk::Disk;
@@ -167,10 +167,26 @@ fn check(args: &CheckArgs, reporter: &Reporter) -> Result<u8, Usage> {
     let checked = Checked::build(&workspace, &mut cache.sources(&disk), db, &|_| settings.clone());
 
     // Files are known by their resolved paths, so they are shown relative to the resolved
-    // current directory.
-    let base = std::fs::canonicalize(&cwd).unwrap_or(cwd);
+    // current directory; GitHub's annotations relative to the workspace it checked out.
+    let base = match std::env::var_os("GITHUB_WORKSPACE") {
+        Some(workspace) if args.format == Format::Github => PathBuf::from(workspace),
+        _ => cwd,
+    };
+    let base = std::fs::canonicalize(&base).unwrap_or(base);
     let threshold = rank(args.deny.severity()).min(rank(Severity::Warning));
     let mut report = Report::new(&base);
+    // A root that can't be read, or isn't UTF-8, has no include site to report it at: the graph
+    // keeps it as a problem of a file it never reached.
+    let mut unreadable: Vec<(&Path, String)> = Vec::new();
+    for graph in workspace.graphs() {
+        for problem in &graph.problems {
+            if let ProblemKind::Unreadable { error, .. } = &problem.kind
+                && !graph.files.contains(&problem.file)
+            {
+                unreadable.push((&problem.file, error.clone()));
+            }
+        }
+    }
     for path in workspace.reachable() {
         let Some(parse) = cache.get(path) else {
             continue;
@@ -199,7 +215,16 @@ fn check(args: &CheckArgs, reporter: &Reporter) -> Result<u8, Usage> {
         Format::Json => println!("{}", report.json()),
         Format::Github => print!("{}", report.github()),
     }
-    Ok(if failed { EXIT_FOUND } else { EXIT_CLEAN })
+    for (path, error) in &unreadable {
+        reporter.error(&report.name(path), &format!("can't read: {error}"));
+    }
+    Ok(if !unreadable.is_empty() {
+        EXIT_USAGE
+    } else if failed {
+        EXIT_FOUND
+    } else {
+        EXIT_CLEAN
+    })
 }
 
 /// The settings of the run: the settings file's, if one is used, with the flags over them. `None`

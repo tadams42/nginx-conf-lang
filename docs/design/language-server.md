@@ -157,11 +157,12 @@ looked up in each, and what they find is merged, each place once (A107).
 
 - an `include` without a glob opens the file the include graph found for it, path mappings
   applied, so a missing file or a file no root reaches gets none;
-- a `Path` argument (in the directive database, so far `access_log` and the `*_cache_path`
-  directives) opens the file it names when that file exists: a relative path against the
-  directory of each root reaching the document, an absolute one through the root's path
-  mappings. A value with a variable gets none. Directories get none either: the editor can't open
-  them.
+- an absolute `Path` argument (in the directive database, so far `access_log` and the
+  `*_cache_path` directives) opens the file it names, through the path mappings of each root
+  reaching the document, when that file exists. A relative one gets none: nginx resolves it
+  against its compiled-in prefix (`ngx_conf_full_name(cycle, name, 0)`, `/usr/share/nginx` on
+  Debian), not against the configuration's directory as it does for `include`. A value with a
+  variable gets none, and so does a directory, which the editor can't open.
 
 **Signature help** shows the syntax lines of the directive whose arguments the cursor is among,
 one signature per line, as hover finds the directive. A line's parameters are its words after the
