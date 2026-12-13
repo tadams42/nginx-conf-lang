@@ -18,6 +18,7 @@ use self::fs::{FileSystem, Kind, ROOT_NAME, normalize};
 pub use self::graph::{Edge, IncludeGraph, Problem, ProblemKind, Site, Sources};
 use crate::analysis::context::{self, Place};
 use crate::db::{ContextSet, Database};
+use crate::settings::Settings;
 use crate::syntax::Parse;
 
 /// The `pathMappings` of a root: deployed prefixes and the local directories they map to.
@@ -123,6 +124,38 @@ pub struct Scope {
     pub mappings: PathMappings,
     /// Whether this is a workspace folder: scanned for roots, and the walk up stops at its top.
     pub folder:   bool,
+}
+
+impl Scope {
+    /// The scope of `dir` under its `settings`: relative `roots` and `pathMappings` values
+    /// resolve against `dir`, and a leading `${workspaceFolder}` is `dir` too.
+    /// (`nginx-conf.json` already resolved its own against its directory.)
+    #[must_use]
+    pub fn new(dir: &Path, folder: bool, settings: &Settings) -> Self {
+        let resolve = |path: &str| {
+            let path = path.strip_prefix("${workspaceFolder}").map_or_else(
+                || PathBuf::from(path),
+                |rest| dir.join(rest.trim_start_matches(['/', '\\'])),
+            );
+            dir.join(path)
+        };
+        Self {
+            dir: dir.to_path_buf(),
+            roots: settings
+                .roots
+                .as_ref()
+                .filter(|r| !r.is_empty())
+                .map(|r| r.iter().map(|p| resolve(p)).collect()),
+            mappings: PathMappings::new(
+                settings
+                    .path_mappings
+                    .iter()
+                    .flatten()
+                    .map(|(deployed, local)| (PathBuf::from(deployed), resolve(local))),
+            ),
+            folder,
+        }
+    }
 }
 
 /// Where a file's top-level context came from.

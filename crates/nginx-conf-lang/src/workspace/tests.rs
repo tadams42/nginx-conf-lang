@@ -431,3 +431,28 @@ fn path_entries_through_mappings_and_the_prefix() {
     assert_eq!(list("/w/certs/", false, "", None), ["site.pem"]);
     assert!(list("conf.d/", true, "", None).is_empty());
 }
+
+#[test]
+fn editor_paths_resolve_against_the_folder() {
+    let settings: Settings = serde_json::from_value(serde_json::json!({
+        "roots": ["deploy/nginx.conf", "${workspaceFolder}/b/nginx.conf", "/abs/nginx.conf"],
+        "pathMappings": { "/etc/nginx": "${workspaceFolder}/deploy" },
+    }))
+    .unwrap();
+    let found = Scope::new(Path::new("/w"), true, &settings);
+    assert_eq!(
+        found.roots.unwrap(),
+        [
+            PathBuf::from("/w/deploy/nginx.conf"),
+            PathBuf::from("/w/b/nginx.conf"),
+            PathBuf::from("/abs/nginx.conf"),
+        ]
+    );
+    assert_eq!(
+        found.mappings.apply(Path::new("/etc/nginx/a.conf")),
+        (PathBuf::from("/w/deploy/a.conf"), true)
+    );
+    // An empty list discovers, like an unset one.
+    let empty: Settings = serde_json::from_value(serde_json::json!({ "roots": [] })).unwrap();
+    assert!(Scope::new(Path::new("/w"), true, &empty).roots.is_none());
+}

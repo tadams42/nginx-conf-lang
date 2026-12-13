@@ -8,16 +8,14 @@
 //!   the filesystem root, whichever comes first (D56), caching the answer per directory
 //!   ([`Lookup`]).
 //!
-//! [`scope`] turns a directory and its settings into the library's [`Scope`], for the server's
-//! folders and for `check`.
+//! What the settings found make of a directory is the library's
+//! [`Scope::new`](nginx_conf_lang::workspace::Scope::new).
 
 use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use nginx_conf_lang::settings::Settings;
 use nginx_conf_lang::settings::project::{self, FILE_NAME, ProjectFile};
-use nginx_conf_lang::workspace::{PathMappings, Scope};
 
 /// A settings file read from disk.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -112,35 +110,6 @@ impl Lookup {
     }
 }
 
-/// The library's scope for a directory and its settings: relative `roots` and `pathMappings`
-/// values resolve against `dir`, and a leading `${workspaceFolder}` is `dir` too.
-/// (`nginx-conf.json` already resolved its own against its directory.)
-pub fn scope(dir: &Path, folder: bool, settings: &Settings) -> Scope {
-    let resolve = |path: &str| {
-        let path = path.strip_prefix("${workspaceFolder}").map_or_else(
-            || PathBuf::from(path),
-            |rest| dir.join(rest.trim_start_matches(['/', '\\'])),
-        );
-        dir.join(path)
-    };
-    Scope {
-        dir: dir.to_path_buf(),
-        roots: settings
-            .roots
-            .as_ref()
-            .filter(|r| !r.is_empty())
-            .map(|r| r.iter().map(|p| resolve(p)).collect()),
-        mappings: PathMappings::new(
-            settings
-                .path_mappings
-                .iter()
-                .flatten()
-                .map(|(deployed, local)| (PathBuf::from(deployed), resolve(local))),
-        ),
-        folder,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::fs;
@@ -165,31 +134,6 @@ mod tests {
         lookup
             .settings_for(&root.join(dir))
             .map(|(path, _)| path.to_path_buf())
-    }
-
-    #[test]
-    fn editor_paths_resolve_against_the_folder() {
-        let settings: Settings = serde_json::from_value(serde_json::json!({
-            "roots": ["deploy/nginx.conf", "${workspaceFolder}/b/nginx.conf", "/abs/nginx.conf"],
-            "pathMappings": { "/etc/nginx": "${workspaceFolder}/deploy" },
-        }))
-        .unwrap();
-        let found = scope(Path::new("/w"), true, &settings);
-        assert_eq!(
-            found.roots.unwrap(),
-            [
-                PathBuf::from("/w/deploy/nginx.conf"),
-                PathBuf::from("/w/b/nginx.conf"),
-                PathBuf::from("/abs/nginx.conf"),
-            ]
-        );
-        assert_eq!(
-            found.mappings.apply(Path::new("/etc/nginx/a.conf")),
-            (PathBuf::from("/w/deploy/a.conf"), true)
-        );
-        // An empty list discovers, like an unset one.
-        let empty: Settings = serde_json::from_value(serde_json::json!({ "roots": [] })).unwrap();
-        assert!(scope(Path::new("/w"), true, &empty).roots.is_none());
     }
 
     #[test]

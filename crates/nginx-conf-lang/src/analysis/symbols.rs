@@ -106,6 +106,38 @@ impl Kind {
             Self::Ref(_) => "zone",
         }
     }
+
+    /// `new_name` as a new name of this kind, without a `$` or `@` the user typed, or why it can't
+    /// be one: a variable name is letters, digits and `_`, and can't be a capture (`$1st` is `$1`
+    /// and `st`); no name holds what ends an argument or a directive.
+    ///
+    /// # Errors
+    ///
+    /// Why `new_name` is no name of this kind, as a message.
+    pub fn new_name(self, new_name: &str) -> Result<String, String> {
+        let name = match self {
+            Self::Variable => new_name.strip_prefix('$').unwrap_or(new_name),
+            Self::NamedLocation => new_name.strip_prefix('@').unwrap_or(new_name),
+            Self::Upstream | Self::Ref(_) => new_name,
+        };
+        let bad = |what: &str| Err(format!("`{new_name}` is no {} name: {what}", self.describe()));
+        if name.is_empty() {
+            return bad("it is empty");
+        }
+        match self {
+            Self::Variable if !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') => {
+                bad("only letters, digits and `_`")
+            }
+            Self::Variable if name.starts_with(|c: char| ('1'..='9').contains(&c)) => {
+                bad("`$1` to `$9` are regex captures")
+            }
+            _ if name.contains(|c: char| c.is_whitespace() || ";{}\"'$\\#".contains(c)) => {
+                bad("no spaces, quotes, `$`, `#` or `;{}`")
+            }
+            Self::Upstream | Self::Ref(_) if name.contains([':', '/']) => bad("no `:` or `/`"),
+            _ => Ok(name.to_owned()),
+        }
+    }
 }
 
 /// Whether an [`Occurrence`] defines its name or uses it.
@@ -667,6 +699,24 @@ mod tests {
     use super::*;
     use crate::db::database;
     use crate::syntax::parse;
+
+    #[test]
+    fn new_names_are_checked_for_their_kind() {
+        assert_eq!(Kind::Variable.new_name("$a_1").as_deref(), Ok("a_1"));
+        assert_eq!(Kind::Variable.new_name("0x").as_deref(), Ok("0x"));
+        assert!(Kind::Variable.new_name("1st").is_err());
+        assert!(Kind::Variable.new_name("a-b").is_err());
+        assert_eq!(Kind::NamedLocation.new_name("@fb").as_deref(), Ok("fb"));
+        assert!(Kind::Upstream.new_name("b:80").is_err());
+        assert!(Kind::Ref(RefKind::ProxyCacheZone).new_name("a b").is_err());
+        assert_eq!(
+            Kind::Ref(RefKind::LogFormat)
+                .new_name("main_json")
+                .as_deref(),
+            Ok("main_json")
+        );
+        assert!(Kind::Upstream.new_name("").is_err());
+    }
 
     /// Every occurrence in the directives of `text`, at `contexts`' top level and in their blocks,
     /// as `role kind name "text of range"`.

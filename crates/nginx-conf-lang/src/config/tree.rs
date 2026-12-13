@@ -13,6 +13,7 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use crate::analysis::context::{self, Place, Step, name, step};
+use crate::analysis::symbols::Protocol;
 use crate::code::Code;
 use crate::db::{Context, ContextSet, Database};
 use crate::syntax::Parse;
@@ -183,6 +184,41 @@ impl ConfigTree {
     #[must_use]
     pub fn is_empty(&self) -> bool { self.nodes.is_empty() }
 
+    /// The label of the virtual server `id`: `server` and its names, or its first `listen` address
+    /// when it has no `server_name`. `None` for anything but an http or stream `server` block.
+    #[must_use]
+    pub fn server_label(&self, id: NodeId) -> Option<String> {
+        let node = self.node(id);
+        let Place::Directives(contexts) = node.place else {
+            return None;
+        };
+        let virtual_server = node.name == "server"
+            && node.directive.block().is_some()
+            && (contexts.contains(Context::Http) || contexts.contains(Context::Stream))
+            && Protocol::of(contexts).is_some();
+        if !virtual_server {
+            return None;
+        }
+        let level = self.level(&node.children, None);
+        let args = |name: &str| -> Vec<String> {
+            level
+                .iter()
+                .map(|(child, _)| self.node(*child))
+                .filter(|child| child.name == name)
+                .flat_map(|child| child.directive.args().map(|a| a.text()))
+                .collect()
+        };
+        let names = args("server_name");
+        if !names.is_empty() {
+            return Some(format!("server {}", names.join(" ")));
+        }
+        Some(
+            args("listen")
+                .first()
+                .map_or_else(|| "server".to_owned(), |address| format!("server {address}")),
+        )
+    }
+
     /// The directives of one level as nginx sees it: `ids` with every `include` followed by the
     /// level of the files it names, each with the `include` its file came through (`None` for
     /// `ids` themselves, unless `via` is given).
@@ -307,5 +343,26 @@ impl Builder<'_, '_> {
             children: Vec::new(),
         });
         Some(id)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::database;
+    use crate::syntax::parse;
+
+    #[test]
+    fn virtual_servers_are_labelled_by_name_then_listen() {
+        let text = "server { server_name a.example b.example; }\nserver { listen 8080; }\n\
+                    server { }\nupstream u { server 127.0.0.1; }\n";
+        let parse = parse(text);
+        let top = Place::Directives(ContextSet::from_names(&["http"]).unwrap());
+        let tree = ConfigTree::single(Path::new("/w/a.conf"), &parse, top, database());
+        let labels: Vec<String> = tree
+            .nodes()
+            .filter_map(|(id, _)| tree.server_label(id))
+            .collect();
+        assert_eq!(labels, ["server a.example b.example", "server 8080", "server"]);
     }
 }

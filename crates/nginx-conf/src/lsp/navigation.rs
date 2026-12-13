@@ -18,11 +18,11 @@ use lsp_types::{
 };
 use nginx_conf_lang::analysis::args;
 use nginx_conf_lang::analysis::availability::embedded;
-use nginx_conf_lang::analysis::context::{Place, template};
+use nginx_conf_lang::analysis::context::template;
 use nginx_conf_lang::analysis::symbols::{Kind, Protocol, Role};
 use nginx_conf_lang::config::symbols::{Key, Resolution};
-use nginx_conf_lang::config::tree::{ConfigTree, NodeId};
-use nginx_conf_lang::db::{Context, ContextSet};
+use nginx_conf_lang::config::tree::ConfigTree;
+use nginx_conf_lang::db::ContextSet;
 use nginx_conf_lang::syntax::SyntaxKind;
 use nginx_conf_lang::syntax::ast::AstNode;
 
@@ -279,7 +279,10 @@ pub fn rename(
     let Some(first) = found.under.first() else {
         return Ok(None);
     };
-    let new_name = valid_name(first.key.kind, &params.new_name)
+    let new_name = first
+        .key
+        .kind
+        .new_name(&params.new_name)
         .map_err(|why| error(ErrorCode::InvalidParams, why))?;
     #[expect(clippy::mutable_key_type, reason = "`Uri` is never mutated")]
     let mut changes: HashMap<Uri, Vec<TextEdit>> = HashMap::new();
@@ -296,33 +299,6 @@ pub fn rename(
         changes: Some(changes),
         ..WorkspaceEdit::default()
     }))
-}
-
-/// `new_name` as the new name of a `kind`, without a `$` or `@` the user typed, or why it can't
-/// be one.
-fn valid_name(kind: Kind, new_name: &str) -> Result<String, String> {
-    let name = match kind {
-        Kind::Variable => new_name.strip_prefix('$').unwrap_or(new_name),
-        Kind::NamedLocation => new_name.strip_prefix('@').unwrap_or(new_name),
-        Kind::Upstream | Kind::Ref(_) => new_name,
-    };
-    let bad = |what: &str| Err(format!("`{new_name}` is no {} name: {what}", kind.describe()));
-    if name.is_empty() {
-        return bad("it is empty");
-    }
-    match kind {
-        Kind::Variable if !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') => {
-            bad("only letters, digits and `_`")
-        }
-        Kind::Variable if name.starts_with(|c: char| c.is_ascii_digit()) => {
-            bad("`$1` and the like are regex captures")
-        }
-        _ if name.contains(|c: char| c.is_whitespace() || ";{}\"'$\\#".contains(c)) => {
-            bad("no spaces, quotes, `$`, `#` or `;{}`")
-        }
-        Kind::Upstream | Kind::Ref(_) if name.contains([':', '/']) => bad("no `:` or `/`"),
-        _ => Ok(name.to_owned()),
-    }
 }
 
 #[expect(
@@ -358,7 +334,7 @@ pub fn workspace_symbols(
             });
         };
         for (id, node) in tree.nodes() {
-            if let Some(label) = server_label(tree, id) {
+            if let Some(label) = tree.server_label(id) {
                 push(label, SymbolKind::NAMESPACE, tree.path(node.file), node.name_range());
             }
         }
@@ -374,60 +350,4 @@ pub fn workspace_symbols(
         }
     }
     Ok(Some(WorkspaceSymbolResponse::Nested(found)))
-}
-
-/// The label of a virtual server: `server` and its names, or its first `listen` address when it
-/// has no `server_name`. `None` for anything else.
-fn server_label(tree: &ConfigTree, id: NodeId) -> Option<String> {
-    let node = tree.node(id);
-    let Place::Directives(contexts) = node.place else {
-        return None;
-    };
-    let virtual_server = node.name == "server"
-        && node.directive.block().is_some()
-        && (contexts.contains(Context::Http) || contexts.contains(Context::Stream))
-        && Protocol::of(contexts).is_some();
-    if !virtual_server {
-        return None;
-    }
-    let level = tree.level(&node.children, None);
-    let args = |name: &str| -> Vec<String> {
-        level
-            .iter()
-            .map(|(child, _)| tree.node(*child))
-            .filter(|child| child.name == name)
-            .flat_map(|child| child.directive.args().map(|a| a.text()))
-            .collect()
-    };
-    let names = args("server_name");
-    if !names.is_empty() {
-        return Some(format!("server {}", names.join(" ")));
-    }
-    Some(
-        args("listen")
-            .first()
-            .map_or_else(|| "server".to_owned(), |address| format!("server {address}")),
-    )
-}
-
-#[cfg(test)]
-mod tests {
-    use nginx_conf_lang::db::RefKind;
-
-    use super::*;
-
-    #[test]
-    fn new_names_are_checked_for_their_kind() {
-        assert_eq!(valid_name(Kind::Variable, "$a_1").as_deref(), Ok("a_1"));
-        assert!(valid_name(Kind::Variable, "1st").is_err());
-        assert!(valid_name(Kind::Variable, "a-b").is_err());
-        assert_eq!(valid_name(Kind::NamedLocation, "@fb").as_deref(), Ok("fb"));
-        assert!(valid_name(Kind::Upstream, "b:80").is_err());
-        assert!(valid_name(Kind::Ref(RefKind::ProxyCacheZone), "a b").is_err());
-        assert_eq!(
-            valid_name(Kind::Ref(RefKind::LogFormat), "main_json").as_deref(),
-            Ok("main_json")
-        );
-        assert!(valid_name(Kind::Upstream, "").is_err());
-    }
 }

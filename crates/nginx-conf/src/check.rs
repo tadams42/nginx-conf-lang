@@ -22,7 +22,7 @@ use serde::Serialize;
 
 use crate::disk::Disk;
 use crate::fmt::{Reporter, report_settings_file};
-use crate::project::{self, Lookup, scope};
+use crate::project::{self, Lookup};
 
 /// Nothing at or above the `--deny` severity.
 const EXIT_CLEAN: u8 = 0;
@@ -141,11 +141,11 @@ fn check(args: &CheckArgs, reporter: &Reporter) -> Result<u8, Usage> {
         .map(|p| cwd.join(p))
         .collect();
     let scope = if given.is_empty() {
-        scope(&cwd, true, &settings)
+        Scope::new(&cwd, true, &settings)
     } else {
         Scope {
             roots: Some(given),
-            ..scope(&cwd, true, &settings)
+            ..Scope::new(&cwd, true, &settings)
         }
     };
 
