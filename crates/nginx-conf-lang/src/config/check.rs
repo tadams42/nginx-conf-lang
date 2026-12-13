@@ -128,9 +128,10 @@ impl Label {
 /// writes it, kept only while every configuration suggests the same.
 #[derive(Debug)]
 struct Pending {
-    finding: Finding,
-    hint:    Option<Box<Hint>>,
-    sites:   BTreeSet<Site>,
+    finding:  Finding,
+    hint:     Option<Box<Hint>>,
+    first_at: Option<Box<(PathBuf, usize)>>,
+    sites:    BTreeSet<Site>,
 }
 
 /// A suggested name and the fix that writes it.
@@ -190,7 +191,6 @@ impl Checks {
             settings,
             checks: self,
             symbols,
-            base: tree.root.parent().map_or_default(Path::to_path_buf),
             names: None,
             sites: vec![Site::Root(tree.root.clone())],
             includes: HashMap::new(),
@@ -232,8 +232,14 @@ impl Checks {
             let Pending {
                 mut finding,
                 hint,
+                first_at,
                 sites,
             } = pending;
+            if let (Some(first), Some(related)) = (first_at, finding.related.first_mut()) {
+                let (file, line) = *first;
+                let shown = file.strip_prefix(&base).unwrap_or(&file);
+                related.inline = Some(format!("the first is at {}:{line}", shown.display()));
+            }
             if let Some(hint) = hint {
                 finding.message = format!("{}, did you mean \"{}\"?", finding.message, hint.name);
                 finding.fixes.insert(0, hint.fix);
@@ -271,8 +277,6 @@ struct Walk<'a> {
     checks:   &'a mut Checks,
     /// The names the tree defines and uses.
     symbols:  &'a Symbols,
-    /// The root's directory, which paths in this root's messages are shown relative to.
-    base:     PathBuf,
     /// Every directive name, sorted, for "did you mean".
     names:    Option<Vec<&'a str>>,
     /// The sites met so far, by [`SiteId`], and the site of the files each `include` met brings
@@ -332,14 +336,17 @@ impl Shape {
 
 /// A diagnostic before it knows its file and site.
 struct Issue {
-    range:   Range<usize>,
-    code:    Code,
-    message: String,
-    related: Vec<Related>,
-    fixes:   Vec<Fix>,
+    range:    Range<usize>,
+    code:     Code,
+    message:  String,
+    related:  Vec<Related>,
+    fixes:    Vec<Fix>,
     /// A name it suggests, which depends on the configuration: added to the message and the
     /// fixes only where every configuration agrees.
-    hint:    Option<Box<Hint>>,
+    hint:     Option<Box<Hint>>,
+    /// Where the first of a duplicate is, by file and line, which its related place's inline
+    /// note names once every root is checked and paths can be shown.
+    first_at: Option<Box<(PathBuf, usize)>>,
 }
 
 impl Issue {
@@ -351,6 +358,7 @@ impl Issue {
             related: Vec::new(),
             fixes: Vec::new(),
             hint: None,
+            first_at: None,
         }
     }
 
@@ -372,9 +380,10 @@ impl Issue {
     }
 }
 
-/// A finding by file, range, code and message (without a suggested name), which a file in
-/// several places finds once.
-type FindingKey = (PathBuf, usize, usize, Code, String);
+/// A finding by file, range, code, message (without a suggested name) and related places, which a
+/// file in several places finds once. A duplicate whose first copy differs between roots is one
+/// finding per first copy.
+type FindingKey = (PathBuf, usize, usize, Code, String, Vec<(PathBuf, usize, usize)>);
 
 impl<'a> Walk<'a> {
     /// Checks one level: `ids` and what their includes bring in. `site` is where the file of
@@ -448,14 +457,6 @@ impl<'a> Walk<'a> {
         self.sites.push(site);
         self.includes.insert(include, id);
     }
-
-    /// Where `node`, in `file`, is, as a message shows it: `conf.d/a.conf:3`, relative to the
-    /// root's directory.
-    fn shown(&self, file: &Path, node: &Node) -> String {
-        let shown = file.strip_prefix(&self.base).unwrap_or(file);
-        format!("{}:{}", shown.display(), line_of(node))
-    }
-
     fn report(&mut self, node: &Node, issue: Issue, site: SiteId) {
         let site = self
             .sites
@@ -463,17 +464,23 @@ impl<'a> Walk<'a> {
             .cloned()
             .unwrap_or_else(|| Site::Root(PathBuf::new()));
         let file = self.tree.path(node.file).to_path_buf();
+        let places = issue
+            .related
+            .iter()
+            .map(|r| (r.file.clone(), r.range.start, r.range.end))
+            .collect();
         let key = (
             file.clone(),
             issue.range.start,
             issue.range.end,
             issue.code,
             issue.message.clone(),
+            places,
         );
         let hint = issue.hint.clone();
         let entry = self.checks.found.entry(key).or_insert_with(|| {
             Pending {
-                finding: Finding {
+                finding:  Finding {
                     file,
                     range: issue.range,
                     code: issue.code,
@@ -481,8 +488,9 @@ impl<'a> Walk<'a> {
                     related: issue.related,
                     fixes: issue.fixes,
                 },
-                hint:    issue.hint,
-                sites:   BTreeSet::new(),
+                hint:     issue.hint,
+                first_at: issue.first_at,
+                sites:    BTreeSet::new(),
             }
         });
         if entry.hint != hint {
@@ -680,7 +688,6 @@ impl<'a> Walk<'a> {
                 let first = self.tree.node(*first);
                 let file = self.tree.path(first.file).to_path_buf();
                 let message = format!("\"{name}\" directive is duplicate");
-                let inline = format!("the first is at {}", self.shown(&file, first));
                 let fix = Fix::replace(
                     format!("Remove this \"{name}\""),
                     removal(node.directive.syntax()),
@@ -688,12 +695,13 @@ impl<'a> Walk<'a> {
                 );
                 return Err(Issue {
                     related: vec![Related {
-                        file,
-                        range: first.name_range(),
+                        file:    file.clone(),
+                        range:   first.name_range(),
                         message: format!("the first \"{name}\""),
-                        inline: Some(inline),
+                        inline:  None,
                     }],
                     fixes: vec![fix],
+                    first_at: Some(Box::new((file, line_of(first)))),
                     ..Issue::new(at, Code::Duplicate, message)
                 });
             }

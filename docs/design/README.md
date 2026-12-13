@@ -158,96 +158,97 @@ the linked document, and the ones most worth a second look are repeated in
 
 ### Default (overrule freely)
 
-| #   | topic                        | decision                                                                                                   | where                                            |
-| --- | ---------------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
-| D1  | CST library                  | `rowan` (rust-analyzer's lossless tree)                                                                    | [syntax.md](syntax.md)                           |
-| D2  | incremental computation      | none, full reparse per edit, no `salsa`                                                                    | [architecture.md](architecture.md)               |
-| D3  | where LSP feature code lives | analysis in the library, LSP glue and feature handlers in the binary under `src/lsp/`                      | [architecture.md](architecture.md)               |
-| D4  | data file format             | generated JSON for scraped data, TOML for overlays and user-supplied modules                               | [directive-db.md](directive-db.md)               |
-| D5  | NGINX Plus directives        | recognised (so not "unknown"), reported as Plus-only, never completed                                      | [directive-db.md](directive-db.md)               |
-| D6  | formatter on syntax errors   | refuses to format, reports the error                                                                       | [formatter.md](formatter.md)                     |
-| D7  | formatter safety net         | token-stream equivalence check after every format, idempotence tests                                       | [formatter.md](formatter.md)                     |
-| D8  | line endings                 | keep the file's existing style; the first line break between tokens decides (A62)                          | [formatter.md](formatter.md)                     |
-| D9  | blank lines                  | keep at most one; none after `{` or before `}`                                                             | [formatter.md](formatter.md)                     |
-| D10 | diagnostics delivery         | push (`publishDiagnostics`), for every file reachable from a root                                          | [language-server.md](language-server.md)         |
-| D11 | server configuration         | one JSON object, accepted both as `initializationOptions` and via `workspace/configuration`                | [language-server.md](language-server.md)         |
-| D12 | CI diagnostics               | `nginx-conf check`                                                                                         | [cli.md](cli.md)                                 |
-| D13 | Linux binaries               | static musl builds, so they run on old server distros over Remote-SSH                                      | [vscode-integration.md](vscode-integration.md)   |
-| D14 | nginx.org docs licence       | 2-clause BSD (checked 2026-12-11). The prose is embedded and the copyright notice ships with every release | [cli.md](cli.md)                                 |
-| D15 | oracle recordings            | written into the case files (`[case.recorded]`), stale-checked by a fingerprint, nginx 1.30 images         | [implementation-plan.md](implementation-plan.md) |
-| D16 | Lua raw-block scanning       | lua-nginx-module's scanner and 4096-byte long-bracket limit emulated, its buffer-offset effects are not    | [syntax.md](syntax.md)                           |
-| D17 | quoted raw-block name        | `"content_by_lua_block" {` is lexed with nginx rules, though nginx would switch to Lua mode                | [syntax.md](syntax.md)                           |
-| D18 | byte order mark              | a `BOM` token, not a lexer error, then normal lexing (A40). The server reports it, the formatter keeps it  | [syntax.md](syntax.md)                           |
-| D20 | block nesting limit          | 100 levels, the rest of the file is one error node, since rowan recurses when hashing and dropping trees   | [syntax.md](syntax.md)                           |
-| D21 | parser snapshot tests        | `expect-test` inline snapshots, not `insta`: the snapshot sits next to its input                           | [architecture.md](architecture.md)               |
-| D22 | quoted directive names       | a quoted name is a name (`"worker_processes" 1;` is valid), since nginx doesn't record quoting             | [syntax.md](syntax.md)                           |
-| D23 | raw Lua block detection      | by the directive name's `_by_lua_block` suffix after `{`, no directive database needed                     | [syntax.md](syntax.md)                           |
-| D24 | syntax error wording         | nginx's own messages (`unexpected ";"`, `unexpected end of file, expecting "}"`)                           | [syntax.md](syntax.md)                           |
-| D25 | stray `;` and `{`            | an `ERROR` node with the `;`; an `ERROR` node around a normal `BLOCK` for `{`, so its `}` still matches    | [syntax.md](syntax.md)                           |
-| D26 | Lua corpus                   | the config sections of lua-nginx-module's tests are a fourth corpus source, for raw blocks                 | [architecture.md](architecture.md)               |
-| D27 | njs directives               | scraped from the njs repository's `ngx_command_t` arrays as a third source, next to nginx and nginx.org    | [directive-db.md](directive-db.md)               |
-| D28 | `listen` options             | `Options` specs for `listen` and `upstream`'s `server` since S21, for completion; parameters unchecked     | [directive-db.md](directive-db.md)               |
-| D29 | adding module files          | `Database::add_module_file` exists ahead of S17, so `extraDirectives` reuses the loader                    | [directive-db.md](directive-db.md)               |
-| D32 | U+FEFF word first in a file  | keeps a line break before it, since at the very start of the output it would read as a BOM                 | [formatter.md](formatter.md)                     |
-| D34 | `fmt` directory search       | `ignore` crate defaults (hidden skipped, `.gitignore` in git repos); links followed, each file once        | [formatter.md](formatter.md)                     |
-| D35 | control line spelling        | `#`, any spaces or tabs, `nginx-conf:`, so `#nginx-conf: fmt off` works; its marker isn't normalised       | [formatter.md](formatter.md)                     |
-| D36 | `fmt off` without `fmt on`   | the region runs to the end of its block, or of the file                                                    | [formatter.md](formatter.md)                     |
-| D37 | comment block                | own-line comments with no blank line between, whatever the input indented their `#` to                     | [formatter.md](formatter.md)                     |
-| D38 | more preformatted comments   | `#` followed by punctuation or a tab, or any tab in the line, is kept verbatim, not reflowed               | [formatter.md](formatter.md)                     |
-| D39 | idempotent comment breaks    | no break that a second run would classify differently; a line overflows when no other break is allowed     | [formatter.md](formatter.md)                     |
-| D40 | link loop in `fmt` search    | reported as an error (exit code 2); the files around it are still formatted                                | [formatter.md](formatter.md)                     |
-| D41 | template detection           | by file name only (the Docker image's default suffixes); the container's environment is unknown            | [workspace-model.md](workspace-model.md)         |
-| D42 | extracted include name       | next to the current file, named after the block, numeric suffix on clashes; rename to choose               | [language-server.md](language-server.md)         |
-| D43 | adopted lint codes           | gixy-ng names in kebab case, `try-files-without-cache` and `map-without-default` renamed for clarity       | [language-server.md](language-server.md)         |
-| D44 | file context from the file   | contexts all top-level directives allow, any if none tells; since M4 orphan inference's last row           | [language-server.md](language-server.md)         |
-| D45 | formatting with errors       | the server returns no edits and no error for syntax errors; a formatter bug is an error response           | [language-server.md](language-server.md)         |
-| D46 | settings in the library      | `settings` module shared with the CLI; `null` is unset; an unreadable object is logged and ignored         | [language-server.md](language-server.md)         |
-| D48 | token types before M5        | `number`, `enumMember` (`on`/`off`) and `regexp` from the token's shape and position, not the database     | [language-server.md](language-server.md)         |
-| D49 | default target version       | the newest stable release known (even minor); a removed directive is offered while the target predates it  | [language-server.md](language-server.md)         |
-| D50 | settings schema dialect      | JSON Schema draft 7; no `"default": null`, which completion would insert                                   | [language-server.md](language-server.md)         |
-| D51 | `--version` commit           | 12 hex digits of `git rev-parse` from a build script, none outside git                                     | [vscode-integration.md](vscode-integration.md)   |
-| D52 | release asset names          | `nginx-conf-<version>-<rust target>`, a directory inside; Linux arm64 cross-built with `rust-lld`          | [vscode-integration.md](vscode-integration.md)   |
-| D53 | formatter option names       | Biome's: `indentStyle`, `indentWidth` (1 to 8), `lineWidth` (40 to 320)                                    | [formatter.md](formatter.md)                     |
-| D54 | tabs and width               | a level counts `indentWidth` columns, tab or not; alignment padding is always spaces                       | [formatter.md](formatter.md)                     |
-| D55 | Lua shift guard              | a body with `[[`, `[=`, `\z` or `\` before a line break keeps its indentation                              | [formatter.md](formatter.md)                     |
-| D56 | `fmt` settings lookup        | per file, walking up to the git or filesystem root; stdin from `--stdin-filepath`                          | [formatter.md](formatter.md)                     |
-| D57 | `--version` extras           | the nginx range and `--verbose` notices wait for M4 (done in S20: A96, A97)                                | [roadmap.md](roadmap.md)                         |
-| D58 | `schemars` in the library    | a normal dependency, since `Settings` derives the schema; unused code is dropped from the binary           | [language-server.md](language-server.md)         |
-| D59 | extension id                 | `tadams42.nginx-conf-lang`: the publisher of the author's other extension, the repository's name           | [vscode-integration.md](vscode-integration.md)   |
-| D60 | schema in the extension      | the pinned release's `nginx-conf.schema.json` is bundled in the VSIX, not fetched by URL                   | [vscode-integration.md](vscode-integration.md)   |
-| D61 | VS Code version floor        | `^1.91.0`, the floor of `vscode-languageclient` 12                                                         | [vscode-integration.md](vscode-integration.md)   |
-| D62 | `nginx-conf.json` parser     | `jsonc-parser` with only comments and trailing commas on; errors, type errors too, land on the token       | [language-server.md](language-server.md)         |
-| D63 | `nginx/status` shape         | one notification per open document, sent on change, `{ uri, settings: { file, health, message } }`         | [language-server.md](language-server.md)         |
-| D64 | which settings file, watched | innermost folder's, else walk up to `/`; relative-pattern watchers per directory, else `**/` glob          | [language-server.md](language-server.md)         |
-| D68 | `include` in a table block   | the included file holds that table's entries (`map`, `geo`, `types`), as nginx accepts                     | [workspace-model.md](workspace-model.md)         |
-| D69 | links in the include graph   | files known by their resolved path; the prefix from the root's path as nginx is given it                   | [workspace-model.md](workspace-model.md)         |
-| D70 | pragma context names         | the data files' names, and for http contexts the name without `http-` (`server`)                           | [workspace-model.md](workspace-model.md)         |
-| D71 | scan for roots               | `.gitignore` counts outside git too; hidden directories but `.git` scanned; disk code in the binary        | [workspace-model.md](workspace-model.md)         |
-| D72 | roots from the editor        | relative and `${workspaceFolder}` paths per folder; `[]` discovers; walk up stops at the folder            | [workspace-model.md](workspace-model.md)         |
-| D73 | orphan inference             | rows in order; stream markers `proxy_pass` without scheme, `listen ... udp`; D44 last, http first          | [workspace-model.md](workspace-model.md)         |
-| D74 | files that aren't open       | reached files get `syntax` and include diagnostics with their folder's settings, and are watched           | [workspace-model.md](workspace-model.md)         |
-| D75 | glob order                   | byte order, as musl sorts; a wildcard doesn't match a leading `.`; wildcards in any component              | [workspace-model.md](workspace-model.md)         |
-| D76 | order of the checks          | one correctness diagnostic per directive, in `ngx_conf_handler`'s order: name, context, shape, arity, slot | [language-server.md](language-server.md)         |
-| D77 | lenient value checks         | sizes take `g`, times take every unit, `$` in a size passes: the database doesn't tell the slots apart     | [language-server.md](language-server.md)         |
-| D78 | a finding in some places     | named by the include sites it comes from, in the message and as related information                        | [language-server.md](language-server.md)         |
-| D79 | unknown, Plus, removed       | a disabled module's directive is unknown; Plus-only is a warning; a removed one waits for `version` (M7)   | [language-server.md](language-server.md)         |
-| D80 | conditional "is duplicate"   | `repeatable.toml` overlays where the corpus showed it (`limit_req`, `proxy_redirect`, ...), oracle-checked | [directive-db.md](directive-db.md)               |
-| D81 | checks of an orphan          | alone, includes not followed; allowed if allowed in any context the file may be in                         | [language-server.md](language-server.md)         |
-| D82 | URIs of files not open       | under the path the editor gave the scope (a linked folder's), not the resolved one                         | [workspace-model.md](workspace-model.md)         |
-| D83 | settings of closed orphans   | outside every folder, the nearest `nginx-conf.json` an open document's walk up found                       | [language-server.md](language-server.md)         |
-| D84 | "did you mean"               | in the `unknown-directive` message: at most two edits, preferring names allowed in the context             | [language-server.md](language-server.md)         |
-| D85 | mail in orphan inference     | not inferred: rare in snippets; markers (`protocol`, `auth_http`) could come later, a pragma works now     | [workspace-model.md](workspace-model.md)         |
-| D86 | breaking the A98 cycle       | `ConfigTree` and checks moved up into `config`, over `workspace`; the handlers keep `analysis::context`    | [architecture.md](architecture.md)               |
-| D87 | `$` in code                  | the Lua of `*_by_lua` and the Perl of `perl_set` and `perl` told by name: no `Code` argument kind          | [language-server.md](language-server.md)         |
-| D88 | named locations              | per `server`, as written; `unknown-named-location` skips `http`-level uses and what A106 skips             | [language-server.md](language-server.md)         |
-| D89 | variables the docs miss      | `[[variable]]` entries in overlays only, each backed by the corpus or an oracle case                       | [directive-db.md](directive-db.md)               |
-| D90 | what rename refuses          | embedded variables and placeholders, with why; a new name the kind can't take                              | [language-server.md](language-server.md)         |
-| D91 | upstream in a URL            | only a host without a port uses an upstream: nginx rejects `upstream:port`                                 | [language-server.md](language-server.md)         |
-| D92 | `check` output               | human lines, related folded in, a count on stderr; JSON from 1; GitHub notices, `GITHUB_WORKSPACE` paths   | [cli.md](cli.md)                                 |
-| D93 | `check` settings             | one object for the run, flags over the file; a mapping's local side relative to the current directory      | [cli.md](cli.md)                                 |
-| D94 | which quick fixes            | `;`/`}` only where the parser knows the spot; the nearest value within 2 edits; a duplicate's whole line   | [language-server.md](language-server.md)         |
-| D95 | document links               | a non-glob `include`'s file; an absolute `Path` argument through the mappings, when the file exists        | [language-server.md](language-server.md)         |
-| D96 | signature parameters         | words of the syntax line, alternatives and bracket groups joined; the first line that fits is active       | [language-server.md](language-server.md)         |
-| D97 | numbered captures            | `$1` is not completed: nothing tracks which regex is in scope; named captures come from the symbol table   | [language-server.md](language-server.md)         |
-| D98 | argument completion items    | each replaces its part only (after `$`, `@`, `=`, the host, the last path component); library's order      | [language-server.md](language-server.md)         |
-| D99 | a disabled module            | its variables unknown to check, tokens and hover; its directives coloured unknown and read so (A109)       | [language-server.md](language-server.md)         |
+| #    | topic                        | decision                                                                                                   | where                                            |
+| ---- | ---------------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| D1   | CST library                  | `rowan` (rust-analyzer's lossless tree)                                                                    | [syntax.md](syntax.md)                           |
+| D2   | incremental computation      | none, full reparse per edit, no `salsa`                                                                    | [architecture.md](architecture.md)               |
+| D3   | where LSP feature code lives | analysis in the library, LSP glue and feature handlers in the binary under `src/lsp/`                      | [architecture.md](architecture.md)               |
+| D4   | data file format             | generated JSON for scraped data, TOML for overlays and user-supplied modules                               | [directive-db.md](directive-db.md)               |
+| D5   | NGINX Plus directives        | recognised (so not "unknown"), reported as Plus-only, never completed                                      | [directive-db.md](directive-db.md)               |
+| D6   | formatter on syntax errors   | refuses to format, reports the error                                                                       | [formatter.md](formatter.md)                     |
+| D7   | formatter safety net         | token-stream equivalence check after every format, idempotence tests                                       | [formatter.md](formatter.md)                     |
+| D8   | line endings                 | keep the file's existing style; the first line break between tokens decides (A62)                          | [formatter.md](formatter.md)                     |
+| D9   | blank lines                  | keep at most one; none after `{` or before `}`                                                             | [formatter.md](formatter.md)                     |
+| D10  | diagnostics delivery         | push (`publishDiagnostics`), for every file reachable from a root                                          | [language-server.md](language-server.md)         |
+| D11  | server configuration         | one JSON object, accepted both as `initializationOptions` and via `workspace/configuration`                | [language-server.md](language-server.md)         |
+| D12  | CI diagnostics               | `nginx-conf check`                                                                                         | [cli.md](cli.md)                                 |
+| D13  | Linux binaries               | static musl builds, so they run on old server distros over Remote-SSH                                      | [vscode-integration.md](vscode-integration.md)   |
+| D14  | nginx.org docs licence       | 2-clause BSD (checked 2026-12-11). The prose is embedded and the copyright notice ships with every release | [cli.md](cli.md)                                 |
+| D15  | oracle recordings            | written into the case files (`[case.recorded]`), stale-checked by a fingerprint, nginx 1.30 images         | [implementation-plan.md](implementation-plan.md) |
+| D16  | Lua raw-block scanning       | lua-nginx-module's scanner and 4096-byte long-bracket limit emulated, its buffer-offset effects are not    | [syntax.md](syntax.md)                           |
+| D17  | quoted raw-block name        | `"content_by_lua_block" {` is lexed with nginx rules, though nginx would switch to Lua mode                | [syntax.md](syntax.md)                           |
+| D18  | byte order mark              | a `BOM` token, not a lexer error, then normal lexing (A40). The server reports it, the formatter keeps it  | [syntax.md](syntax.md)                           |
+| D20  | block nesting limit          | 100 levels, the rest of the file is one error node, since rowan recurses when hashing and dropping trees   | [syntax.md](syntax.md)                           |
+| D21  | parser snapshot tests        | `expect-test` inline snapshots, not `insta`: the snapshot sits next to its input                           | [architecture.md](architecture.md)               |
+| D22  | quoted directive names       | a quoted name is a name (`"worker_processes" 1;` is valid), since nginx doesn't record quoting             | [syntax.md](syntax.md)                           |
+| D23  | raw Lua block detection      | by the directive name's `_by_lua_block` suffix after `{`, no directive database needed                     | [syntax.md](syntax.md)                           |
+| D24  | syntax error wording         | nginx's own messages (`unexpected ";"`, `unexpected end of file, expecting "}"`)                           | [syntax.md](syntax.md)                           |
+| D25  | stray `;` and `{`            | an `ERROR` node with the `;`; an `ERROR` node around a normal `BLOCK` for `{`, so its `}` still matches    | [syntax.md](syntax.md)                           |
+| D26  | Lua corpus                   | the config sections of lua-nginx-module's tests are a fourth corpus source, for raw blocks                 | [architecture.md](architecture.md)               |
+| D27  | njs directives               | scraped from the njs repository's `ngx_command_t` arrays as a third source, next to nginx and nginx.org    | [directive-db.md](directive-db.md)               |
+| D28  | `listen` options             | `Options` specs for `listen` and `upstream`'s `server` since S21, for completion; parameters unchecked     | [directive-db.md](directive-db.md)               |
+| D29  | adding module files          | `Database::add_module_file` exists ahead of S17, so `extraDirectives` reuses the loader                    | [directive-db.md](directive-db.md)               |
+| D32  | U+FEFF word first in a file  | keeps a line break before it, since at the very start of the output it would read as a BOM                 | [formatter.md](formatter.md)                     |
+| D34  | `fmt` directory search       | `ignore` crate defaults (hidden skipped, `.gitignore` in git repos); links followed, each file once        | [formatter.md](formatter.md)                     |
+| D35  | control line spelling        | `#`, any spaces or tabs, `nginx-conf:`, so `#nginx-conf: fmt off` works; its marker isn't normalised       | [formatter.md](formatter.md)                     |
+| D36  | `fmt off` without `fmt on`   | the region runs to the end of its block, or of the file                                                    | [formatter.md](formatter.md)                     |
+| D37  | comment block                | own-line comments with no blank line between, whatever the input indented their `#` to                     | [formatter.md](formatter.md)                     |
+| D38  | more preformatted comments   | `#` followed by punctuation or a tab, or any tab in the line, is kept verbatim, not reflowed               | [formatter.md](formatter.md)                     |
+| D39  | idempotent comment breaks    | no break that a second run would classify differently; a line overflows when no other break is allowed     | [formatter.md](formatter.md)                     |
+| D40  | link loop in `fmt` search    | reported as an error (exit code 2); the files around it are still formatted                                | [formatter.md](formatter.md)                     |
+| D41  | template detection           | by file name only (the Docker image's default suffixes); the container's environment is unknown            | [workspace-model.md](workspace-model.md)         |
+| D42  | extracted include name       | next to the current file, named after the block, numeric suffix on clashes; rename to choose               | [language-server.md](language-server.md)         |
+| D43  | adopted lint codes           | gixy-ng names in kebab case, `try-files-without-cache` and `map-without-default` renamed for clarity       | [language-server.md](language-server.md)         |
+| D44  | file context from the file   | contexts all top-level directives allow, any if none tells; since M4 orphan inference's last row           | [language-server.md](language-server.md)         |
+| D45  | formatting with errors       | the server returns no edits and no error for syntax errors; a formatter bug is an error response           | [language-server.md](language-server.md)         |
+| D46  | settings in the library      | `settings` module shared with the CLI; `null` is unset; an unreadable object is logged and ignored         | [language-server.md](language-server.md)         |
+| D48  | token types before M5        | `number`, `enumMember` (`on`/`off`) and `regexp` from the token's shape and position, not the database     | [language-server.md](language-server.md)         |
+| D49  | default target version       | the newest stable release known (even minor); a removed directive is offered while the target predates it  | [language-server.md](language-server.md)         |
+| D50  | settings schema dialect      | JSON Schema draft 7; no `"default": null`, which completion would insert                                   | [language-server.md](language-server.md)         |
+| D51  | `--version` commit           | 12 hex digits of `git rev-parse` from a build script, none outside git                                     | [vscode-integration.md](vscode-integration.md)   |
+| D52  | release asset names          | `nginx-conf-<version>-<rust target>`, a directory inside; Linux arm64 cross-built with `rust-lld`          | [vscode-integration.md](vscode-integration.md)   |
+| D53  | formatter option names       | Biome's: `indentStyle`, `indentWidth` (1 to 8), `lineWidth` (40 to 320)                                    | [formatter.md](formatter.md)                     |
+| D54  | tabs and width               | a level counts `indentWidth` columns, tab or not; alignment padding is always spaces                       | [formatter.md](formatter.md)                     |
+| D55  | Lua shift guard              | a body with `[[`, `[=`, `\z` or `\` before a line break keeps its indentation                              | [formatter.md](formatter.md)                     |
+| D56  | `fmt` settings lookup        | per file, walking up to the git or filesystem root; stdin from `--stdin-filepath`                          | [formatter.md](formatter.md)                     |
+| D57  | `--version` extras           | the nginx range and `--verbose` notices wait for M4 (done in S20: A96, A97)                                | [roadmap.md](roadmap.md)                         |
+| D58  | `schemars` in the library    | a normal dependency, since `Settings` derives the schema; unused code is dropped from the binary           | [language-server.md](language-server.md)         |
+| D59  | extension id                 | `tadams42.nginx-conf-lang`: the publisher of the author's other extension, the repository's name           | [vscode-integration.md](vscode-integration.md)   |
+| D60  | schema in the extension      | the pinned release's `nginx-conf.schema.json` is bundled in the VSIX, not fetched by URL                   | [vscode-integration.md](vscode-integration.md)   |
+| D61  | VS Code version floor        | `^1.91.0`, the floor of `vscode-languageclient` 12                                                         | [vscode-integration.md](vscode-integration.md)   |
+| D62  | `nginx-conf.json` parser     | `jsonc-parser` with only comments and trailing commas on; errors, type errors too, land on the token       | [language-server.md](language-server.md)         |
+| D63  | `nginx/status` shape         | one notification per open document, sent on change, `{ uri, settings: { file, health, message } }`         | [language-server.md](language-server.md)         |
+| D64  | which settings file, watched | innermost folder's, else walk up to `/`; relative-pattern watchers per directory, else `**/` glob          | [language-server.md](language-server.md)         |
+| D68  | `include` in a table block   | the included file holds that table's entries (`map`, `geo`, `types`), as nginx accepts                     | [workspace-model.md](workspace-model.md)         |
+| D69  | links in the include graph   | files known by their resolved path; the prefix from the root's path as nginx is given it                   | [workspace-model.md](workspace-model.md)         |
+| D70  | pragma context names         | the data files' names, and for http contexts the name without `http-` (`server`)                           | [workspace-model.md](workspace-model.md)         |
+| D71  | scan for roots               | `.gitignore` counts outside git too; hidden directories but `.git` scanned; disk code in the binary        | [workspace-model.md](workspace-model.md)         |
+| D72  | roots from the editor        | relative and `${workspaceFolder}` paths per folder; `[]` discovers; walk up stops at the folder            | [workspace-model.md](workspace-model.md)         |
+| D73  | orphan inference             | rows in order; stream markers `proxy_pass` without scheme, `listen ... udp`; D44 last, http first          | [workspace-model.md](workspace-model.md)         |
+| D74  | files that aren't open       | reached files get `syntax` and include diagnostics with their folder's settings, and are watched           | [workspace-model.md](workspace-model.md)         |
+| D75  | glob order                   | byte order, as musl sorts; a wildcard doesn't match a leading `.`; wildcards in any component              | [workspace-model.md](workspace-model.md)         |
+| D76  | order of the checks          | one correctness diagnostic per directive, in `ngx_conf_handler`'s order: name, context, shape, arity, slot | [language-server.md](language-server.md)         |
+| D77  | lenient value checks         | sizes take `g`, times take every unit, `$` in a size passes: the database doesn't tell the slots apart     | [language-server.md](language-server.md)         |
+| D78  | a finding in some places     | named by the include sites it comes from, in the message and as related information                        | [language-server.md](language-server.md)         |
+| D79  | unknown, Plus, removed       | a disabled module's directive is unknown; Plus-only is a warning; a removed one waits for `version` (M7)   | [language-server.md](language-server.md)         |
+| D80  | conditional "is duplicate"   | `repeatable.toml` overlays where the corpus showed it (`limit_req`, `proxy_redirect`, ...), oracle-checked | [directive-db.md](directive-db.md)               |
+| D81  | checks of an orphan          | alone, includes not followed; allowed if allowed in any context the file may be in                         | [language-server.md](language-server.md)         |
+| D82  | URIs of files not open       | under the path the editor gave the scope (a linked folder's), not the resolved one                         | [workspace-model.md](workspace-model.md)         |
+| D83  | settings of closed orphans   | outside every folder, the nearest `nginx-conf.json` an open document's walk up found                       | [language-server.md](language-server.md)         |
+| D84  | "did you mean"               | in the `unknown-directive` message: at most two edits, preferring names allowed in the context             | [language-server.md](language-server.md)         |
+| D85  | mail in orphan inference     | not inferred: rare in snippets; markers (`protocol`, `auth_http`) could come later, a pragma works now     | [workspace-model.md](workspace-model.md)         |
+| D86  | breaking the A98 cycle       | `ConfigTree` and checks moved up into `config`, over `workspace`; the handlers keep `analysis::context`    | [architecture.md](architecture.md)               |
+| D87  | `$` in code                  | the Lua of `*_by_lua` and the Perl of `perl_set` and `perl` told by name: no `Code` argument kind          | [language-server.md](language-server.md)         |
+| D88  | named locations              | per `server`, as written; `unknown-named-location` skips `http`-level uses and what A106 skips             | [language-server.md](language-server.md)         |
+| D89  | variables the docs miss      | `[[variable]]` entries in overlays only, each backed by the corpus or an oracle case                       | [directive-db.md](directive-db.md)               |
+| D90  | what rename refuses          | embedded variables and placeholders, with why; a new name the kind can't take                              | [language-server.md](language-server.md)         |
+| D91  | upstream in a URL            | only a host without a port uses an upstream: nginx rejects `upstream:port`                                 | [language-server.md](language-server.md)         |
+| D92  | `check` output               | human lines, related folded in, a count on stderr; JSON from 1; GitHub notices, `GITHUB_WORKSPACE` paths   | [cli.md](cli.md)                                 |
+| D93  | `check` settings             | one object for the run, flags over the file; a mapping's local side relative to the current directory      | [cli.md](cli.md)                                 |
+| D94  | which quick fixes            | `;`/`}` only where the parser knows the spot; the nearest value within 2 edits; a duplicate's whole line   | [language-server.md](language-server.md)         |
+| D95  | document links               | a non-glob `include`'s file; an absolute `Path` argument through the mappings, when the file exists        | [language-server.md](language-server.md)         |
+| D96  | signature parameters         | words of the syntax line, alternatives and bracket groups joined; the first line that fits is active       | [language-server.md](language-server.md)         |
+| D97  | numbered captures            | `$1` is not completed: nothing tracks which regex is in scope; named captures come from the symbol table   | [language-server.md](language-server.md)         |
+| D98  | argument completion items    | each replaces its part only (after `$`, `@`, `=`, the host, the last path component); library's order      | [language-server.md](language-server.md)         |
+| D99  | a disabled module            | its variables unknown to check, tokens and hover; its directives coloured unknown and read so (A109)       | [language-server.md](language-server.md)         |
+| D100 | duplicate in a shared file   | one finding per first copy, each pointing at its root's; the note's path relative to the roots' folder     | [language-server.md](language-server.md)         |

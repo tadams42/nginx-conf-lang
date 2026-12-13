@@ -229,9 +229,10 @@ How the checks run (M4: `unknown-directive`, `plus-only`, `wrong-context`, `bloc
   places are told apart (A101). Paths in a site are relative to the directory holding every root
   checked, so the sites of two roots read apart (`a/nginx.conf:2`, `b/nginx.conf:2`). The places
   finding the same thing report it once; a name it suggests ("did you mean") and the fix that writes
-  it stay only when every place suggests the same name (A120). A file no root reaches is checked
-  alone in its own context (pragma, template suffix or inference), its includes not followed; a
-  directive allowed in any of the contexts it may be in is allowed (D81).
+  it stay only when every place suggests the same name (A120). A duplicate whose first copy is
+  elsewhere in each root is reported once per first copy, each pointing at its own (D100). A file no
+  root reaches is checked alone in its own context (pragma, template suffix or inference), its
+  includes not followed; a directive allowed in any of the contexts it may be in is allowed (D81).
 - **nginx's order, one per directive.** A directive gets at most one: unknown name, context,
   block shape, argument count, duplicate, value, the order of `ngx_conf_handler` and the slot
   handlers. So the diagnostic is the error `nginx -t` stops at (D76). Nothing inside the block of

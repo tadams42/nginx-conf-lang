@@ -356,6 +356,42 @@ fn roots_sharing_a_file_report_once_and_name_their_sites_apart() {
     .assert_debug_eq(&render(&found, &[("/w/common.conf", common)]));
 }
 
+/// A duplicate in a shared file whose first copy is in each root: one finding per root, each
+/// pointing at its own root's first copy, named relative to the folder holding both.
+#[test]
+fn a_duplicate_in_a_shared_file_points_at_each_roots_first() {
+    let mut fs = MemoryFs::new();
+    let common = "gzip on;\n";
+    let root = "events {}\nhttp {\n  gzip off;\n  include /w/common.conf;\n}\n";
+    fs.file("/w/a/nginx.conf", root)
+        .file("/w/b/nginx.conf", root)
+        .file("/w/common.conf", common);
+    let found = check_fs(&fs);
+    let shown: Vec<String> = found[Path::new("/w/common.conf")]
+        .iter()
+        .map(|f| {
+            let inline: Vec<&str> = f
+                .related
+                .iter()
+                .filter_map(|r| r.inline.as_deref())
+                .collect();
+            let files: Vec<String> = f
+                .related
+                .iter()
+                .map(|r| r.file.display().to_string())
+                .collect();
+            format!("{} | {} | {}", f.message, inline.join(", "), files.join(", "))
+        })
+        .collect();
+    expect_test::expect![[r#"
+        [
+            "\"gzip\" directive is duplicate (when included from a/nginx.conf:4) | the first is at a/nginx.conf:3 | /w/a/nginx.conf, /w/a/nginx.conf",
+            "\"gzip\" directive is duplicate (when included from b/nginx.conf:4) | the first is at b/nginx.conf:3 | /w/b/nginx.conf, /w/b/nginx.conf",
+        ]
+    "#]]
+    .assert_debug_eq(&shown);
+}
+
 #[test]
 fn edit_distances() {
     assert_eq!(edit_distance("gzipp", "gzip", 2), Some(1));
