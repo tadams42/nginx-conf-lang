@@ -971,3 +971,53 @@ fn cross_references_across_files() {
     assert_eq!(names, ["upstream backend"]);
     assert_eq!(session.shut_down(), 0_i32);
 }
+
+#[test]
+fn template_placeholders_are_coloured_and_explained() {
+    let folder = tempfile::tempdir().unwrap();
+    let dir = folder.path();
+    let folder_uri = format!("file://{}", dir.display());
+    let text = "server { listen ${NGINX_PORT}; set $mine 1; return 200 $mine$host; }\n";
+    std::fs::write(dir.join("default.conf.template"), text).unwrap();
+    let template = format!("{folder_uri}/default.conf.template");
+    let (mut session, result) =
+        Session::start_in(&json!([folder_uri]), &json!({}), &Value::Null, Value::Null);
+    let legend = &result["capabilities"]["semanticTokensProvider"]["legend"]["tokenTypes"];
+    let macro_type = legend
+        .as_array()
+        .unwrap()
+        .iter()
+        .position(|t| t == "macro")
+        .unwrap();
+    session.open_uri(&template, text);
+
+    // `(column, length, type)` of each token: the text is one line.
+    let found = session.request(
+        "textDocument/semanticTokens/full",
+        json!({ "textDocument": { "uri": template } }),
+    );
+    let data: Vec<u64> = found["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|n| n.as_u64().unwrap())
+        .collect();
+    let mut column = 0;
+    let macros: Vec<(u64, u64)> = data
+        .chunks(5)
+        .filter_map(|t| {
+            column += t[1];
+            (Some(t[3]) == u64::try_from(macro_type).ok()).then_some((column, t[2]))
+        })
+        .collect();
+    // `${NGINX_PORT}` in `listen`, which compiles nothing; not `$mine` or `$host`.
+    assert_eq!(macros, [(16, 13)]);
+
+    let hover = session.request(
+        "textDocument/hover",
+        json!({ "textDocument": { "uri": template }, "position": { "line": 0_i32, "character": 20_i32 } }),
+    );
+    let value = hover["contents"]["value"].as_str().unwrap();
+    assert!(value.contains("envsubst placeholder"), "{value}");
+    assert_eq!(session.shut_down(), 0_i32);
+}

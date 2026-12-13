@@ -227,7 +227,7 @@ the linked document, and the ones most worth a second look are repeated in
 | D85 | mail in orphan inference     | not inferred: rare in snippets; markers (`protocol`, `auth_http`) could come later, a pragma works now     | [workspace-model.md](workspace-model.md)         |
 | D86 | breaking the A98 cycle       | `ConfigTree` and checks moved up into `config`, over `workspace`; the handlers keep `analysis::context`    | [architecture.md](architecture.md)               |
 | D87 | `$` in code                  | the Lua of `*_by_lua` and the Perl of `perl_set` and `perl` told by name: no `Code` argument kind          | [language-server.md](language-server.md)         |
-| D88 | named locations              | one namespace per `server`, compared as written; `unknown-named-location` skips what A106 skips            | [language-server.md](language-server.md)         |
+| D88 | named locations              | per `server`, as written; `unknown-named-location` skips `http`-level uses and what A106 skips             | [language-server.md](language-server.md)         |
 | D89 | variables the docs miss      | `[[variable]]` entries in overlays only, each backed by the corpus or an oracle case                       | [directive-db.md](directive-db.md)               |
 | D90 | what rename refuses          | embedded variables and placeholders, with why; a new name the kind can't take                              | [language-server.md](language-server.md)         |
 | D91 | upstream in a URL            | only a host without a port uses an upstream: nginx rejects `upstream:port`                                 | [language-server.md](language-server.md)         |

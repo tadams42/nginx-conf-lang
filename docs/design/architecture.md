@@ -33,9 +33,10 @@ crates/nginx-conf-lang/src/
   syntax/        lexer, parser, SyntaxKind, rowan tree, typed AST wrappers     (syntax.md)
   db/            directive and variable model, embedded data, overlays, versions (directive-db.md)
   workspace/     virtual file system, roots, path mappings, include graph       (workspace-model.md)
-  analysis/      what one file tells: contexts, argument words, cursor, suppression comments
-  config/        what a root's whole configuration tells: ConfigTree, checks, diagnostics,
-                 later symbol tables, effective values, simulator
+  analysis/      what one file tells: contexts, argument words, cursor, suppression comments,
+                 the names a directive defines and uses
+  config/        what a root's whole configuration tells: ConfigTree, symbol tables, checks,
+                 diagnostics, later effective values, simulator
   fmt/           formatter                                                      (formatter.md)
   settings       the settings object and how its sources merge           (language-server.md)
   code           the diagnostic codes and their default severities  (language-server.md)

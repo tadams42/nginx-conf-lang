@@ -219,11 +219,12 @@ How the checks run (M4: `unknown-directive`, `plus-only`, `wrong-context`, `bloc
   embedded in that protocol (http's `$host` is unknown in `stream`), whatever its case; `$1` is a
   capture, never unknown. `$` in a regex, a table's key, a `location`, Lua or Perl code (D87) or a
   directive that compiles nothing (`server_name`, `error_log`) is text. A named location is looked
-  up in the `server` holding the reference (D88). Neither is reported in a file no root reaches, nor
-  anywhere in a root with an include that names no readable file or that no path mapping covers,
-  since what is missing may define the name (A106). In a Docker template a variable nothing defines
-  is a placeholder, not unknown. The message suggests a defined or embedded variable at most two
-  edits away.
+  up in the `server` holding the reference; one used at `http` level is looked up in whichever
+  server a request reaches, so it isn't checked (D88). Neither is reported in a file no root
+  reaches, nor anywhere in a root with an include that names no readable file or that no path
+  mapping covers, since what is missing may define the name (A106). In a Docker template a variable
+  nothing defines is a placeholder, not unknown. The message suggests a defined or embedded variable
+  at most two edits away.
 - Every rule is an oracle case (`tests/oracle/diagnostics.toml`, `tests/oracle/symbols.toml`),
   and a test runs the checks over every recorded case: an error nginx reports must be found at
   its line (an unknown variable, which nginx names without a line, by its name), and a
@@ -367,7 +368,8 @@ What a directive defines and uses comes from the same reading as the symbol tabl
 (`analysis::symbols`): `declaration` for a variable it defines (`set`, `map`, `geo`, ...),
 `function` for an upstream or named-location name, `declaration` too where it is defined
 (`upstream b`, `location @b`). A placeholder (`macro`) is a variable neither the database nor any
-resolved configuration of the file defines, so it alone needs the file's roots.
+resolved configuration of the file defines, so it alone needs the file's roots. It is looked for in
+every argument, `listen ${NGINX_PORT}` too, since envsubst rewrites the text before nginx reads it.
 
 The TextMate grammar in the extension gives immediate colouring before the server starts. Semantic
 tokens then refine it (known vs unknown names, variables inside strings, regexes). Lua bodies get

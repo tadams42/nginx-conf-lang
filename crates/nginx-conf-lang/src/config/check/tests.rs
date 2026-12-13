@@ -434,4 +434,7 @@ fn named_locations_are_looked_up_in_their_server() {
         ]
     "#]]
     .assert_debug_eq(&check_root(&[("nginx.conf", root)]));
+    // At `http` level, each server looks it up among its own.
+    let root = "events {}\nhttp {\n  error_page 404 @x;\n  server { location @x { } }\n}\n";
+    assert!(check_root(&[("nginx.conf", root)]).is_empty());
 }

@@ -14,7 +14,7 @@ use nginx_conf_lang::analysis::symbols::{Kind, Protocol, Role};
 use nginx_conf_lang::config::symbols::Resolution;
 use nginx_conf_lang::db::{Directive, Version};
 
-use super::navigation::{Hit, lookup};
+use super::navigation::{Hit, lookup, placeholders};
 use super::server::Ctx;
 
 pub fn hover(ctx: &Ctx<'_>, params: &HoverParams) -> Result<Option<Hover>, ResponseError> {
@@ -56,19 +56,28 @@ pub fn hover(ctx: &Ctx<'_>, params: &HoverParams) -> Result<Option<Hover>, Respo
 fn name_hover(ctx: &Ctx<'_>, params: &HoverParams) -> Result<Option<Hover>, ResponseError> {
     let position = &params.text_document_position_params;
     let uri = &position.text_document.uri;
+    let document = ctx.document(uri)?;
+    let lines = document.lines(ctx.encoding);
+    let at = lines.offset(position.position);
+    if let Some(placeholder) = placeholders(ctx, uri)
+        .into_iter()
+        .find(|p| p.span.start <= at && at <= p.span.end)
+    {
+        return Ok(Some(Hover {
+            contents: HoverContents::Markup(MarkupContent {
+                kind:  MarkupKind::Markdown,
+                value: placeholder_note(&placeholder.name),
+            }),
+            range:    Some(lines.range(placeholder.span)),
+        }));
+    }
     let found = lookup(ctx, uri, position.position)?;
     let Some(first) = found.under.first() else {
         return Ok(None);
     };
     let value = match (first.key.kind, first.resolution) {
         (Kind::Variable, Resolution::Embedded) => embedded(ctx, first),
-        (Kind::Variable, Resolution::Placeholder) => {
-            format!(
-                "```nginx\n${}\n```\n\nAn envsubst placeholder: the official Docker image \
-                 replaces it from the container's environment when the container starts.",
-                first.name
-            )
-        }
+        (Kind::Variable, Resolution::Placeholder) => placeholder_note(&first.name),
         _ => {
             let definitions: Vec<&Hit> = found
                 .related
@@ -94,14 +103,21 @@ fn name_hover(ctx: &Ctx<'_>, params: &HoverParams) -> Result<Option<Hover>, Resp
                 .join("\n\n")
         }
     };
-    let document = ctx.document(uri)?;
     Ok(Some(Hover {
         contents: HoverContents::Markup(MarkupContent {
             kind: MarkupKind::Markdown,
             value,
         }),
-        range:    Some(document.lines(ctx.encoding).range(first.span.clone())),
+        range:    Some(lines.range(first.span.clone())),
     }))
+}
+
+/// The hover of the envsubst placeholder `$name`.
+fn placeholder_note(name: &str) -> String {
+    format!(
+        "```nginx\n${name}\n```\n\nAn envsubst placeholder: the official Docker image replaces \
+         it from the container's environment when the container starts."
+    )
 }
 
 /// How many definitions a hover shows.

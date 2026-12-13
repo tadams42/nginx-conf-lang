@@ -8,7 +8,6 @@
 
 use std::collections::HashSet;
 use std::ops::Range;
-use std::path::Path;
 
 use lsp_server::ResponseError;
 use lsp_types::{
@@ -18,14 +17,14 @@ use lsp_types::{
 use nginx_conf_lang::analysis::args::{
     self, IF_OPERATORS, IF_REGEX_OPERATORS, LOCATION_MODIFIERS, looks_numeric,
 };
-use nginx_conf_lang::analysis::context::{Place, body_place, name, template};
-use nginx_conf_lang::analysis::symbols::{Kind, Role, occurrences};
-use nginx_conf_lang::config::symbols::Resolution;
+use nginx_conf_lang::analysis::context::{Place, body_place, name};
+use nginx_conf_lang::analysis::symbols::{Kind, Protocol, Role, occurrences};
 use nginx_conf_lang::db::Database;
 use nginx_conf_lang::syntax::ast::{self, AstNode};
 use nginx_conf_lang::syntax::{SyntaxKind, SyntaxToken};
 use nginx_conf_lang::text::WideLines;
 
+use super::navigation::placeholders;
 use super::server::Ctx;
 
 /// Declares the token types once: the enum, whose discriminant is a type's number on the wire,
@@ -88,7 +87,10 @@ pub fn full(
     let uri = &params.text_document.uri;
     let document = ctx.document(uri)?;
     let lines = WideLines::new(&document.text, ctx.encoding);
-    let placeholders = placeholders(ctx, ctx.ws.path_of(uri), &document.parse);
+    let placeholders: HashSet<usize> = placeholders(ctx, uri)
+        .into_iter()
+        .map(|p| p.span.start)
+        .collect();
     let mut found = classify(ctx.db, &document.parse.tree(), ctx.top, &placeholders);
     found.sort_by_key(|t| t.range.start);
     let data = encode(&found, &lines);
@@ -96,28 +98,6 @@ pub fn full(
         result_id: None,
         data,
     })))
-}
-
-/// Where the envsubst placeholders of a Docker template at `path` start: variables neither the
-/// database nor its resolved configurations define.
-fn placeholders(
-    ctx: &Ctx<'_>, path: Option<&Path>, parse: &nginx_conf_lang::syntax::Parse,
-) -> HashSet<usize> {
-    let mut found = HashSet::new();
-    let Some(path) = path.filter(|p| template(p).is_some()) else {
-        return found;
-    };
-    for (tree, symbols) in ctx.ws.configurations(ctx.db, Some(path), parse).iter() {
-        for symbol in symbols.all() {
-            if symbol.key.kind == Kind::Variable
-                && tree.path(symbol.file) == path
-                && symbols.resolve(tree, symbol, ctx.db, ctx.settings) == Resolution::Placeholder
-            {
-                found.insert(symbol.span.start);
-            }
-        }
-    }
-    found
 }
 
 /// A classified byte range.
@@ -144,22 +124,36 @@ fn classify(
             push(&mut found, span(token), Type::Comment, 0);
         }
     }
-    level(db, file.directives(), top, placeholders, &mut found);
+    let protocol = match top {
+        Place::Directives(contexts) => Protocol::of(contexts).unwrap_or(Protocol::Http),
+        Place::Table(_) | Place::Raw => Protocol::Http,
+    };
+    level(db, file.directives(), top, protocol, placeholders, &mut found);
     found
 }
 
-/// Classifies the directives of one level, which is `place`, and the levels inside them.
+/// Classifies the directives of one level, which is `place`, and the levels inside them. A table's
+/// entries are of the `protocol` of the block holding them.
 fn level(
     db: &Database, directives: impl Iterator<Item = ast::Directive>, place: Place,
-    placeholders: &HashSet<usize>, found: &mut Vec<Classified>,
+    protocol: Protocol, placeholders: &HashSet<usize>, found: &mut Vec<Classified>,
 ) {
+    let protocol = match place {
+        Place::Directives(contexts) => Protocol::of(contexts).unwrap_or(protocol),
+        Place::Table(_) | Place::Raw => protocol,
+    };
     for directive in directives {
-        classify_directive(db, &directive, place, placeholders, found);
+        let marks = Marks {
+            definitions: HashSet::new(),
+            placeholders,
+            protocol,
+        };
+        classify_directive(db, &directive, place, marks, found);
         let (Some(block), Place::Directives(contexts)) = (directive.block(), place) else {
             continue;
         };
         let inner = body_place(db, &directive, contexts);
-        level(db, block.directives(), inner, placeholders, found);
+        level(db, block.directives(), inner, protocol, placeholders, found);
     }
 }
 
@@ -173,23 +167,21 @@ fn push(found: &mut Vec<Classified>, range: Range<usize>, kind: Type, modifiers:
     }
 }
 
-/// What a directive's variables are: where the ones it defines and the placeholders start.
+/// What a directive's variables are: where the ones it defines and the placeholders start, and
+/// whose embedded variables they may be.
 struct Marks<'a> {
     definitions:  HashSet<usize>,
     placeholders: &'a HashSet<usize>,
+    protocol:     Protocol,
 }
 
 /// Classifies a directive's name and arguments, which is in `place`. In a table the name is an
 /// entry's key, which gets no token.
 fn classify_directive(
-    db: &Database, directive: &ast::Directive, place: Place, placeholders: &HashSet<usize>,
+    db: &Database, directive: &ast::Directive, place: Place, mut marks: Marks<'_>,
     found: &mut Vec<Classified>,
 ) {
     let in_table = matches!(place, Place::Table(_));
-    let mut marks = Marks {
-        definitions: HashSet::new(),
-        placeholders,
-    };
     for occurrence in occurrences(db, directive, place) {
         let definition = occurrence.role == Role::Definition;
         match occurrence.kind {
@@ -284,7 +276,11 @@ fn variables(
                 return (v.range, Type::Macro, 0);
             }
             let mut modifiers = 0;
-            if !db.variable(&v.name.to_ascii_lowercase()).is_empty() {
+            let embedded = db
+                .variable(&v.name.to_ascii_lowercase())
+                .iter()
+                .any(|e| Protocol::of_module(&e.module) == marks.protocol);
+            if embedded {
                 modifiers |= DEFAULT_LIBRARY;
             }
             if marks.definitions.contains(&v.range.start) {
@@ -455,6 +451,16 @@ mod tests {
                 "Function @fb",
                 "Function b",
             ]
+        );
+    }
+
+    #[test]
+    fn embedded_variables_of_the_protocol_only() {
+        let found = tokens("stream { server { return $host$remote_addr; } }");
+        assert!(found.contains(&"Variable $host".to_owned()), "{found:?}");
+        assert!(
+            found.contains(&"Variable $remote_addr +defaultLibrary".to_owned()),
+            "{found:?}"
         );
     }
 

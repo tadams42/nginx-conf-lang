@@ -16,11 +16,13 @@ use lsp_types::{
     ReferenceParams, RenameParams, SymbolKind, TextDocumentPositionParams, TextEdit, Uri,
     WorkspaceEdit, WorkspaceSymbol, WorkspaceSymbolParams, WorkspaceSymbolResponse,
 };
-use nginx_conf_lang::analysis::context::Place;
+use nginx_conf_lang::analysis::args;
+use nginx_conf_lang::analysis::context::{Place, template};
 use nginx_conf_lang::analysis::symbols::{Kind, Protocol, Role};
-use nginx_conf_lang::config::symbols::{Key, Resolution};
+use nginx_conf_lang::config::symbols::{Key, Resolution, embedded};
 use nginx_conf_lang::config::tree::{ConfigTree, NodeId};
-use nginx_conf_lang::db::Context;
+use nginx_conf_lang::db::{Context, ContextSet};
+use nginx_conf_lang::syntax::SyntaxKind;
 use nginx_conf_lang::syntax::ast::AstNode;
 
 use super::server::{Ctx, error};
@@ -107,6 +109,62 @@ fn hit(
         header,
         line: text.get(..start).map_or(0, |t| t.matches('\n').count()) + 1,
     }
+}
+
+/// A Docker template's envsubst placeholder (`workspace-model.md`, "Docker templates").
+pub struct Placeholder {
+    /// The bytes of `$NAME` or `${NAME}`.
+    pub span: Range<usize>,
+    pub name: String,
+}
+
+/// The envsubst placeholders of the open document `uri`, if it is a Docker template: each
+/// `$name` in an argument that neither the database nor a configuration of the file defines.
+/// envsubst rewrites the text before nginx reads it, so the arguments of directives that compile
+/// nothing (`listen ${NGINX_PORT}`) count too.
+pub fn placeholders(ctx: &Ctx<'_>, uri: &Uri) -> Vec<Placeholder> {
+    let mut found = Vec::new();
+    let (Some(path), Some(document)) = (ctx.ws.path_of(uri), ctx.documents.get(uri)) else {
+        return found;
+    };
+    let Some(context) = template(path) else {
+        return found;
+    };
+    let protocol = Protocol::of(ContextSet::EMPTY.with(context)).unwrap_or(Protocol::Http);
+    let configurations = ctx.ws.configurations(ctx.db, Some(path), &document.parse);
+    let defined: std::collections::HashSet<&str> = configurations
+        .iter()
+        .flat_map(|(_, symbols)| {
+            symbols
+                .variables(Protocol::Http)
+                .chain(symbols.variables(Protocol::Stream))
+        })
+        .collect();
+    let tokens = document
+        .parse
+        .syntax()
+        .descendants_with_tokens()
+        .filter_map(nginx_conf_lang::syntax::NodeOrToken::into_token)
+        .filter(|t| t.parent().is_some_and(|p| p.kind() == SyntaxKind::Arg));
+    for token in tokens {
+        let text = token.text();
+        let base = usize::from(token.text_range().start());
+        for variable in args::variables(text, base) {
+            let braced = text.as_bytes().get(variable.range.start - base + 1) == Some(&b'{');
+            if !braced && variable.name.starts_with(|c: char| c.is_ascii_digit()) {
+                continue;
+            }
+            let name = variable.name.to_ascii_lowercase();
+            if !embedded(ctx.db, ctx.settings, protocol, &name) && !defined.contains(name.as_str())
+            {
+                found.push(Placeholder {
+                    span: variable.range,
+                    name: variable.name.to_owned(),
+                });
+            }
+        }
+    }
+    found
 }
 
 /// The editor's location of `range` in the file at `path`: the open document `uri` when it is

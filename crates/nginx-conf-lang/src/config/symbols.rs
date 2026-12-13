@@ -162,6 +162,8 @@ impl Symbols {
                     Resolution::Unknown
                 }
             }
+            // At `http` level each server resolves it among its own, when a request needs it.
+            Kind::NamedLocation if symbol.key.scope.is_none() => Resolution::Elsewhere,
             Kind::NamedLocation => Resolution::Unknown,
             // Nothing reports these yet: a hostname may be an upstream's place.
             Kind::Upstream | Kind::Ref(_) => Resolution::Elsewhere,
@@ -178,7 +180,8 @@ pub enum Resolution {
     Embedded,
     /// An envsubst placeholder: a variable nothing defines, in a Docker template (A67).
     Placeholder,
-    /// Nothing that could be checked: an upstream name may be a hostname.
+    /// Nothing that could be checked: an upstream name may be a hostname, a named location used
+    /// outside any `server` is looked up in the server a request reaches.
     Elsewhere,
     /// Nothing at all.
     Unknown,
