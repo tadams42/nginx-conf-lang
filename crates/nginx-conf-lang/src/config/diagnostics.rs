@@ -7,7 +7,7 @@
 use std::ops::Range;
 use std::path::Path;
 
-use super::check::{Finding, Related};
+use super::check::{Finding, Fix, Related};
 use crate::analysis::suppress::Suppressions;
 use crate::code::Code;
 use crate::settings::{Settings, Severity};
@@ -23,6 +23,8 @@ pub struct Diagnostic {
     pub message:  String,
     /// Other places that explain it.
     pub related:  Vec<Related>,
+    /// Ways to mend it, each a quick fix in the editor.
+    pub fixes:    Vec<Fix>,
 }
 
 impl Diagnostic {
@@ -70,6 +72,7 @@ pub fn of_file(
             range:    unused.range,
             message:  format!("`allow({})` suppresses nothing here", unused.code),
             related:  Vec::new(),
+            fixes:    Vec::new(),
         });
     }
 
@@ -87,13 +90,14 @@ pub fn of_file(
 /// settings.
 fn candidates(path: &Path, parse: &Parse, found: Found<'_>) -> Vec<Diagnostic> {
     let mut all = Vec::new();
-    let mut add = |code: Code, range, message, related| {
+    let mut add = |code: Code, range, message, related, fixes| {
         all.push(Diagnostic {
             code,
             severity: code.severity(),
             range,
             message,
             related,
+            fixes,
         });
     };
 
@@ -101,7 +105,8 @@ fn candidates(path: &Path, parse: &Parse, found: Found<'_>) -> Vec<Diagnostic> {
     if let Some(bom) = root.first_token().filter(|t| t.kind() == SyntaxKind::Bom) {
         let at = usize::from(bom.text_range().start())..usize::from(bom.text_range().end());
         let message = "UTF-8 byte order mark: nginx reads it as part of the first word".to_owned();
-        add(Code::Bom, at, message, Vec::new());
+        let fix = Fix::replace("Remove the byte order mark".to_owned(), at.clone(), String::new());
+        add(Code::Bom, at, message, Vec::new(), vec![fix]);
     }
     for error in parse.errors() {
         let related = error.hint.as_ref().map_or_default(|hint| {
@@ -112,11 +117,28 @@ fn candidates(path: &Path, parse: &Parse, found: Found<'_>) -> Vec<Diagnostic> {
                 inline:  Some(hint.message.clone()),
             }]
         });
-        add(Code::Syntax, error.range.clone(), error.message.clone(), related);
+        let fixes = error.insert.as_ref().map_or_default(|insert| {
+            let title = format!("Insert \"{}\"", insert.text.trim());
+            let at = insert.offset..insert.offset;
+            vec![Fix::replace(title, at, insert.text.clone())]
+        });
+        add(
+            Code::Syntax,
+            error.range.clone(),
+            error.message.clone(),
+            related,
+            fixes,
+        );
     }
     for problem in found.problems {
         let code = problem.kind.code();
-        add(code, problem.range.clone(), problem.kind.message(), Vec::new());
+        add(
+            code,
+            problem.range.clone(),
+            problem.kind.message(),
+            Vec::new(),
+            Vec::new(),
+        );
     }
     for finding in found.findings {
         add(
@@ -124,6 +146,7 @@ fn candidates(path: &Path, parse: &Parse, found: Found<'_>) -> Vec<Diagnostic> {
             finding.range.clone(),
             finding.message.clone(),
             finding.related.clone(),
+            finding.fixes.clone(),
         );
     }
     all
@@ -144,6 +167,7 @@ mod tests {
             code,
             message: code.name().to_owned(),
             related: Vec::new(),
+            fixes: Vec::new(),
         }
     }
 
@@ -172,6 +196,39 @@ mod tests {
             of_file(Path::new("/a.conf"), &parse, Found::default(), &quiet).len(),
             1
         );
+    }
+
+    #[test]
+    fn the_bom_and_obvious_syntax_errors_have_fixes() {
+        let fixes = |text: &str| -> Vec<(String, String)> {
+            of_file(
+                Path::new("/a.conf"),
+                &parse(text),
+                Found::default(),
+                &Settings::default(),
+            )
+            .iter()
+            .flat_map(|d| &d.fixes)
+            .map(|fix| {
+                let mut edited = text.to_owned();
+                for edit in fix.edits.iter().rev() {
+                    edited.replace_range(edit.range.clone(), &edit.text);
+                }
+                (fix.title.clone(), edited)
+            })
+            .collect()
+        };
+        let one = |title: &str, text: &str| vec![(title.to_owned(), text.to_owned())];
+        assert_eq!(
+            fixes("\u{feff}events {}\n"),
+            one("Remove the byte order mark", "events {}\n")
+        );
+        assert_eq!(fixes("http { gzip on }"), one("Insert \";\"", "http { gzip on; }"));
+        assert_eq!(
+            fixes("http {\n  gzip on;\n"),
+            one("Insert \"}\"", "http {\n  gzip on;\n}\n")
+        );
+        assert_eq!(fixes("}"), []);
     }
 
     #[test]
@@ -286,6 +343,7 @@ mod tests {
                 message: "the first \"gzip\"".to_owned(),
                 inline:  Some("the first is at a.conf:1".to_owned()),
             }],
+            fixes:    Vec::new(),
         };
         assert_eq!(
             diagnostic.message_with_related(),

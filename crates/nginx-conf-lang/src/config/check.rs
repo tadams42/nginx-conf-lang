@@ -24,8 +24,8 @@ use crate::analysis::symbols::{Kind, Protocol, Role};
 use crate::code::Code;
 use crate::db::{ArgKind, Arity, Context, ContextSet, Database, Directive, Source};
 use crate::settings::Settings;
-use crate::syntax::SyntaxKind;
 use crate::syntax::ast::{self, AstNode};
+use crate::syntax::{SyntaxKind, SyntaxNode, SyntaxToken};
 use crate::workspace::{ContextSource, FileContext};
 
 /// A diagnostic in a file.
@@ -40,6 +40,34 @@ pub struct Finding {
     /// Other places that explain it: the first of two duplicates, the include sites it is
     /// found under.
     pub related: Vec<Related>,
+    /// Ways to mend it, each a quick fix in the editor.
+    pub fixes:   Vec<Fix>,
+}
+
+/// A quick fix: edits to the file a finding is in, made together.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Fix {
+    /// What the editor offers, such as `Change to "gzip"`.
+    pub title: String,
+    pub edits: Vec<Edit>,
+}
+
+/// One replacement of a [`Fix`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Edit {
+    pub range: Range<usize>,
+    pub text:  String,
+}
+
+impl Fix {
+    /// A fix that replaces `range` with `text`.
+    #[must_use]
+    pub fn replace(title: String, range: Range<usize>, text: String) -> Self {
+        Self {
+            title,
+            edits: vec![Edit { range, text }],
+        }
+    }
 }
 
 /// A place in a file that explains a [`Finding`].
@@ -240,6 +268,7 @@ struct Issue {
     code:    Code,
     message: String,
     related: Vec<Related>,
+    fixes:   Vec<Fix>,
 }
 
 impl Issue {
@@ -249,7 +278,15 @@ impl Issue {
             code,
             message,
             related: Vec::new(),
+            fixes: Vec::new(),
         }
+    }
+
+    /// With the fix that replaces `range` with `text`.
+    fn with_change(mut self, range: Range<usize>, text: &str) -> Self {
+        let title = format!("Change to \"{text}\"");
+        self.fixes.push(Fix::replace(title, range, text.to_owned()));
+        self
     }
 }
 
@@ -371,6 +408,7 @@ impl<'a> Walk<'a> {
                     code: issue.code,
                     message: issue.message,
                     related: issue.related,
+                    fixes: issue.fixes,
                 },
                 BTreeSet::new(),
             )
@@ -429,13 +467,15 @@ impl<'a> Walk<'a> {
             let issue = match symbol.key.kind {
                 Kind::Variable => {
                     let name = &symbol.name;
-                    let message = match self.suggest_variable(&symbol.key) {
-                        Some(close) => {
-                            format!("unknown \"{name}\" variable, did you mean \"{close}\"?")
-                        }
-                        None => format!("unknown \"{name}\" variable"),
-                    };
-                    Issue::new(symbol.span.clone(), Code::UnknownVariable, message)
+                    if let Some(close) = self.suggest_variable(&symbol.key) {
+                        let message =
+                            format!("unknown \"{name}\" variable, did you mean \"{close}\"?");
+                        Issue::new(symbol.span.clone(), Code::UnknownVariable, message)
+                            .with_change(symbol.range.clone(), &close)
+                    } else {
+                        let message = format!("unknown \"{name}\" variable");
+                        Issue::new(symbol.span.clone(), Code::UnknownVariable, message)
+                    }
                 }
                 Kind::NamedLocation => {
                     let message = format!(
@@ -478,11 +518,15 @@ impl<'a> Walk<'a> {
         let at = shape.name.clone();
         let entries = self.db.named(name);
         if entries.is_empty() {
-            let message = match self.suggest(name, contexts) {
-                Some(close) => format!("unknown directive \"{name}\", did you mean \"{close}\"?"),
-                None => format!("unknown directive \"{name}\""),
+            let issue = if let Some(close) = self.suggest(name, contexts) {
+                let message = format!("unknown directive \"{name}\", did you mean \"{close}\"?");
+                let close = close.to_owned();
+                Issue::new(at.clone(), Code::UnknownDirective, message).with_change(at, &close)
+            } else {
+                let message = format!("unknown directive \"{name}\"");
+                Issue::new(at, Code::UnknownDirective, message)
             };
-            return Err((Some(Issue::new(at, Code::UnknownDirective, message)), false));
+            return Err((Some(issue), false));
         }
         if entries.iter().all(|e| e.source == Source::NginxPlus) {
             let message = format!("\"{name}\" is an NGINX Plus directive, not in nginx");
@@ -566,6 +610,11 @@ impl<'a> Walk<'a> {
                 let file = self.tree.path(first.file).to_path_buf();
                 let message = format!("\"{name}\" directive is duplicate");
                 let inline = format!("the first is at {}", self.shown(&file, first));
+                let fix = Fix::replace(
+                    format!("Remove this \"{name}\""),
+                    removal(node.directive.syntax()),
+                    String::new(),
+                );
                 return Err(Issue {
                     related: vec![Related {
                         file,
@@ -573,6 +622,7 @@ impl<'a> Walk<'a> {
                         message: format!("the first \"{name}\""),
                         inline: Some(inline),
                     }],
+                    fixes: vec![fix],
                     ..Issue::new(at, Code::Duplicate, message)
                 });
             }
@@ -629,7 +679,27 @@ impl<'a> Walk<'a> {
             };
             let range = arg.syntax().text_range();
             let range = usize::from(range.start())..usize::from(range.end());
-            return Some(Issue::new(range, Code::InvalidValue, message));
+            let issue = Issue::new(range.clone(), Code::InvalidValue, message);
+            let values: &[String] = match kind {
+                ArgKind::Flag => &[],
+                ArgKind::Enum(values) => values,
+                _ => return Some(issue),
+            };
+            let flag = ["on".to_owned(), "off".to_owned()];
+            let values = if values.is_empty() { &flag[..] } else { values };
+            let lower = value.to_ascii_lowercase();
+            let nearest = values
+                .iter()
+                .filter_map(|v| Some((edit_distance(&lower, &v.to_ascii_lowercase(), 2)?, v)))
+                .min_by_key(|(distance, _)| *distance);
+            return Some(match nearest {
+                // Inside the quotes, if it has them.
+                Some((_, close)) if arg.token().kind() == SyntaxKind::QuotedString => {
+                    issue.with_change(range.start + 1..range.end - 1, close)
+                }
+                Some((_, close)) => issue.with_change(range, close),
+                None => issue,
+            });
         }
         None
     }
@@ -692,6 +762,7 @@ pub fn pragma(path: &Path, file: &ast::SourceFile, context: &FileContext) -> Vec
             code,
             message,
             related: Vec::new(),
+            fixes: Vec::new(),
         }
     };
     match contexts {
@@ -796,6 +867,43 @@ fn is_time(value: &str) -> bool {
         last = rank;
     }
     digits
+}
+
+/// The bytes to delete to remove `directive`: its whole line when nothing else is on it, else the
+/// directive with the spaces that follow it, or those before it at the end of a line.
+fn removal(directive: &SyntaxNode) -> Range<usize> {
+    let range = directive.text_range();
+    let (start, end) = (usize::from(range.start()), usize::from(range.end()));
+    let spaces = |token: &Option<SyntaxToken>| {
+        token
+            .as_ref()
+            .filter(|t| t.kind() == SyntaxKind::Whitespace)
+            .cloned()
+    };
+    let before = directive.first_token().and_then(|t| t.prev_token());
+    let lead = spaces(&before);
+    let lead_start = lead
+        .as_ref()
+        .map_or(start, |t| usize::from(t.text_range().start()));
+    let at_line_start = lead
+        .as_ref()
+        .map_or(before.clone(), SyntaxToken::prev_token)
+        .is_none_or(|t| t.kind() == SyntaxKind::Newline);
+    let after = directive.last_token().and_then(|t| t.next_token());
+    let trail = spaces(&after);
+    let trail_end = trail
+        .as_ref()
+        .map_or(end, |t| usize::from(t.text_range().end()));
+    let next = trail.as_ref().map_or(after, SyntaxToken::next_token);
+    match next {
+        Some(newline) if newline.kind() == SyntaxKind::Newline && at_line_start => {
+            lead_start..usize::from(newline.text_range().end())
+        }
+        None if at_line_start => lead_start..trail_end,
+        Some(newline) if newline.kind() == SyntaxKind::Newline => lead_start..end,
+        None => lead_start..end,
+        Some(_) => start..trail_end,
+    }
 }
 
 /// The edit distance between `a` and `b`, if at most `limit`.

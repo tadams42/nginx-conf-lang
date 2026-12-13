@@ -240,6 +240,22 @@ show related information gets what the related places add folded into the messag
 error's hint, the first of two duplicates (`"gzip" directive is duplicate (the first is at
 conf.d/a.conf:3)`). Include sites add nothing there, since the message names them already (A100).
 
+Quick fixes are computed in the library with the diagnostic they mend (`config::check::Fix`, a
+title and edits to the diagnostic's file), so the server only offers them as `quickfix` code
+actions, those of the diagnostics the requested range touches, worked out again from the
+document. Each is one edit the reader could make without thinking (D94):
+
+- `syntax`: a `;` after a directive that the end of the file or a block's `}` cuts off, and the
+  `}` of a block left open at the end of the file, on a line of its own indented as the block's
+  directive: before the line the indentation says it belongs before, else at the end. Nothing for
+  a `}` with nothing to close, or a stray `;` or `{`.
+- `unknown-directive`, `unknown-variable`: the name the message suggests, the variable's name
+  only, so `${name}` keeps its braces.
+- `invalid-value`: for a flag or an enum, the value at most two edits away (case ignored, the
+  first of equals), inside the quotes if the argument has them.
+- `duplicate`: removes the second directive, its whole line when nothing else is on it.
+- `bom`: removes the byte order mark.
+
 PCRE note: nginx uses PCRE2, Rust's `regex` crate is a different dialect. Validation should accept
 the PCRE features nginx configs use (lookaround, backreferences, possessive quantifiers, named
 groups `(?<name>)` and `(?P<name>)`). A crate that parses PCRE-compatible syntax (`fancy-regex`'s

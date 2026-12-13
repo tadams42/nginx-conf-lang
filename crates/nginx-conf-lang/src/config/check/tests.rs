@@ -464,3 +464,88 @@ fn unknown_and_disabled_directives_may_define_variables() {
     assert_eq!(found.len(), 2, "{found:#?}");
     assert!(found.iter().all(|f| f.contains("unknown-directive")), "{found:#?}");
 }
+
+/// Each fix of the findings of `text` in `found`, as its title and the text it leaves.
+fn fixed(found: &HashMap<PathBuf, Vec<Finding>>, path: &str, text: &str) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for finding in found.get(Path::new(path)).into_iter().flatten() {
+        for fix in &finding.fixes {
+            let mut edited = text.to_owned();
+            for edit in fix.edits.iter().rev() {
+                edited.replace_range(edit.range.clone(), &edit.text);
+            }
+            out.push((fix.title.clone(), edited));
+        }
+    }
+    out
+}
+
+/// The fixes of `text` as a file whose top level is in `http`.
+fn http_fixes(text: &str) -> Vec<(String, String)> {
+    let parse = parse(text);
+    let top = Place::Directives(ContextSet::from_names(&["http"]).unwrap());
+    let tree = ConfigTree::single(Path::new("/w/a.conf"), &parse, top, database());
+    let mut checks = Checks::new();
+    checks.add(&tree, database(), &Settings::default());
+    fixed(&checks.finish(), "/w/a.conf", text)
+}
+
+#[test]
+fn fixes_change_a_name_or_value_to_the_close_one() {
+    let change = |title: &str, text: &str| vec![(title.to_owned(), text.to_owned())];
+    assert_eq!(http_fixes("gzipp on;\n"), change("Change to \"gzip\"", "gzip on;\n"));
+    assert_eq!(http_fixes("foo_bar_baz 1;\n"), []);
+    // Flags and enums: the nearest value at most two edits away, inside the quotes if any.
+    assert_eq!(http_fixes("gzip onn;\n"), change("Change to \"on\"", "gzip on;\n"));
+    assert_eq!(
+        http_fixes("gzip \"OFFF\";\n"),
+        change("Change to \"off\"", "gzip \"off\";\n")
+    );
+    assert_eq!(
+        http_fixes("if_modified_since exat;\n"),
+        change("Change to \"exact\"", "if_modified_since exact;\n")
+    );
+    assert_eq!(http_fixes("gzip maybe;\n"), []);
+    // A size has no nearest value.
+    assert_eq!(http_fixes("client_max_body_size 1q;\n"), []);
+}
+
+#[test]
+fn fixes_remove_a_duplicate_with_its_line() {
+    let removed = |text: &str| {
+        http_fixes(text)
+            .into_iter()
+            .map(|(_, t)| t)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(http_fixes("gzip on;\n  gzip off;\n")[0].0, "Remove this \"gzip\"");
+    assert_eq!(
+        removed("gzip on;\n  gzip off;\nsendfile on;\n"),
+        ["gzip on;\nsendfile on;\n"]
+    );
+    // Not alone on its line: the directive and the spaces after it, or before it at the end.
+    assert_eq!(
+        removed("gzip on; gzip off; sendfile on;\n"),
+        ["gzip on; sendfile on;\n"]
+    );
+    assert_eq!(removed("gzip on; gzip off;\n"), ["gzip on;\n"]);
+    assert_eq!(removed("gzip on; gzip off; # why\n"), ["gzip on; # why\n"]);
+    assert_eq!(removed("gzip on;\ngzip off;"), ["gzip on;\n"]);
+}
+
+#[test]
+fn fixes_change_an_unknown_variable_keeping_its_shape() {
+    let root = "events {}\nhttp {\n  server {\n    return 200 \"$hots ${hots}\";\n  }\n}\n";
+    let mut fs = MemoryFs::new();
+    fs.file("/w/nginx.conf", root);
+    let fixes = fixed(&check_fs(&fs), "/w/nginx.conf", root);
+    let texts: Vec<&str> = fixes.iter().map(|(_, t)| t.as_str()).collect();
+    assert_eq!(
+        texts,
+        [
+            root.replace("$hots ", "$host "),
+            root.replace("${hots}", "${host}")
+        ]
+    );
+    assert_eq!(fixes[0].0, "Change to \"host\"");
+}

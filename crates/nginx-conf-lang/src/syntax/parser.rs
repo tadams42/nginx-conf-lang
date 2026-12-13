@@ -10,7 +10,7 @@ use std::ops::Range;
 
 use rowan::{GreenNode, GreenNodeBuilder};
 
-use super::lexer::{Hint, SyntaxError, Token, is_raw_block_name, lex};
+use super::lexer::{Hint, Insert, SyntaxError, Token, is_raw_block_name, lex};
 use super::{SyntaxKind, SyntaxNode, ast};
 
 /// How deep blocks can nest. rowan hashes and drops trees recursively, so a tree nested
@@ -134,6 +134,10 @@ impl Parser<'_> {
                 range:   directive.end..directive.end,
                 message: "unexpected end of file, expecting \";\" or \"}\"".to_owned(),
                 hint:    None,
+                insert:  Some(Insert {
+                    offset: directive.end,
+                    text:   ";".to_owned(),
+                }),
             });
         }
         self.end_directive();
@@ -243,6 +247,15 @@ impl Parser<'_> {
         if unexpected {
             // A directive still open, or nothing to close: one error, either way.
             self.error(index, "unexpected \"}\"");
+            // A directive before the `}` of an open block only lacks its `;`.
+            if let Some(directive) = self.directive.as_ref().filter(|_| self.blocks > 0)
+                && let Some(error) = self.errors.last_mut()
+            {
+                error.insert = Some(Insert {
+                    offset: directive.end,
+                    text:   ";".to_owned(),
+                });
+            }
         }
         self.end_directive();
         self.flush_trivia();
@@ -289,6 +302,7 @@ impl Parser<'_> {
             range:   self.tokens[index].range.clone(),
             message: message.to_owned(),
             hint:    None,
+            insert:  None,
         });
     }
 }
@@ -336,16 +350,40 @@ fn unclosed_block_error(input: &str, root: &SyntaxNode) -> Option<SyntaxError> {
             Some((block, dedented))
         })
         .min_by_key(|(_, dedented)| *dedented);
-    let (block, message) = match culprit {
-        Some((block, dedented)) => {
-            let line = line_of(dedented);
-            let message = format!(
-                "this block is probably the one not closed: going by the indentation, its \"}}\" \
-                 belongs before line {line}"
-            );
-            (block, message)
+    // The `}` goes on a line of its own, indented as the block's directive: before the dedented
+    // line, or at the end of the file.
+    let insert = |block: &SyntaxNode, at: usize| {
+        let header = block.parent().map_or(0, |d| offset(d.text_range().start()));
+        let line_start = input[..header].rfind('\n').map_or(0, |lf| lf + 1);
+        let indent = &input[line_start..header];
+        let indent = if indent.bytes().all(|b| b == b' ' || b == b'\t') {
+            indent
+        } else {
+            ""
+        };
+        let at_end = at == input.len();
+        let newline = if at_end && !input.is_empty() && !input.ends_with('\n') {
+            "\n"
+        } else {
+            ""
+        };
+        Insert {
+            offset: at,
+            text:   format!("{newline}{indent}}}\n"),
         }
-        None => (innermost.clone(), "this block is not closed".to_owned()),
+    };
+    let (block, message, insert) = if let Some((block, dedented)) = culprit {
+        let line = line_of(dedented);
+        let message = format!(
+            "this block is probably the one not closed: going by the indentation, its \"}}\" \
+             belongs before line {line}"
+        );
+        let line_start = input[..dedented].rfind('\n').map_or(0, |lf| lf + 1);
+        let insert = insert(&block, line_start);
+        (block, message, insert)
+    } else {
+        let insert = insert(innermost, input.len());
+        (innermost.clone(), "this block is not closed".to_owned(), insert)
     };
     let brace = offset(block.text_range().start());
     Some(SyntaxError {
@@ -355,6 +393,7 @@ fn unclosed_block_error(input: &str, root: &SyntaxNode) -> Option<SyntaxError> {
             range: brace..brace + 1,
             message,
         }),
+        insert:  Some(insert),
     })
 }
 
@@ -402,6 +441,12 @@ mod tests {
             .map(|token| (token.kind, token.range.start))
             .collect();
         assert_eq!(tree_tokens, lexed, "{input:?}");
+        // An insert goes where text can be inserted.
+        for error in parse.errors() {
+            if let Some(insert) = &error.insert {
+                assert!(input.is_char_boundary(insert.offset), "{input:?}: {insert:?}");
+            }
+        }
         for element in root.descendants_with_tokens() {
             let parent = element.parent().map(|parent| parent.kind());
             let kind = element.kind();
@@ -916,6 +961,42 @@ mod tests {
                   hint 16..17: this block is not closed
             "#]],
         );
+    }
+
+    /// The text with the first error's insert applied, if it has one.
+    fn mended(input: &str) -> Option<String> {
+        let insert = parse(input).errors().first()?.insert.clone()?;
+        let mut text = input.to_owned();
+        text.insert_str(insert.offset, &insert.text);
+        Some(text)
+    }
+
+    #[test]
+    fn obvious_inserts_mend_the_error() {
+        for (input, expected) in [
+            ("gzip on", "gzip on;"),
+            ("http { gzip on }", "http { gzip on; }"),
+            // The block the indentation says lost its `}`, indented as its directive.
+            (
+                "http {\n  server {\n    listen 80;\n}\n",
+                "http {\n  server {\n    listen 80;\n  }\n}\n",
+            ),
+            (
+                "http {\n\tserver {\n\t\tlisten 80;\n\tlocation / {\n\t}\n}\n",
+                "http {\n\tserver {\n\t\tlisten 80;\n\t}\n\tlocation / {\n\t}\n}\n",
+            ),
+            // Otherwise at the end, on a line of its own.
+            ("http {\n  gzip on;\n", "http {\n  gzip on;\n}\n"),
+            ("http {\n  gzip on;", "http {\n  gzip on;\n}\n"),
+        ] {
+            let text = mended(input);
+            assert_eq!(text.as_deref(), Some(expected), "{input:?}");
+            assert!(parse(expected).errors().is_empty(), "{expected:?}");
+        }
+        // Not obvious: a `}` with nothing to close, a stray `;`.
+        for input in ["}", "gzip on; }", ";"] {
+            assert_eq!(mended(input), None, "{input:?}");
+        }
     }
 
     #[test]

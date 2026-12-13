@@ -4,6 +4,7 @@
 //! settings. Each feature is a module that turns the library's results into `lsp-types` values
 //! (D3). Everything runs on the main thread (`architecture.md`, "Threading").
 
+mod code_action;
 mod completion;
 mod diagnostics;
 mod document;
@@ -126,6 +127,12 @@ fn capabilities(encoding: Encoding) -> ServerCapabilities {
         )),
         completion_provider: Some(CompletionOptions::default()),
         hover_provider: Some(HoverProviderCapability::Simple(true)),
+        code_action_provider: Some(lsp_types::CodeActionProviderCapability::Options(
+            lsp_types::CodeActionOptions {
+                code_action_kinds: Some(vec![lsp_types::CodeActionKind::QUICKFIX]),
+                ..lsp_types::CodeActionOptions::default()
+            },
+        )),
         definition_provider: Some(OneOf::Left(true)),
         references_provider: Some(OneOf::Left(true)),
         rename_provider: Some(OneOf::Right(lsp_types::RenameOptions {

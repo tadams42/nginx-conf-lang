@@ -56,6 +56,16 @@ pub struct SyntaxError {
     pub message: String,
     /// A second place worth pointing at, such as the block a missing `}` probably belongs to.
     pub hint:    Option<Hint>,
+    /// What to insert where to mend it, when that is obvious: the `;` an unterminated directive
+    /// lacks, the `}` of an unclosed block.
+    pub insert:  Option<Insert>,
+}
+
+/// Text whose insertion at a byte offset mends a [`SyntaxError`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Insert {
+    pub offset: usize,
+    pub text:   String,
 }
 
 /// A second place an error points at, with an explanation.
@@ -447,6 +457,7 @@ impl Lexer<'_> {
             range,
             message,
             hint: None,
+            insert: None,
         });
     }
 
@@ -615,6 +626,7 @@ pub(super) mod tests {
                 range:   21..22,
                 message: message.to_owned(),
                 hint:    None,
+                insert:  None,
             }]
         );
         let lexed = lex("content_by_lua_block {");

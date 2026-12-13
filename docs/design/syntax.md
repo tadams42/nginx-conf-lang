@@ -233,6 +233,11 @@ comes first in the file, which may be nested inside another candidate (A46). It 
 block's `{` and names the line its `}` probably belongs before. Without a candidate it points at
 the innermost unclosed block.
 
+Three errors also carry the text that mends them (`SyntaxError::insert`), which the editor offers
+as a quick fix (D94): the `;` of a directive cut off by the end of the file, or by the `}` of an
+open block, and the `}` of the block at EOF, on a line of its own before the line the hint names,
+or at the end without a candidate, indented as the block's directive.
+
 (3) rowan hashes and drops trees recursively. A tree nested thousands of levels deep is slow to
 build and overflows the stack when it is dropped, which `catch_unwind` in the server can't catch.
 nginx has no such limit, but real configurations nest a handful of levels (D20).

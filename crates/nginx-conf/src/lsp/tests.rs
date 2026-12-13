@@ -177,6 +177,7 @@ fn related_information_becomes_locations_or_folds_into_the_message() {
                 inline:  None,
             },
         ],
+        fixes:   Vec::new(),
     }];
     let run = |fixture: &Fixture| {
         fixture.with_ctx(|ctx| {
@@ -278,4 +279,65 @@ fn a_panic_becomes_an_error() {
     #[expect(clippy::panic, reason = "the panic under test")]
     let result: Result<(), String> = guard("test", || panic!("boom"));
     assert_eq!(result, Err("test failed: boom".to_owned()));
+}
+
+#[test]
+fn code_actions_offer_the_fixes_of_the_diagnostics_in_range() {
+    use lsp_types::{
+        CodeActionContext, CodeActionKind, CodeActionOrCommand, CodeActionParams, Range,
+    };
+
+    use super::code_action;
+
+    let fixture = Fixture::new("http {\n  gzipp on;\n  gzip on;\n  gzip off;\n}\n");
+    let params = |range: Range, only: Option<Vec<CodeActionKind>>| {
+        CodeActionParams {
+            text_document: fixture.document(),
+            range,
+            context: CodeActionContext {
+                diagnostics: Vec::new(),
+                only,
+                trigger_kind: None,
+            },
+            work_done_progress_params: WorkDoneProgressParams::default(),
+            partial_result_params: PartialResultParams::default(),
+        }
+    };
+    let titles = |range: Range, only| {
+        fixture.with_ctx(|ctx| {
+            code_action::actions(ctx, &params(range, only))
+                .unwrap()
+                .unwrap_or_default()
+                .into_iter()
+                .map(|action| {
+                    let CodeActionOrCommand::CodeAction(action) = action else {
+                        return "a command".to_owned();
+                    };
+                    let edit = action.edit.unwrap().changes.unwrap()[&fixture.uri][0].clone();
+                    let code = action.diagnostics.unwrap()[0].code.clone();
+                    format!(
+                        "{} {:?} {}:{} {:?} {:?}",
+                        action.title,
+                        edit.new_text,
+                        edit.range.start.line,
+                        edit.range.start.character,
+                        code,
+                        action.is_preferred
+                    )
+                })
+                .collect::<Vec<_>>()
+        })
+    };
+    // The cursor on the misspelt name: its fix alone.
+    let cursor = Range::new(Position::new(1, 3), Position::new(1, 3));
+    expect_test::expect![[r#"
+        [
+            "Change to \"gzip\" \"gzip\" 1:2 Some(String(\"unknown-directive\")) Some(true)",
+        ]
+    "#]]
+    .assert_debug_eq(&titles(cursor, None));
+    let all = Range::new(Position::new(0, 0), Position::new(5, 0));
+    assert_eq!(titles(all, None).len(), 2);
+    assert_eq!(titles(all, Some(vec![CodeActionKind::QUICKFIX])).len(), 2);
+    assert!(titles(all, Some(vec![CodeActionKind::REFACTOR])).is_empty());
 }

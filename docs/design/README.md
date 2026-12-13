@@ -238,3 +238,4 @@ the linked document, and the ones most worth a second look are repeated in
 | D91 | upstream in a URL            | only a host without a port uses an upstream: nginx rejects `upstream:port`                                 | [language-server.md](language-server.md)         |
 | D92 | `check` output               | human lines, related places folded in, a count on stderr; JSON positions from 1; info as GitHub notices    | [cli.md](cli.md)                                 |
 | D93 | `check` settings             | one object for the run, flags over the file; a mapping's local side relative to the current directory      | [cli.md](cli.md)                                 |
+| D94 | which quick fixes            | `;`/`}` only where the parser knows the spot; the nearest value within 2 edits; a duplicate's whole line   | [language-server.md](language-server.md)         |

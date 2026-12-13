@@ -21,5 +21,8 @@ fuzz_target!(|data: &[u8]| {
             assert!(range.start <= range.end && range.end <= input.len());
             assert!(input.is_char_boundary(range.start) && input.is_char_boundary(range.end));
         }
+        if let Some(insert) = &error.insert {
+            assert!(input.is_char_boundary(insert.offset));
+        }
     }
 });
