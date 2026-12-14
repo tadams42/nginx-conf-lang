@@ -267,3 +267,6 @@ the linked document, and the ones most worth a second look are repeated in
 | D102 | `--config` format            | by extension, `.toml` or `.json`; any other is an error (exit 2), not read as JSON                         | [language-server.md](language-server.md)         |
 | D103 | keys in the other spelling   | a setting spelled as the other format spells it warns and is ignored; other unknown keys silently ignored  | [language-server.md](language-server.md)         |
 | D104 | TOML schema in the editor    | extension's `tomlValidation` (Even Better TOML) names the release asset URL; or `#:schema` in the file     | [language-server.md](language-server.md)         |
+| D105 | status bar text              | `nginx: <root> [+N] › <contexts>`, `no root` for an orphan; warning icon when that is inferred/unknown     | [vscode-integration.md](vscode-integration.md)   |
+| D106 | status bar click             | foreign file: Change Language Mode; settings file not `ok`: opens it; else opens the first root            | [vscode-integration.md](vscode-integration.md)   |
+| D107 | status of a foreign file     | its settings file's health isn't shown, since the server ignores the file                                  | [vscode-integration.md](vscode-integration.md)   |
