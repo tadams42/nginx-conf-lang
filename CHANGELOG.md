@@ -1,5 +1,7 @@
 ## unreleased
 
+## v0.1.0 (2026-12-14)
+
 The first release: a formatter, a language server and command-line checks for nginx
 configuration files, in one executable. It is still work in progress: the request simulator
 (`nginx-conf simulate`), pitfall lints, version diagnostics and include refactorings are not built
