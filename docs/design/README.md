@@ -225,7 +225,7 @@ the linked document, and the ones most worth a second look are repeated in
 | D57  | `--version` extras           | the nginx range and `--verbose` notices wait for M4 (done in S20: A96, A97)                                | [roadmap.md](roadmap.md)                         |
 | D58  | `schemars` in the library    | a normal dependency, since `Settings` derives the schema; unused code is dropped from the binary           | [language-server.md](language-server.md)         |
 | D59  | extension id                 | `tadams42.nginx-conf-lang`: the publisher of the author's other extension, the repository's name           | [vscode-integration.md](vscode-integration.md)   |
-| D60  | schema in the extension      | the pinned release's two schemas (JSON, TOML) are bundled in the VSIX, not fetched by URL                  | [vscode-integration.md](vscode-integration.md)   |
+| D60  | schema in the extension      | the pinned release's JSON schema bundled in the VSIX; the TOML one by release URL (D104)                   | [vscode-integration.md](vscode-integration.md)   |
 | D61  | VS Code version floor        | `^1.91.0`, the floor of `vscode-languageclient` 12                                                         | [vscode-integration.md](vscode-integration.md)   |
 | D62  | settings file parsers        | JSON: `jsonc-parser`, only comments and trailing commas on; TOML: `toml`'s spanned tree; errors on token   | [language-server.md](language-server.md)         |
 | D63  | `nginx/status` shape         | one notification per open document, sent on change, `{ uri, settings: { file, health, message } }`         | [language-server.md](language-server.md)         |
@@ -266,4 +266,4 @@ the linked document, and the ones most worth a second look are repeated in
 | D101 | shadowed files in the CLI    | not reported, as no warning of a settings file is; the server marks them                                   | [language-server.md](language-server.md)         |
 | D102 | `--config` format            | by extension, `.toml` or `.json`; any other is an error (exit 2), not read as JSON                         | [language-server.md](language-server.md)         |
 | D103 | keys in the other spelling   | a setting spelled as the other format spells it warns and is ignored; other unknown keys silently ignored  | [language-server.md](language-server.md)         |
-| D104 | TOML schema in the editor    | `tomlValidation` (Even Better TOML) in the extension, and a `#:schema` comment in the file itself          | [language-server.md](language-server.md)         |
+| D104 | TOML schema in the editor    | extension's `tomlValidation` (Even Better TOML) names the release asset URL; or `#:schema` in the file     | [language-server.md](language-server.md)         |
