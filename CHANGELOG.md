@@ -1,0 +1,37 @@
+## unreleased
+
+The first release: a formatter, a language server and command-line checks for nginx
+configuration files, in one executable. It is still work in progress: the request simulator
+(`nginx-conf simulate`), pitfall lints, version diagnostics and include refactorings are not built
+yet.
+
+- feat: `nginx-conf fmt` formats files in place, from stdin, or checks them in CI with `--check`
+  and `--diff`; indentation and line width are set by flags or by `nginx-conf.json`
+- feat: `nginx-conf lsp`, a language server with formatting, diagnostics, quick fixes, completion
+  of directive names and arguments, hover documentation, signature help, go to definition, find
+  references, rename, workspace symbols, document links, outline, folding and semantic highlighting
+- feat: the include graph is followed from the root `nginx.conf` (or the `roots` setting), so each
+  file is checked in the context it is included in; `pathMappings` maps a deployed directory such
+  as `/etc/nginx` to the one in the repository
+- feat: diagnostics for syntax errors, unknown directives, wrong context, argument count, invalid
+  values, duplicates, unknown variables and named locations, and missing or cyclic includes;
+  `# nginx-conf: allow(code)` comments silence them in place
+- feat: `nginx-conf check` reports the same diagnostics without an editor, as text, as JSON
+  (`--format json`, one object with `diagnostics` and `skipped`) or as GitHub Actions annotations
+  (`--format github`)
+- feat: `check PATH` checks a file in the context its root gives it, as the editor does; only
+  `--root` makes a file a root regardless of what it holds
+- feat: a directive database covering nginx OSS up to 1.31.11, `lua-nginx-module` and
+  `headers-more-nginx-module`
+- feat: `nginx-conf.json` project settings, shared by the editor, `fmt` and `check`, with a JSON
+  schema for editors
+
+Changes for anyone who used a 0.1.0 release candidate:
+
+- feat!: the default indentation is 4 spaces, not 2, so `fmt --check` flags files formatted with
+  the old default; set `format.indentWidth` to 2 to keep it
+- fix: a directive that fits on its own line but not at the column of the run it is aligned with
+  now leaves the run, so `fmt --check` may flag files formatted earlier
+- fix: quoted arguments the author put on separate lines stay one per line
+- feat: a file the editor claims by name but that isn't nginx configuration (an Apache vhost in
+  `sites-available`) gets no diagnostics, formatting or highlighting

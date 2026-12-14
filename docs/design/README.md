@@ -160,6 +160,7 @@ the linked document, and the ones most worth a second look are repeated in
 | A123 | aligned past the width               | a directive that fits with one space but not at the run's column leaves the run, unwrapped; one too long anyway stays (formatter.md rule 10, 2026-12-14)              |
 | A124 | hand-split quoted pieces             | a directive with two quoted arguments or more, split in the input, keeps rule 16's wrapped layout though it fits (formatter.md rule 15, 2026-12-14)                   |
 | A125 | files that aren't nginx              | an orphan whose first directive name can't be nginx's (`<`, `[`, `/`, uppercase) gets no diagnostics, formatting or tokens (workspace-model.md, 2026-12-14)           |
+| A126 | release notes                        | release notes in a hand-kept `CHANGELOG.md`, user-visible changes only; the release workflow publishes the tag's section (development_notes.md, 2026-12-14)           |
 
 ### Default (overrule freely)
 

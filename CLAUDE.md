@@ -118,6 +118,13 @@ that describes it, not a later "docs:" commit. Every decision the code makes tha
 already settle gets a row in the decision log in `docs/design/README.md`: under Asked when the
 user decided it, under Default otherwise. Keep commits small enough that this stays easy.
 
+## The changelog
+
+`CHANGELOG.md` is kept by hand, and its sections are the GitHub release notes. A commit that
+changes something a user would notice (a feature, a visible fix, a changed default, output format
+or setting) adds a line under `## unreleased` itself; nothing else will. Internal changes get no
+line. A release tag without its `## vX.Y.Z (date)` section fails the release workflow.
+
 ## GitHub Actions
 
 The repository uses **SHA-256 object IDs**. `actions/checkout` (through v7) can't fetch from it and

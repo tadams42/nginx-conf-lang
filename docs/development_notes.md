@@ -170,13 +170,21 @@ cargo bench -p nginx-conf-lang --bench workspace
 
 The release is cut from `main` - there is no release branch.
 
+`CHANGELOG.md` holds the notes of every release, written for the people who use `nginx-conf`: new
+features, fixes they would notice, and anything that changes what an existing setup does (a
+default, an output format, a setting). Add a line under `## unreleased` in the commit that makes
+such a change. Refactorings, tests and internal fixes get none; `git log` has those.
+
 1. Bump, commit and tag by hand. All crates share one version, inherited from
-   `[workspace.package]` in the root `Cargo.toml`.
+   `[workspace.package]` in the root `Cargo.toml`. For a release (not a release candidate), the
+   `## unreleased` section of `CHANGELOG.md` becomes the version's, and an empty `## unreleased`
+   opens above it.
 
    ```sh
    sed -i '0,/^version = ".*"$/s//version = "0.2.0"/' Cargo.toml  # the [workspace.package] one
    cargo update -w                                                   # Cargo.lock
    cargo update -p nginx-conf-lang --manifest-path fuzz/Cargo.toml   # fuzz/Cargo.lock
+   sed -i "s/^## unreleased$/## unreleased\n\n## v0.2.0 ($(date +%F))/" CHANGELOG.md
    git commit -am "build: bumped version to v0.2.0"
    git tag v0.2.0                                                    # unannotated
    ```
@@ -199,9 +207,10 @@ The release is cut from `main` - there is no release branch.
    with `git ls-remote --tags origin`.
 
 3. The tag starts `.github/workflows/release.yml`. It checks that the tag is `v` plus the Cargo
-   version, builds every target, and publishes the GitHub release with the archives, a
-   `.sha256` file for each, and `nginx-conf.schema.json`. A tag with a `-` (`v0.2.0-rc.1`)
-   makes a prerelease. Follow it with `gh run watch`, then check what was published:
+   version and that `CHANGELOG.md` has a section for it, builds every target, and publishes the
+   GitHub release with the archives, a `.sha256` file for each, and `nginx-conf.schema.json`.
+   The release notes are the version's section of `CHANGELOG.md`. A tag with a `-`
+   (`v0.2.0-rc.1`) makes a prerelease, whose notes are the `## unreleased` section. Follow it with `gh run watch`, then check what was published:
 
    ```sh
    gh release download v0.2.0 --dir /tmp/release && cd /tmp/release && sha256sum -c ./*.sha256

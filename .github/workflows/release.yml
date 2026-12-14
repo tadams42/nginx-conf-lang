@@ -5,6 +5,10 @@ name: Release
 # `nginx-conf.schema.json`. Each archive holds the binary, `LICENSE`, `README.md`,
 # `THIRD_PARTY_NOTICES.md` and `THIRD_PARTY_CRATES.md` (the licences of the linked Rust crates). A tag with a `-` (`v0.1.0-rc.1`) makes a prerelease.
 #
+# The release notes are the tag's section of `CHANGELOG.md`: `## v0.1.0 (2026-12-14)` for the tag
+# `v0.1.0`. A release tag without that section fails before anything is built. A prerelease tag
+# takes the `## unreleased` section, which may be empty.
+#
 # Started by hand (`gh workflow run release.yml`), it builds and uploads the archives as workflow
 # artifacts and publishes nothing: a dry run of the build matrix.
 
@@ -52,6 +56,29 @@ jobs:
             echo "::error::tag $GITHUB_REF_NAME doesn't match the Cargo version $version"
             exit 1
           fi
+
+      # The section of CHANGELOG.md under its `## ` heading, up to the next one, leading blank
+      # lines dropped.
+      - name: Release notes from CHANGELOG.md
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/* && "$GITHUB_REF_NAME" != *-* ]]; then
+            heading="## $GITHUB_REF_NAME ("
+          else
+            heading="## unreleased"
+          fi
+          awk -v h="$heading" 'index($0, h) == 1 { f = 1; next } /^## / { if (f) exit } f' \
+            CHANGELOG.md | sed '/./,$!d' > release-notes.md
+          if [[ "$heading" != "## unreleased" ]] && ! grep -q . release-notes.md; then
+            echo "::error::CHANGELOG.md has no notes under a heading starting '$heading'"
+            exit 1
+          fi
+          cat release-notes.md
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-notes
+          path: release-notes.md
+          if-no-files-found: error
 
   build:
     needs: prepare
@@ -193,6 +220,10 @@ jobs:
           path: dist
           merge-multiple: true
 
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-notes
+
       - name: Checksums
         working-directory: dist
         run: |
@@ -214,15 +245,14 @@ jobs:
           for target in $OPTIONAL; do
             if ! compgen -G "dist/nginx-conf-*-$target.*" > /dev/null; then
               echo "::warning::the optional target $target failed to build and is left out"
-              missing+="No build for the optional target \`$target\` in this release."$'\n'
+              missing+="No build for the optional target \`$target\` in this release."$'\n\n'
             fi
           done
-          notes=()
-          [[ -n "$missing" ]] && notes=(--notes "$missing")
+          # The missing targets first, then the notes from CHANGELOG.md (the prepare job).
+          printf '%s' "$missing" | cat - release-notes.md > notes.md
           gh release create "$GITHUB_REF_NAME" dist/* \
             --repo "$GITHUB_REPOSITORY" \
             --verify-tag \
             --title "$GITHUB_REF_NAME" \
-            "${notes[@]}" \
-            --generate-notes \
+            --notes-file notes.md \
             "${prerelease[@]}"
