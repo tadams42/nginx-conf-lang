@@ -151,6 +151,21 @@ fn paths_are_checked_as_the_editor_checks_them() {
     "#]]
     .assert_eq(&stdout(&output));
     assert_eq!(code(&run(dir.path(), &["none.conf"])), 2);
+
+    // What the root's include graph found is shown with the file's own: it says why
+    // `$requets_uri` goes unreported (A106, A121).
+    let dir = tree(&[
+        (
+            "nginx.conf",
+            "events {}\nhttp {\n  include /etc/nginx/missing.conf;\n  include conf.d/*.conf;\n}\n",
+        ),
+        ("conf.d/site.conf", "server { return 200 $requets_uri; }\n"),
+    ]);
+    let output = run(dir.path(), &["conf.d/site.conf"]);
+    let shown = stdout(&output);
+    assert_eq!(shown.lines().count(), 1, "{shown}");
+    assert!(shown.starts_with("nginx.conf:3:3: info[root-unmapped]"), "{shown}");
+    assert!(shown.contains("`unknown-variable`"), "{shown}");
 }
 
 #[test]

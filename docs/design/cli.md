@@ -74,8 +74,10 @@ What is checked: without `PATH`, every file the roots reach, and nothing else (A
 checked as the editor checks the file once it is opened (A122), so a git hook can pass the files a
 commit changes:
 
-- a root reaching it gives its context, and only its own diagnostics are printed: a snippet
-  `conf.d/site.conf` is checked inside the `server` its root includes it in;
+- a root reaching it gives its context, and only its own diagnostics are printed, with what the
+  root's include graph found (`include-not-found`, `root-unmapped`, `mapping-assumed`), which says
+  which checks the root goes without: a snippet `conf.d/site.conf` is checked inside the `server`
+  its root includes it in;
 - a `PATH` that is a root, or that no root reaches but whose own top level is `main` (by its pragma
   or its contents, `events` or `http`), is a root, and every file it reaches is checked;
 - one no root reaches is checked alone, in the context of its pragma, its template suffix or its

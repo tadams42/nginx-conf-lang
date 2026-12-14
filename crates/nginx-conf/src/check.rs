@@ -8,7 +8,7 @@
 //! warnings are printed, info and hints only when `--deny` asks for them (A111), except what says
 //! a root isn't seen whole, which is always printed with the files no root reaches (A121).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -126,6 +126,19 @@ const fn always_shown(code: Code) -> bool {
     matches!(code, Code::RootUnmapped | Code::MappingAssumed)
 }
 
+/// Whether a diagnostic with `code` comes from a root's include graph: what says that the root
+/// isn't seen whole, and so which checks it goes without, or how its includes were found.
+const fn from_graph(code: Code) -> bool {
+    matches!(
+        code,
+        Code::IncludeNotFound | Code::RootUnmapped | Code::MappingAssumed
+    )
+}
+
+/// The files to check, by canonical path: `true` for all of a file's diagnostics, `false` for
+/// only those of the include graph, in a root reaching a `PATH` (A122).
+type Files = BTreeMap<PathBuf, bool>;
+
 /// A usage or I/O error, already worded.
 struct Usage(String, String);
 
@@ -164,13 +177,14 @@ fn check(args: &CheckArgs, reporter: &Reporter) -> Result<u8, Usage> {
     let threshold = rank(args.deny.severity()).min(rank(Severity::Warning));
     let mut report = Report::new(&base);
     let unreadable = unreadable_roots(&workspace);
-    for path in &files {
+    for (path, all) in &files {
         let Some(parse) = cache.get(path) else {
             continue;
         };
         let found: Vec<Diagnostic> = checked
             .diagnostics(&workspace, db, path, parse, &settings)
             .into_iter()
+            .filter(|d| *all || from_graph(d.code))
             .filter(|d| rank(d.severity) >= threshold || always_shown(d.code))
             .collect();
         if !found.is_empty() {
@@ -201,18 +215,19 @@ fn check(args: &CheckArgs, reporter: &Reporter) -> Result<u8, Usage> {
     })
 }
 
-/// The roots of the run, and the files to check in them, by canonical path.
+/// The roots of the run, and the files to check in them.
 ///
 /// `--root`s are roots, whatever their name and contents (A113), and else the roots are what the
 /// editor would find from the current directory: the `roots` setting, the scan for `nginx.conf`
 /// files, and the walk up from each `PATH`. Without `PATH`, every file the roots reach is checked
 /// (A112). A `PATH` is checked as the editor would check it once opened (A122): a root reaching it
-/// gives its context, and a `PATH` that is a root, or whose own top level is `main`, has
-/// everything it reaches checked; one no root reaches is checked alone, in the context of its
-/// pragma, its template suffix or its contents.
+/// gives its context, and what the root's include graph found is shown with the file's own, since
+/// it says which checks the root goes without; a `PATH` that is a root, or whose own top level is
+/// `main`, has everything it reaches checked; one no root reaches is checked alone, in the context
+/// of its pragma, its template suffix or its contents.
 fn workspace(
     args: &CheckArgs, cwd: &Path, settings: &Settings, disk: &Disk, cache: &mut Cache,
-) -> Result<(Workspace, BTreeSet<PathBuf>), Usage> {
+) -> Result<(Workspace, Files), Usage> {
     let missing = |path: &Path| {
         let why = if path.is_dir() {
             "a directory, not a file"
@@ -255,19 +270,23 @@ fn workspace(
         let files = workspace
             .reachable()
             .into_iter()
-            .map(Path::to_path_buf)
+            .map(|path| (path.to_path_buf(), true))
             .collect();
         return Ok((workspace, files));
     }
 
-    let mut files = BTreeSet::new();
+    let mut files = Files::new();
     for given in &args.roots {
         let canonical = disk.canonicalize(&cwd.join(given));
         let graph = workspace
             .graphs()
             .iter()
             .find(|g| disk.canonicalize(&g.root.path) == canonical);
-        files.extend(graph.into_iter().flat_map(|g| g.files.iter().cloned()));
+        files.extend(
+            graph
+                .into_iter()
+                .flat_map(|g| g.files.iter().map(|f| (f.clone(), true))),
+        );
     }
     for (path, canonical) in paths.iter().zip(&open) {
         let parse = cache
@@ -284,16 +303,25 @@ fn workspace(
             };
             workspace.add_root(&root, disk, &mut cache.sources(disk), db);
         }
-        match workspace
+        if let Some(graph) = workspace
             .graphs()
             .iter()
             .find(|g| disk.canonicalize(&g.root.path) == *canonical)
         {
-            Some(graph) => files.extend(graph.files.iter().cloned()),
-            None => {
-                files.insert(canonical.clone());
+            files.extend(graph.files.iter().map(|f| (f.clone(), true)));
+            continue;
+        }
+        // What the include graphs of the roots reaching it found, where they found it.
+        for graph in workspace
+            .graphs()
+            .iter()
+            .filter(|g| g.files.contains(canonical))
+        {
+            for problem in &graph.problems {
+                files.entry(problem.file.clone()).or_insert(false);
             }
         }
+        files.insert(canonical.clone(), true);
     }
     Ok((workspace, files))
 }

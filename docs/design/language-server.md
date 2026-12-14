@@ -202,7 +202,7 @@ Every diagnostic has a stable code (shown in the editor, used to disable it in s
 | `duplicate-location`      | error    | two `location` blocks with the same modifier and pattern                       | -                                  |
 | `unknown-variable`        | error    | variable defined nowhere in the root's `ConfigTree`, but see (\*) and A106     | did you mean                       |
 | `unknown-named-location`  | warning  | `@name` used but not defined in its `server`                                   | -                                  |
-| `include-not-found`       | warning  | non-glob include target missing, a directory, or unreadable (but see A90)      | -                                  |
+| `include-not-found`       | warning  | non-glob target missing, a directory, unreadable (A90); A106 checks then off   | -                                  |
 | `include-cycle`           | error    | include forms a cycle                                                          | -                                  |
 | `regex`                   | error    | the regex fails to parse (see note below)                                      | -                                  |
 | `needs-quotes`            | error    | unquoted argument where nginx would split at `{` or `;` (a regex with `{2,3}`) | add quotes                         |
