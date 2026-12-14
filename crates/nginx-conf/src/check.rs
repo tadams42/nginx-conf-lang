@@ -23,7 +23,7 @@ use nginx_conf_lang::settings::{Settings, Severity};
 use nginx_conf_lang::text::Lines;
 use nginx_conf_lang::workspace::fs::FileSystem as _;
 use nginx_conf_lang::workspace::{
-    Cache, Origin, ProblemKind, Root, Scope, Sources as _, Workspace, editor_claims,
+    Cache, ContextSource, Origin, ProblemKind, Root, Scope, Sources as _, Workspace, editor_claims,
 };
 use serde::Serialize;
 
@@ -181,6 +181,10 @@ fn check(args: &CheckArgs, reporter: &Reporter) -> Result<u8, Usage> {
         let Some(parse) = cache.get(path) else {
             continue;
         };
+        if workspace.file_context(db, path, parse).source == ContextSource::Foreign {
+            report.skip(path, Reason::Foreign);
+            continue;
+        }
         let found: Vec<Diagnostic> = checked
             .diagnostics(&workspace, db, path, parse, &settings)
             .into_iter()
@@ -192,10 +196,9 @@ fn check(args: &CheckArgs, reporter: &Reporter) -> Result<u8, Usage> {
         }
     }
     if args.paths.is_empty() && args.roots.is_empty() {
-        report.skipped = skipped(&workspace, &disk, &cwd)
-            .iter()
-            .map(|path| report.name(path))
-            .collect();
+        for path in skipped(&workspace, &disk, &mut cache, &cwd) {
+            report.skip(&path, Reason::Unreached);
+        }
     }
 
     let failed = report
@@ -343,8 +346,9 @@ fn unreadable_roots(workspace: &Workspace) -> Vec<(&Path, String)> {
 }
 
 /// The files under `cwd` the editor would check alone, since no root reaches them, by canonical
-/// path: they aren't checked here, only named (A121).
-fn skipped(workspace: &Workspace, disk: &Disk, cwd: &Path) -> Vec<PathBuf> {
+/// path, but for those that aren't nginx configuration: they aren't checked here, only named
+/// (A121).
+fn skipped(workspace: &Workspace, disk: &Disk, cache: &mut Cache, cwd: &Path) -> Vec<PathBuf> {
     // A root is reached even when it can't be read, which is reported apart.
     let mut reached = workspace.reachable();
     let roots: Vec<PathBuf> = workspace
@@ -358,6 +362,12 @@ fn skipped(workspace: &Workspace, disk: &Disk, cwd: &Path) -> Vec<PathBuf> {
         .filter(|path| editor_claims(path))
         .map(|path| disk.canonicalize(&path))
         .filter(|path| !reached.contains(path.as_path()))
+        // One that isn't nginx configuration is none of `check`'s business (A125).
+        .filter(|path| {
+            cache.sources(disk).parse(path).is_ok_and(|parse| {
+                workspace.file_context(database(), path, &parse).source != ContextSource::Foreign
+            })
+        })
         .collect()
 }
 
@@ -456,14 +466,40 @@ struct Report<'a> {
     base:    &'a Path,
     shown:   Vec<Shown>,
     /// The files no root reaches, as shown, which weren't checked.
-    skipped: Vec<String>,
+    skipped: Vec<Skipped>,
+}
+
+/// A file not checked, as printed.
+#[derive(Debug, Serialize)]
+struct Skipped {
+    file:   String,
+    reason: Reason,
+}
+
+/// Why a file wasn't checked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum Reason {
+    /// No root reaches it (A121).
+    Unreached,
+    /// It doesn't look like nginx configuration (A125).
+    Foreign,
+}
+
+impl Reason {
+    const fn why(self) -> &'static str {
+        match self {
+            Self::Unreached => "no root reaches it",
+            Self::Foreign => "doesn't look like nginx configuration",
+        }
+    }
 }
 
 /// The `--format json` output.
 #[derive(Debug, Serialize)]
 struct JsonReport<'a> {
     diagnostics: &'a [Shown],
-    skipped:     &'a [String],
+    skipped:     &'a [Skipped],
 }
 
 impl<'a> Report<'a> {
@@ -584,14 +620,25 @@ impl<'a> Report<'a> {
         (!parts.is_empty()).then(|| parts.join(", "))
     }
 
-    /// The line naming the files no root reaches, `None` when there are none.
+    /// Notes the file at `path` as not checked, for `reason`.
+    fn skip(&mut self, path: &Path, reason: Reason) {
+        let file = self.name(path);
+        self.skipped.push(Skipped { file, reason });
+    }
+
+    /// The line naming the files not checked, `None` when there are none.
     fn skipped_line(&self) -> Option<String> {
         let count = match self.skipped.len() {
             0 => return None,
-            1 => "1 file no root reaches was".to_owned(),
-            n => format!("{n} files no root reaches were"),
+            1 => "1 file was".to_owned(),
+            n => format!("{n} files were"),
         };
-        Some(format!("{count} not checked: {}", self.skipped.join(", ")))
+        let files: Vec<String> = self
+            .skipped
+            .iter()
+            .map(|s| format!("{} ({})", s.file, s.reason.why()))
+            .collect();
+        Some(format!("{count} not checked: {}", files.join(", ")))
     }
 
     fn json(&self) -> String {

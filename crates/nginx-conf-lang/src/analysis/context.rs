@@ -263,6 +263,21 @@ pub fn pragma(
     None
 }
 
+/// Whether `file` doesn't look like nginx configuration, as when the editor claims an Apache or
+/// supervisor file by its name (A125): its first directive's name can't be an nginx directive's,
+/// all of which are lowercase words. A name with `<`, `[` or `/` in it, or with an uppercase letter
+/// (`<VirtualHost`, `<?xml`, `[program:x]`, `/usr/lib`, `Listen`) gives it away.
+#[must_use]
+pub fn foreign(file: &ast::SourceFile) -> bool {
+    file.directives()
+        .next()
+        .and_then(|d| name(&d))
+        .is_some_and(|name| {
+            name.chars()
+                .any(|c| matches!(c, '<' | '[' | '/') || c.is_uppercase())
+        })
+}
+
 /// The default context of a Docker template no root includes (A67): `http` for `*.template`,
 /// `stream` for `*.stream-template`.
 #[must_use]

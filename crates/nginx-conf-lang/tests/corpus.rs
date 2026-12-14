@@ -60,3 +60,20 @@ fn every_corpus_file_parses_without_errors() {
         problems.join("\n")
     );
 }
+
+/// A125: no file real nginx runs looks foreign, so the editor never goes quiet on one.
+#[test]
+fn no_corpus_file_looks_foreign() {
+    let mut paths = Vec::new();
+    configs(&corpus_dir(), &mut paths);
+    paths.sort();
+    let foreign: Vec<String> = paths
+        .iter()
+        .filter(|path| {
+            let text = fs::read_to_string(path).expect("corpus files are UTF-8");
+            nginx_conf_lang::analysis::context::foreign(&parse(&text).tree())
+        })
+        .map(|path| path.display().to_string())
+        .collect();
+    assert!(foreign.is_empty(), "{foreign:#?}");
+}

@@ -175,6 +175,9 @@ pub enum ContextSource {
     Template,
     /// Inferred from its contents.
     Inferred,
+    /// Its contents don't look like nginx configuration (A125): it gets no diagnostics and isn't
+    /// formatted. Its top level is any context.
+    Foreign,
     /// Nothing tells: any context.
     Unknown,
 }
@@ -401,7 +404,8 @@ impl Workspace {
     }
 
     /// The top level of the file at canonical path `path`, whose tree is `parse`: from where the
-    /// roots include it, else from its pragma, its name or its contents.
+    /// roots include it, else from its pragma, its name or its contents, which may also show that
+    /// it isn't nginx configuration at all (A125).
     #[must_use]
     pub fn file_context(&self, db: &Database, path: &Path, parse: &Parse) -> FileContext {
         let roots: Vec<PathBuf> = self
@@ -444,6 +448,9 @@ impl Workspace {
         if let Some(template) = context::template(path) {
             let set = ContextSet::EMPTY.with(template);
             return context(Place::Directives(set), ContextSource::Template);
+        }
+        if context::foreign(&file) {
+            return context(Place::Directives(ContextSet::ANY), ContextSource::Foreign);
         }
         let set = context::infer(db, &file);
         let source = if set.is_any() {

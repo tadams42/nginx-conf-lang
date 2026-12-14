@@ -12,7 +12,7 @@ use super::tree::ConfigTree;
 use crate::db::Database;
 use crate::settings::Settings;
 use crate::syntax::Parse;
-use crate::workspace::{Sources, Workspace};
+use crate::workspace::{ContextSource, Sources, Workspace};
 
 /// Every root's resolved configuration with its names, and what the checks found in them.
 #[derive(Debug, Default)]
@@ -71,12 +71,15 @@ impl Checked {
 
     /// The diagnostics of the file at canonical path `path`, whose tree is `parse`, under
     /// `settings`: its own, its include graphs' and the checks', as [`diagnostics::of_file`] puts
-    /// them together.
+    /// them together. A file no root reaches that isn't nginx configuration has none (A125).
     #[must_use]
     pub fn diagnostics(
         &self, workspace: &Workspace, db: &Database, path: &Path, parse: &Parse,
         settings: &Settings,
     ) -> Vec<Diagnostic> {
+        if workspace.file_context(db, path, parse).source == ContextSource::Foreign {
+            return Vec::new();
+        }
         let problems = workspace.problems_in(path);
         let findings = self.findings(workspace, db, path, parse, settings);
         let found = Found {

@@ -271,6 +271,29 @@ fn diagnostics_follow_edits_and_formatting_works() {
     assert_eq!(session.shut_down(), 0_i32);
 }
 
+/// A125: a file the editor takes for nginx by its name that isn't gets no diagnostics and no
+/// formatting, and its status says why.
+#[test]
+fn a_file_that_is_not_nginx_is_left_alone() {
+    let mut session = Session::start(&json!({}), &Value::Null, Value::Null);
+    let uri = "file:///nginx-conf-test-none/sites-available/vhost";
+    session.open_uri(uri, "<VirtualHost *:80>\n  ServerName x\n</VirtualHost>\n");
+    assert_eq!(session.diagnostics(uri)["diagnostics"], json!([]));
+    let status = session.wait_for("nginx/status", uri, |_| true);
+    assert_eq!(status["context"]["source"], json!("foreign"), "{status}");
+    let edits = session.request(
+        "textDocument/formatting",
+        json!({ "textDocument": { "uri": uri }, "options": { "tabSize": 4_i32, "insertSpaces": true } }),
+    );
+    assert_eq!(edits, Value::Null);
+    let tokens = session.request(
+        "textDocument/semanticTokens/full",
+        json!({ "textDocument": { "uri": uri } }),
+    );
+    assert_eq!(tokens["data"], json!([]));
+    assert_eq!(session.shut_down(), 0_i32);
+}
+
 #[test]
 fn typing_in_one_file_does_not_hold_back_another() {
     const OTHER: &str = "file:///etc/nginx/conf.d/other.conf";

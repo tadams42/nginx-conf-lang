@@ -44,7 +44,10 @@ before left, then the file is reparsed in full (D2).
 
 Formatting a file with syntax errors returns no edits and no error: format-on-save would otherwise
 report an error on every save, and the `syntax` diagnostics already say what is wrong. A formatter
-bug (the safety net refusing its own output) is an error response, so it gets seen (D45).
+bug (the safety net refusing its own output) is an error response, so it gets seen (D45). A file
+that isn't nginx configuration, though the editor took it for one by its name, gets no edits
+either, and no diagnostics or semantic tokens (A125,
+[workspace-model.md](workspace-model.md#files-that-arent-nginx-a125)).
 
 ### Context of a file
 
@@ -482,7 +485,7 @@ the last one per document and shows the active document's (D63).
   // The roots reaching the document, empty for an orphan.
   "roots": ["file:///srv/site/conf/nginx.conf"],
   "context": {
-    // "root", "include", "pragma", "template", "inferred" or "unknown"
+    // "root", "include", "pragma", "template", "inferred", "unknown" or "foreign" (A125)
     "source": "include",
     // The contexts of its top level; empty when unknown, or for a file of table entries
     "contexts": ["http"],

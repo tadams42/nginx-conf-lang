@@ -116,7 +116,8 @@ Built from the parsed files of each root:
 A file's context is the set of contexts at its include sites. Each include site gives one, so a file
 included from two `server` blocks has one context (`HttpServer`) reached twice, and a file included
 from both `http` and `server` has two contexts. A root's top level is `main`. A file no root
-includes takes its pragma, then its template suffix, then the inference below. `nginx/status`
+includes takes its pragma, then its template suffix, then the inference below, unless it isn't
+nginx configuration at all (see "Files that aren't nginx" below). `nginx/status`
 reports which of these it was (A91).
 
 What each feature does with more than one context:
@@ -166,6 +167,25 @@ no scheme and `listen ... udp`: with a marker and no `location`, `server` blocks
 Mail is not inferred (D85). When a file could be either http or stream, `Http` wins: the last row
 keeps only the http contexts when both remain, unless there is a marker (D73). The rows are checked
 in order, so a file with `events` and `server` is `Main`.
+
+## Files that aren't nginx (A125)
+
+The VS Code extension claims files by name (`**/conf.d/*.conf`, `**/sites-available/*`, ...), and
+Apache, supervisor, fontconfig and `ld.so` keep files under the same names. VS Code's patterns
+can't exclude anything, and claiming only under an `nginx/` directory would lose the `conf.d/` and
+`sites-enabled/` snippets of Docker and Ansible repositories. So the server tells such a file by
+its contents instead: a file no root reaches whose first directive's name can't be an nginx
+directive's, all of which are lowercase words, is **foreign**. A name with `<`, `[` or `/` in it, or
+an uppercase letter, gives it away: `<VirtualHost`, `<?xml`, `[program:app]`, `/usr/lib`,
+`Listen`. No file of the corpus is foreign (a test checks it).
+
+A foreign file gets no diagnostics, no formatting and no semantic tokens, and `nginx/status`
+reports its source as `foreign`, so the editor can say "doesn't look like nginx configuration" and
+offer to change the language mode. `nginx-conf check` doesn't name it among the files it didn't
+check, unless it was given as `PATH`. A file a root includes is nginx configuration whatever it
+looks like, and a `# nginx-conf: context=...` pragma declares a file nginx as well: the pragma comes
+before this test. The price is that an orphan whose first directive is a typo such as `Listen 80;`
+goes quiet too; its status says why.
 
 ## Docker templates (A67)
 

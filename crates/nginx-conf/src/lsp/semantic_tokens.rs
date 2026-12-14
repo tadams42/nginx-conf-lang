@@ -25,6 +25,7 @@ use nginx_conf_lang::settings::Settings;
 use nginx_conf_lang::syntax::ast::{self, AstNode};
 use nginx_conf_lang::syntax::{SyntaxKind, SyntaxToken};
 use nginx_conf_lang::text::WideLines;
+use nginx_conf_lang::workspace::ContextSource;
 
 use super::navigation::placeholders;
 use super::server::Ctx;
@@ -88,6 +89,10 @@ pub fn full(
 ) -> Result<Option<SemanticTokensResult>, ResponseError> {
     let uri = &params.text_document.uri;
     let document = ctx.document(uri)?;
+    // A file that isn't nginx configuration is left to the grammar (A125).
+    if ctx.ws.context(ctx.db, uri, &document.parse).source == ContextSource::Foreign {
+        return Ok(Some(SemanticTokensResult::Tokens(SemanticTokens::default())));
+    }
     let lines = WideLines::new(&document.text, ctx.encoding);
     let placeholders: HashSet<usize> = placeholders(ctx, uri)
         .into_iter()

@@ -88,7 +88,9 @@ no root reaches is not checked: the editor checks such a file alone, in its infe
 once it is opened, but in CI a wrong inference would only be noise. When the roots are discovered,
 though, the files under the current directory that the editor would take for nginx configuration
 (the VS Code extension's file name patterns) and that no root reaches are named, in one line, so
-that a config `check` doesn't see isn't mistaken for a clean one (A121).
+that a config `check` doesn't see isn't mistaken for a clean one (A121). A file that doesn't look
+like nginx configuration ([workspace-model.md](workspace-model.md#files-that-arent-nginx-a125)) is
+left out of that line; given as `PATH`, it is named there instead of being checked (A125).
 
 What is printed: errors and warnings, and information and hints only when `--deny` is lowered to
 them (A111). `root-unmapped` and `mapping-assumed` are printed whatever `--deny` is, since they
@@ -100,11 +102,13 @@ position, files shown relative to the current directory (D92):
   places add folded into the message, as for an editor without related information. Line and
   column count from 1, the column in characters, as `fmt`'s messages do. A count of what was
   printed (`2 errors, 1 warning`) goes to stderr, so stdout stays one diagnostic per line. The
-  files not checked go to stderr before it: `2 files no root reaches were not checked: a, b`.
+  files not checked go to stderr before it, each with why:
+  `2 files were not checked: a (no root reaches it), b (doesn't look like nginx configuration)`.
 - `json`: one object: `diagnostics`, an array of objects with `file`, `line`, `column`,
   `endLine`, `endColumn`, `severity` (`error`, `warning`, `info`, `hint`), `code`, `message`, and
   `related`, a list of objects with the same position keys and a `message`; and `skipped`, the
-  files not checked, as shown. Nothing on stderr.
+  files not checked, objects with `file`, as shown, and `reason`, `unreached` or `foreign`.
+  Nothing on stderr.
 - `github`: one workflow command each, `::error`, `::warning`, or `::notice` for information and
   hints, with `file`, `line`, `col`, `endLine`, `endColumn` and the title `nginx-conf <code>`,
   and the files not checked as one `::notice` without a file. The

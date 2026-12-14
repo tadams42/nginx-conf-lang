@@ -533,3 +533,29 @@ fn the_files_the_editor_claims() {
         assert!(!editor_claims(Path::new(other)), "{other}");
     }
 }
+
+/// A125: a file no root reaches that doesn't look like nginx is foreign, unless its pragma says
+/// what it is; one a root includes is nginx whatever it looks like.
+#[test]
+fn files_that_are_not_nginx() {
+    let mut fs = MemoryFs::new();
+    fs.file("/w/nginx.conf", "events {}\nhttp { include odd.conf; }\n")
+        .file("/w/odd.conf", "<Odd>\n")
+        .file("/w/sites-available/vhost", "<VirtualHost *:80>\n</VirtualHost>\n")
+        .file("/w/conf.d/app.conf", "[program:app]\ncommand=/usr/bin/app\n")
+        .file("/w/ld.conf", "/usr/lib/x\n")
+        .file("/w/pragma.conf", "# nginx-conf: context=server\nListen 80;\n")
+        .file("/w/typo.conf", "server_nmae x;\n");
+    let workspace = build(&fs, &[folder("/w")], &[]);
+    let source = |path: &str| context_of(&workspace, &fs, path).source;
+    for path in [
+        "/w/sites-available/vhost",
+        "/w/conf.d/app.conf",
+        "/w/ld.conf",
+    ] {
+        assert_eq!(source(path), ContextSource::Foreign, "{path}");
+    }
+    assert_eq!(source("/w/odd.conf"), ContextSource::Include);
+    assert_eq!(source("/w/pragma.conf"), ContextSource::Pragma);
+    assert_ne!(source("/w/typo.conf"), ContextSource::Foreign);
+}

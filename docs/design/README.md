@@ -119,7 +119,7 @@ the linked document, and the ones most worth a second look are repeated in
 | A82  | optional release target              | a failed `win32-arm64` build is left out of the release and named in its notes; any other failure stops it (vscode-integration.md, 2026-12-12)                        |
 | A83  | lone `\r` in positions               | not a line break, as for nginx; editors normalise line endings (language-server.md, was D47, 2026-12-12)                                                              |
 | A84  | extension publishing                 | VSIX files go to GitHub releases and CI artifacts only; Marketplace and Open VSX later (nginx-conf-lang-vscode `docs/design.md`, 2026-12-12)                          |
-| A85  | which files the extension claims     | the filename patterns only, no content heuristics; other files get the language through "Change Language Mode" (nginx-conf-lang-vscode `docs/design.md`, 2026-12-12)  |
+| A85  | which files the extension claims     | the filename patterns only, no content heuristics (nginx-conf-lang-vscode `docs/design.md`, 2026-12-12). Since A125 the server ignores foreign files                  |
 | A86  | `fmt` lookup for a link              | from the directory of the file the link leads to, so a file formats the same under any name (formatter.md, was D65, 2026-12-12)                                       |
 | A87  | invalid settings in `fmt`            | the file's errors once, at their positions, then each file it covers as not formatted; warnings not shown (formatter.md, was D66)                                     |
 | A88  | blank lines in a Lua body            | only spaces, tabs and `\r`: blank for rule 38, not part of the common indentation, not moved (formatter.md, was D67, 2026-12-12)                                      |
@@ -159,6 +159,7 @@ the linked document, and the ones most worth a second look are repeated in
 | A122 | `check PATH` context                 | as the editor: a root reaching it gives its context; a root or a `main`-looking file has its reach checked; else alone, inferred (cli.md, 2026-12-14)                 |
 | A123 | aligned past the width               | a directive that fits with one space but not at the run's column leaves the run, unwrapped; one too long anyway stays (formatter.md rule 10, 2026-12-14)              |
 | A124 | hand-split quoted pieces             | a directive with two quoted arguments or more, split in the input, keeps rule 16's wrapped layout though it fits (formatter.md rule 15, 2026-12-14)                   |
+| A125 | files that aren't nginx              | an orphan whose first directive name can't be nginx's (`<`, `[`, `/`, uppercase) gets no diagnostics, formatting or tokens (workspace-model.md, 2026-12-14)           |
 
 ### Default (overrule freely)
 

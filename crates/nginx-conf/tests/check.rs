@@ -57,6 +57,8 @@ fn roots_are_discovered_and_what_they_reach_is_checked() {
         ("snippets/orphan.conf", "gzip a b c;\n"),
         // Neither, and not a file the editor takes for nginx: not named either.
         ("supervisord.conf", "[program:x]\n"),
+        // The editor takes it for nginx by its name, but it isn't (A125): not named either.
+        ("supervisor/conf.d/app.conf", "[program:app]\ncommand=/usr/bin/app\n"),
     ]);
     let output = run(dir.path(), &[]);
     assert_eq!(code(&output), 1);
@@ -67,7 +69,7 @@ fn roots_are_discovered_and_what_they_reach_is_checked() {
     .assert_eq(&stdout(&output));
     assert_eq!(
         stderr(&output),
-        "1 file no root reaches was not checked: snippets/orphan.conf\n2 errors\n"
+        "1 file was not checked: snippets/orphan.conf (no root reaches it)\n2 errors\n"
     );
 }
 
@@ -151,6 +153,23 @@ fn paths_are_checked_as_the_editor_checks_them() {
     "#]]
     .assert_eq(&stdout(&output));
     assert_eq!(code(&run(dir.path(), &["none.conf"])), 2);
+
+    // A125: a file that isn't nginx configuration is named, not checked, unless a pragma says
+    // what it is.
+    fs::write(dir.path().join("vhost.conf"), "<VirtualHost *:80>\n</VirtualHost>\n").unwrap();
+    let output = run(dir.path(), &["vhost.conf"]);
+    assert_eq!((code(&output), stdout(&output)), (0, String::new()));
+    assert_eq!(
+        stderr(&output),
+        "1 file was not checked: vhost.conf (doesn't look like nginx configuration)\n"
+    );
+    fs::write(
+        dir.path().join("vhost.conf"),
+        "# nginx-conf: context=server\nListen 80;\n",
+    )
+    .unwrap();
+    let output = run(dir.path(), &["vhost.conf"]);
+    assert!(stdout(&output).starts_with("vhost.conf:2:1: error[unknown-directive]"));
 
     // What the root's include graph found is shown with the file's own: it says why
     // `$requets_uri` goes unreported (A106, A121).
@@ -286,7 +305,10 @@ fn json_output_has_positions_and_related_places() {
         serde_json::from_str(&stdout(&run(dir.path(), &["--format", "json"]))).unwrap();
     assert_eq!(
         value,
-        serde_json::json!({ "diagnostics": [], "skipped": ["conf.d/x.conf"] })
+        serde_json::json!({
+            "diagnostics": [],
+            "skipped": [{ "file": "conf.d/x.conf", "reason": "unreached" }],
+        })
     );
 }
 
