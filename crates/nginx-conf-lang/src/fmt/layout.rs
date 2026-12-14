@@ -293,8 +293,9 @@ fn statement(input: &str, node: &SyntaxNode) -> Statement {
     statement
 }
 
-/// Where the first argument of each entry starts, for the entries in a run (rules 8 to 13).
-fn alignment(entries: &[Entry]) -> Vec<Option<usize>> {
+/// Where the first argument of each entry starts, for the entries in a run (rules 8 to 13), the
+/// entries being `indent` columns in and the lines `line_width` wide.
+fn alignment(entries: &[Entry], indent: usize, line_width: usize) -> Vec<Option<usize>> {
     let mut columns = vec![None; entries.len()];
     let in_run = |entry: &Entry| matches!(&entry.item, Item::Statement(statement) if matches!(statement.end, End::Semicolon));
     let mut start = 0;
@@ -308,9 +309,14 @@ fn alignment(entries: &[Entry]) -> Vec<Option<usize>> {
             end += 1;
         }
         let run = &entries[start..end];
+        // A directive that fits on one line by itself but not at the run's column leaves the
+        // run (rule 10, A123). The column stays: the directive setting it has one space after
+        // its name either way, so it never leaves.
         if let Some(longest) = run.iter().filter_map(aligned_name_width).max() {
             for (column, entry) in columns[start..end].iter_mut().zip(run) {
-                if aligned_name_width(entry).is_some() {
+                if aligned_name_width(entry).is_some()
+                    && !only_fits_alone(entry, longest + 1, indent, line_width)
+                {
                     *column = Some(longest + 1);
                 }
             }
@@ -318,6 +324,27 @@ fn alignment(entries: &[Entry]) -> Vec<Option<usize>> {
         start = end;
     }
     columns
+}
+
+/// Whether `entry`, a directive `indent` columns in, would be wrapped with its first argument at
+/// `column` but fits in `line_width` with one space before it (rules 10 and 15).
+fn only_fits_alone(entry: &Entry, column: usize, indent: usize, line_width: usize) -> bool {
+    let Item::Statement(statement) = &entry.item else {
+        return false;
+    };
+    if statement
+        .parts
+        .iter()
+        .any(|part| matches!(part, Part::Comment { .. }))
+    {
+        return false;
+    }
+    let fits = |padding: usize| {
+        let line = one_line(statement, &" ".repeat(padding));
+        line.contains('\n') || indent + width(&line) <= line_width
+    };
+    let padding = column.saturating_sub(width(&statement.name)).max(1);
+    !fits(padding) && fits(1)
 }
 
 /// The width of the name of a statement whose first argument is aligned. A directive with no
@@ -442,7 +469,7 @@ impl Printer<'_> {
     fn push(&mut self, text: &str) { self.out.push_str(text); }
 
     fn entries(&mut self, entries: &[Entry], level: usize) {
-        let columns = alignment(entries);
+        let columns = alignment(entries, self.options.columns(level), self.options.line_width);
         let mut index = 0;
         while index < entries.len() {
             let entry = &entries[index];

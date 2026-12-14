@@ -109,7 +109,11 @@ http {
 9. Within a run, the first argument of every directive starts at the same column: the longest name
    in the run, plus one space. A run of one directive is just name, space, arguments.
 10. There is no cap. One long name (`proxy_next_upstream_timeout`) pushes the whole run right. The
-    way to avoid that is a blank line, which starts a new run.
+    way to avoid that is a blank line, which starts a new run. A directive that would fit on one
+    line with one space after its name, but not at the run's column, leaves the run instead of
+    being wrapped (A123): it keeps one space, and the rest of the run stays aligned. Whether a
+    directive wraps then depends on its own length, not on a neighbour's name. One too long even
+    with one space stays in the run and is wrapped (A22).
 11. Inside table blocks (`map`, `geo`, `types`, `split_clients`, `charset_map`) the key is treated
     as the name, so tables line up as columns by the same rule. No special case is needed.
 12. A directive with no arguments (`ip_hash;`, `http2_push_preload;`) stays in the run (it doesn't
