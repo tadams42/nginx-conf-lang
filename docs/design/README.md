@@ -155,6 +155,7 @@ the linked document, and the ones most worth a second look are repeated in
 | A118 | default indentation width            | 4 spaces, not 2: the user changed their mind; `--indent-2` fixtures keep 2 covered (formatter.md, 2026-12-13)                                                         |
 | A119 | S22 out of M5                        | include refactorings become M6 of their own, so M5 closes without them; Depth, simulator, lints and modules become M7 to M10 (roadmap.md, 2026-12-13)                 |
 | A120 | findings of several roots            | one finding; its "did you mean" and fix only when all agree; sites relative to the roots' common folder (language-server.md, 2026-12-13)                              |
+| A121 | a config `check` can't see whole     | a mapping guessed from the root's layout (`mapping-assumed`); `check` always prints it and `root-unmapped`, and names unreached files; JSON an object (2026-12-14)   |
 
 ### Default (overrule freely)
 

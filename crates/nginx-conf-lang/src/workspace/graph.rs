@@ -65,7 +65,19 @@ pub enum ProblemKind {
     /// first such `include` of a root gets it, and none of them gets [`Self::NotFound`]: the
     /// configuration is meant for another machine, and one hint about `pathMappings` says so.
     Unmapped(PathBuf),
+    /// No path mapping covers the absolute path, but its end exists under the root's directory,
+    /// so `deployed` is taken to be that directory for the rest of the root
+    /// (`mapping-assumed`, A121). Only the `include` the mapping was guessed from gets it.
+    Assumed {
+        deployed: PathBuf,
+        local:    PathBuf,
+    },
 }
+
+/// What a configuration the server can't see whole goes without (A106), for the messages of the
+/// problems that make it so.
+const NOT_CHECKED: &str = "until it is found, `unknown-variable` and `unknown-named-location` \
+                           are not checked in this root";
 
 impl ProblemKind {
     /// The diagnostic code (`language-server.md`, "Diagnostics catalogue").
@@ -77,6 +89,7 @@ impl ProblemKind {
             }
             Self::Cycle(_) => Code::IncludeCycle,
             Self::Unmapped(_) => Code::RootUnmapped,
+            Self::Assumed { .. } => Code::MappingAssumed,
         }
     }
 
@@ -84,19 +97,29 @@ impl ProblemKind {
     #[must_use]
     pub fn message(&self) -> String {
         match self {
-            Self::NotFound(path) => format!("{} doesn't exist", path.display()),
+            Self::NotFound(path) => format!("{} doesn't exist; {NOT_CHECKED}", path.display()),
             Self::Cycle(path) => {
                 format!("{} is already being included here: an include cycle", path.display())
             }
-            Self::Directory(path) => format!("{} is a directory, not a file", path.display()),
+            Self::Directory(path) => {
+                format!("{} is a directory, not a file; {NOT_CHECKED}", path.display())
+            }
             Self::Unreadable { path, error } => {
-                format!("{} can't be read: {error}", path.display())
+                format!("{} can't be read: {error}; {NOT_CHECKED}", path.display())
             }
             Self::Unmapped(path) => {
                 format!(
                     "{} doesn't exist here: the configuration may be meant for another machine. \
-                     Set `pathMappings` to map its directory into the workspace",
+                     Set `pathMappings` to map its directory into the workspace; {NOT_CHECKED}",
                     path.display()
+                )
+            }
+            Self::Assumed { deployed, local } => {
+                format!(
+                    "assumed {} is {} here, since what this includes is there. Set \
+                     `pathMappings` if it isn't",
+                    deployed.display(),
+                    local.display()
                 )
             }
         }
@@ -122,6 +145,9 @@ pub struct IncludeGraph {
     /// Every `include` followed, once per place its file was walked in.
     pub edges:    Vec<Edge>,
     pub problems: Vec<Problem>,
+    /// The path mapping guessed for the root's absolute includes no set mapping covers, `deployed
+    /// → local` (A121).
+    pub assumed:  Option<(PathBuf, PathBuf)>,
     /// Paths whose appearing would change the graph: missing include targets and the directories
     /// globs listed.
     pub watch:    BTreeSet<PathBuf>,
@@ -143,6 +169,7 @@ impl IncludeGraph {
                 files:    BTreeSet::new(),
                 edges:    Vec::new(),
                 problems: Vec::new(),
+                assumed:  None,
                 watch:    BTreeSet::new(),
             },
             stack: Vec::new(),
@@ -260,8 +287,26 @@ impl Walk<'_> {
         if written.is_empty() {
             return;
         }
-        let (path, mapped) = self.root.mappings.apply(Path::new(&written));
         let absolute = Path::new(&written).is_absolute();
+        let (mut path, mut mapped) = self.root.mappings.apply(Path::new(&written));
+        if absolute && !mapped {
+            if self.graph.assumed.is_none()
+                && let Some((deployed, local)) = self.guess(Path::new(&written))
+            {
+                let kind = ProblemKind::Assumed {
+                    deployed: deployed.clone(),
+                    local:    local.clone(),
+                };
+                self.problem(file, range.clone(), kind);
+                self.graph.assumed = Some((deployed, local));
+            }
+            if let Some((deployed, local)) = &self.graph.assumed
+                && let Ok(rest) = Path::new(&written).strip_prefix(deployed)
+            {
+                path = local.join(rest);
+                mapped = true;
+            }
+        }
         let path = self.prefix.join(path);
         let site = Site {
             file: file.to_path_buf(),
@@ -291,6 +336,45 @@ impl Walk<'_> {
             }
             Some(_) => self.follow(&site, &path),
         }
+    }
+
+    /// A mapping for the absolute path `written`, which no set mapping covers, from the root's
+    /// layout (A121): the longest end of `written` that exists under the root's directory, the
+    /// rest of it being the deployed directory. For a glob the end's directories before the first
+    /// wildcard must exist, and there must be one, so `/etc/nginx/*.conf` guesses nothing: it
+    /// would take in every file beside the root, the root itself too.
+    fn guess(&self, written: &Path) -> Option<(PathBuf, PathBuf)> {
+        let parts: Vec<&std::ffi::OsStr> = written
+            .components()
+            .filter_map(|c| {
+                match c {
+                    std::path::Component::Normal(part) => Some(part),
+                    _ => None,
+                }
+            })
+            .collect();
+        if !self.prefix.is_absolute() {
+            return None;
+        }
+        (1..parts.len()).find_map(|skip| {
+            let (deployed, end) = parts.split_at(skip);
+            let fixed: PathBuf = end
+                .iter()
+                .take_while(|p| !glob::is_glob(&p.to_string_lossy()))
+                .collect();
+            let exists = if fixed.components().count() == end.len() {
+                self.fs.kind(&self.prefix.join(&fixed)).is_some()
+            } else {
+                !fixed.as_os_str().is_empty()
+                    && self.fs.kind(&self.prefix.join(&fixed)) == Some(Kind::Dir)
+            };
+            exists.then(|| {
+                let deployed: PathBuf = std::iter::once(std::ffi::OsStr::new("/"))
+                    .chain(deployed.iter().copied())
+                    .collect();
+                (deployed, self.prefix.clone())
+            })
+        })
     }
 
     fn unmapped(&mut self, file: &Path, range: Range<usize>, path: PathBuf) {

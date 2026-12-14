@@ -447,6 +447,42 @@ fn union(a: Place, b: Place) -> Place {
     }
 }
 
+/// The names the editor treats as nginx configuration: the `filenames` of the VS Code
+/// extension's `package.json`.
+const EDITOR_NAMES: [&str; 7] = [
+    ROOT_NAME,
+    "mime.types",
+    "fastcgi_params",
+    "fastcgi.conf",
+    "scgi_params",
+    "uwsgi_params",
+    "proxy_params",
+];
+
+/// Whether the editor treats the file at `path` as nginx configuration: the `filenames` and
+/// `filenamePatterns` of the VS Code extension's `package.json`, which this must follow.
+/// `nginx-conf check` lists the files it claims that no root reaches, as not checked.
+#[must_use]
+pub fn editor_claims(path: &Path) -> bool {
+    let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+        return false;
+    };
+    let dirs: Vec<&str> = path
+        .parent()
+        .into_iter()
+        .flat_map(Path::components)
+        .filter_map(|c| c.as_os_str().to_str())
+        .collect();
+    let parent = dirs.last().copied().unwrap_or_default();
+    let extension = Path::new(name).extension().and_then(|e| e.to_str());
+    let under_nginx = dirs.contains(&"nginx");
+    EDITOR_NAMES.contains(&name)
+        || matches!(extension, Some("nginx" | "nginxconf"))
+        || matches!(parent, "sites-available" | "sites-enabled")
+        || (extension == Some("conf") && (matches!(parent, "conf.d" | "snippets") || under_nginx))
+        || (extension == Some("template") && under_nginx)
+}
+
 /// The innermost scope holding `path`.
 fn innermost<'a>(scopes: &'a [Scope], path: &Path) -> Option<&'a Scope> {
     scopes

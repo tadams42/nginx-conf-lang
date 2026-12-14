@@ -17,6 +17,7 @@ pub enum Code {
     IncludeNotFound,
     IncludeCycle,
     RootUnmapped,
+    MappingAssumed,
     ContextPragma,
     ContextPragmaIgnored,
     UnknownDirective,
@@ -33,12 +34,13 @@ pub enum Code {
 
 impl Code {
     /// Every code, in catalogue order.
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 18] = [
         Self::Syntax,
         Self::Bom,
         Self::IncludeNotFound,
         Self::IncludeCycle,
         Self::RootUnmapped,
+        Self::MappingAssumed,
         Self::ContextPragma,
         Self::ContextPragmaIgnored,
         Self::UnknownDirective,
@@ -62,6 +64,7 @@ impl Code {
             Self::IncludeNotFound => "include-not-found",
             Self::IncludeCycle => "include-cycle",
             Self::RootUnmapped => "root-unmapped",
+            Self::MappingAssumed => "mapping-assumed",
             Self::ContextPragma => "context-pragma",
             Self::ContextPragmaIgnored => "context-pragma-ignored",
             Self::UnknownDirective => "unknown-directive",
@@ -101,7 +104,7 @@ impl Code {
             Self::IncludeNotFound | Self::PlusOnly | Self::UnknownNamedLocation => {
                 Severity::Warning
             }
-            Self::RootUnmapped => Severity::Info,
+            Self::RootUnmapped | Self::MappingAssumed => Severity::Info,
             Self::ContextPragmaIgnored | Self::UnusedSuppression => Severity::Hint,
         }
     }

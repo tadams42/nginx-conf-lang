@@ -128,3 +128,7 @@ The release targets are listed four times: the table in `docs/design/vscode-inte
 build matrix in `.github/workflows/release.yml`, `targets` in `crates/nginx-conf/about.toml`, and
 `scripts/targets.mjs` in the extension repository, which downloads the archives by these names.
 Nothing checks that they agree, so change all four together.
+
+`editor_claims` in `crates/nginx-conf-lang/src/workspace.rs` copies the `filenames` and
+`filenamePatterns` of the extension's `package.json`; `nginx-conf check` names the files it claims
+that no root reaches. Change the two together.

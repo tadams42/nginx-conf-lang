@@ -58,10 +58,26 @@ deployed prefixes to workspace paths:
 
 Mappings apply to `include` and to other path arguments used for document links. The longest
 deployed prefix covering a path wins, matched on whole path components (`/etc/nginx` doesn't
-cover `/etc/nginxx`). Without a mapping, an absolute include that resolves to nothing (a missing
-path, or a glob matching nothing) gives an information-level `root-unmapped` diagnostic suggesting
-the setting, once per root, not once per include, and none of those includes gets
-`include-not-found`: the configuration is meant for another machine, and one hint says so (A90).
+cover `/etc/nginxx`).
+
+Without a set mapping, the server guesses one from the root's layout (A121). A repository copy of a
+config usually keeps the deployed directory's layout, `/etc/nginx/conf.d/*.conf` becoming
+`conf.d/*.conf` beside the copied `nginx.conf`, and without a mapping such a root would see none
+of its included files, and so check nothing in them, silently. For an absolute include no set
+mapping covers, the server drops leading components of the path until what is left exists under
+the root's directory, the longest end first: for a plain path the file or directory, for a glob
+the directories before its first wildcard, of which there must be one (`/etc/nginx/*.conf` guesses
+nothing, since it would take in every file beside the root, the root itself too). The dropped part
+is then the deployed directory and the root's directory its local side, for that include and for
+every later one it covers, as if `pathMappings` said it. One mapping is guessed per root, from the
+first include that allows one, and an information-level `mapping-assumed` diagnostic on that
+include names both sides, so a wrong guess shows and can be overruled by setting `pathMappings`.
+
+An absolute include that still resolves to nothing (a missing path, or a glob matching nothing)
+gives an information-level `root-unmapped` diagnostic suggesting the setting, once per root, not
+once per include, and none of those includes gets `include-not-found`: the configuration is meant
+for another machine, and one hint says so (A90). Its message says which checks the root goes
+without, since the missing files may define what they would report (A106).
 
 ## Include graph
 

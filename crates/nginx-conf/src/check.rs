@@ -4,7 +4,8 @@
 //! or else what the editor would find in the current directory: the `roots` setting, then the scan
 //! for `nginx.conf` files. Every file the roots reach is checked, and nothing else (A112). The
 //! diagnostics are the library's ([`Checked::diagnostics`]), so they are the editor's. Errors and
-//! warnings are printed, info and hints only when `--deny` asks for them (A111).
+//! warnings are printed, info and hints only when `--deny` asks for them (A111), except what says
+//! a root isn't seen whole, which is always printed with the files no root reaches (A121).
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -12,15 +13,17 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use clap::{Args, ValueEnum};
+use nginx_conf_lang::code::Code;
 use nginx_conf_lang::config::checked::Checked;
 use nginx_conf_lang::config::diagnostics::Diagnostic;
 use nginx_conf_lang::db::{Version, database};
 use nginx_conf_lang::settings::{Settings, Severity};
 use nginx_conf_lang::text::Lines;
-use nginx_conf_lang::workspace::{Cache, ProblemKind, Scope, Workspace};
+use nginx_conf_lang::workspace::fs::FileSystem as _;
+use nginx_conf_lang::workspace::{Cache, ProblemKind, Scope, Workspace, editor_claims};
 use serde::Serialize;
 
-use crate::disk::Disk;
+use crate::disk::{self, Disk};
 use crate::fmt::{Reporter, report_settings_file};
 use crate::project::{self, Lookup};
 
@@ -112,6 +115,12 @@ const fn word(severity: Severity) -> &'static str {
     }
 }
 
+/// Whether a diagnostic with `code` is printed whatever `--deny` is: one saying the configuration
+/// isn't seen whole, or how it was guessed, which says why other checks are quiet (A121).
+const fn always_shown(code: Code) -> bool {
+    matches!(code, Code::RootUnmapped | Code::MappingAssumed)
+}
+
 /// A usage or I/O error, already worded.
 struct Usage(String, String);
 
@@ -140,7 +149,8 @@ fn check(args: &CheckArgs, reporter: &Reporter) -> Result<u8, Usage> {
         .chain(&args.roots)
         .map(|p| cwd.join(p))
         .collect();
-    let scope = if given.is_empty() {
+    let discover = given.is_empty();
+    let scope = if discover {
         Scope::new(&cwd, true, &settings)
     } else {
         Scope {
@@ -175,23 +185,12 @@ fn check(args: &CheckArgs, reporter: &Reporter) -> Result<u8, Usage> {
     // current directory; GitHub's annotations relative to the workspace it checked out.
     let base = match std::env::var_os("GITHUB_WORKSPACE") {
         Some(workspace) if args.format == Format::Github => PathBuf::from(workspace),
-        _ => cwd,
+        _ => cwd.clone(),
     };
     let base = std::fs::canonicalize(&base).unwrap_or(base);
     let threshold = rank(args.deny.severity()).min(rank(Severity::Warning));
     let mut report = Report::new(&base);
-    // A root that can't be read, or isn't UTF-8, has no include site to report it at: the graph
-    // keeps it as a problem of a file it never reached.
-    let mut unreadable: Vec<(&Path, String)> = Vec::new();
-    for graph in workspace.graphs() {
-        for problem in &graph.problems {
-            if let ProblemKind::Unreadable { error, .. } = &problem.kind
-                && !graph.files.contains(&problem.file)
-            {
-                unreadable.push((&problem.file, error.clone()));
-            }
-        }
-    }
+    let unreadable = unreadable_roots(&workspace);
     for path in workspace.reachable() {
         let Some(parse) = cache.get(path) else {
             continue;
@@ -199,27 +198,24 @@ fn check(args: &CheckArgs, reporter: &Reporter) -> Result<u8, Usage> {
         let found: Vec<Diagnostic> = checked
             .diagnostics(&workspace, db, path, parse, &settings)
             .into_iter()
-            .filter(|d| rank(d.severity) >= threshold)
+            .filter(|d| rank(d.severity) >= threshold || always_shown(d.code))
             .collect();
         if !found.is_empty() {
             report.add(path, &parse.syntax().to_string(), found, &cache);
         }
+    }
+    if discover {
+        report.skipped = skipped(&workspace, &disk, &cwd)
+            .iter()
+            .map(|path| report.name(path))
+            .collect();
     }
 
     let failed = report
         .shown
         .iter()
         .any(|d| rank(d.severity) >= rank(args.deny.severity()));
-    match args.format {
-        Format::Human => {
-            print!("{}", report.human());
-            if let Some(summary) = report.summary() {
-                eprintln!("{summary}");
-            }
-        }
-        Format::Json => println!("{}", report.json()),
-        Format::Github => print!("{}", report.github()),
-    }
+    report.print(args.format);
     for (path, error) in &unreadable {
         reporter.error(&report.name(path), &format!("can't read: {error}"));
     }
@@ -230,6 +226,41 @@ fn check(args: &CheckArgs, reporter: &Reporter) -> Result<u8, Usage> {
     } else {
         EXIT_CLEAN
     })
+}
+
+/// The roots that can't be read, or aren't UTF-8, with why. Such a root has no include site to
+/// report it at: the graph keeps it as a problem of a file it never reached.
+fn unreadable_roots(workspace: &Workspace) -> Vec<(&Path, String)> {
+    let mut unreadable = Vec::new();
+    for graph in workspace.graphs() {
+        for problem in &graph.problems {
+            if let ProblemKind::Unreadable { error, .. } = &problem.kind
+                && !graph.files.contains(&problem.file)
+            {
+                unreadable.push((problem.file.as_path(), error.clone()));
+            }
+        }
+    }
+    unreadable
+}
+
+/// The files under `cwd` the editor would check alone, since no root reaches them, by canonical
+/// path: they aren't checked here, only named (A121).
+fn skipped(workspace: &Workspace, disk: &Disk, cwd: &Path) -> Vec<PathBuf> {
+    // A root is reached even when it can't be read, which is reported apart.
+    let mut reached = workspace.reachable();
+    let roots: Vec<PathBuf> = workspace
+        .graphs()
+        .iter()
+        .map(|g| disk.canonicalize(&g.root.path))
+        .collect();
+    reached.extend(roots.iter().map(PathBuf::as_path));
+    disk::files(cwd)
+        .into_iter()
+        .filter(|path| editor_claims(path))
+        .map(|path| disk.canonicalize(&path))
+        .filter(|path| !reached.contains(path.as_path()))
+        .collect()
 }
 
 /// The settings of the run: the settings file's, if one is used, with the flags over them. `None`
@@ -324,8 +355,17 @@ fn severity_word<S: serde::Serializer>(severity: &Severity, s: S) -> Result<S::O
 
 /// The diagnostics to print, in order of file and position.
 struct Report<'a> {
-    base:  &'a Path,
-    shown: Vec<Shown>,
+    base:    &'a Path,
+    shown:   Vec<Shown>,
+    /// The files no root reaches, as shown, which weren't checked.
+    skipped: Vec<String>,
+}
+
+/// The `--format json` output.
+#[derive(Debug, Serialize)]
+struct JsonReport<'a> {
+    diagnostics: &'a [Shown],
+    skipped:     &'a [String],
 }
 
 impl<'a> Report<'a> {
@@ -333,6 +373,7 @@ impl<'a> Report<'a> {
         Self {
             base,
             shown: Vec::new(),
+            skipped: Vec::new(),
         }
     }
 
@@ -388,6 +429,24 @@ impl<'a> Report<'a> {
         }
     }
 
+    /// Prints the report in `format`: the diagnostics on stdout, and in the human format the
+    /// files not checked and the count on stderr.
+    fn print(&self, format: Format) {
+        match format {
+            Format::Human => {
+                print!("{}", self.human());
+                if let Some(skipped) = self.skipped_line() {
+                    eprintln!("{skipped}");
+                }
+                if let Some(summary) = self.summary() {
+                    eprintln!("{summary}");
+                }
+            }
+            Format::Json => println!("{}", self.json()),
+            Format::Github => print!("{}", self.github()),
+        }
+    }
+
     /// `PATH:LINE:COLUMN: severity[code]: message` lines.
     fn human(&self) -> String {
         let mut out = String::new();
@@ -427,7 +486,23 @@ impl<'a> Report<'a> {
         (!parts.is_empty()).then(|| parts.join(", "))
     }
 
-    fn json(&self) -> String { serde_json::to_string_pretty(&self.shown).unwrap_or_default() }
+    /// The line naming the files no root reaches, `None` when there are none.
+    fn skipped_line(&self) -> Option<String> {
+        let count = match self.skipped.len() {
+            0 => return None,
+            1 => "1 file no root reaches was".to_owned(),
+            n => format!("{n} files no root reaches were"),
+        };
+        Some(format!("{count} not checked: {}", self.skipped.join(", ")))
+    }
+
+    fn json(&self) -> String {
+        let report = JsonReport {
+            diagnostics: &self.shown,
+            skipped:     &self.skipped,
+        };
+        serde_json::to_string_pretty(&report).unwrap_or_default()
+    }
 
     /// `::error file=...,line=...::message` workflow commands. Info and hints are notices.
     fn github(&self) -> String {
@@ -449,6 +524,9 @@ impl<'a> Report<'a> {
                 escape_property(&format!("nginx-conf {}", d.code)),
                 escape_data(&d.folded)
             );
+        }
+        if let Some(skipped) = self.skipped_line() {
+            let _ = writeln!(out, "::notice title=nginx-conf::{}", escape_data(&skipped));
         }
         out
     }

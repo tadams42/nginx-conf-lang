@@ -86,7 +86,8 @@ pub struct ConfigTree {
     pub root:     PathBuf,
     /// Whether the tree holds the whole configuration: false for a single file, whose includes
     /// aren't followed, and for a root with an include that names no readable file or that no
-    /// path mapping covers. What such a tree lacks may define what it uses (A106).
+    /// path mapping, set or assumed (A121), covers. What such a tree lacks may define what it
+    /// uses (A106).
     pub complete: bool,
     files:        Vec<PathBuf>,
     nodes:        Vec<Node>,
@@ -111,7 +112,7 @@ impl ConfigTree {
         let complete = graph
             .problems
             .iter()
-            .all(|p| p.kind.code() == Code::IncludeCycle);
+            .all(|p| matches!(p.kind.code(), Code::IncludeCycle | Code::MappingAssumed));
         let mut builder = Builder {
             tree: Self {
                 root: root.clone(),

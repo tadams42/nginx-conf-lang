@@ -53,33 +53,43 @@ impl FileSystem for Disk {
         if let Some(found) = self.scans.borrow().get(folder) {
             return found.clone();
         }
-        let walk = WalkBuilder::new(folder)
-            .hidden(false)
-            .require_git(false)
-            .git_global(false)
-            .filter_entry(|entry| {
-                !(entry.file_type().is_some_and(|t| t.is_dir())
-                    && SKIPPED_DIRS.iter().any(|s| entry.file_name() == *s))
-            })
-            .build();
-        let mut found: Vec<PathBuf> = walk
-            .filter_map(Result::ok)
-            // A link named `nginx.conf` counts when it leads to a file (D69 knows the file by
-            // its resolved path, the prefix by the link's); links to directories aren't
-            // followed, so the walk can't loop.
-            .filter(|e| {
-                e.file_type()
-                    .is_some_and(|t| t.is_file() || (t.is_symlink() && e.path().is_file()))
-            })
-            .filter(|e| e.file_name() == ROOT_NAME)
-            .map(ignore::DirEntry::into_path)
+        let found: Vec<PathBuf> = files(folder)
+            .into_iter()
+            .filter(|path| path.file_name().is_some_and(|name| name == ROOT_NAME))
             .collect();
-        found.sort();
         self.scans
             .borrow_mut()
             .insert(folder.to_path_buf(), found.clone());
         found
     }
+}
+
+/// Every file under `folder` the scan for roots looks at, sorted: `.gitignore` files count
+/// whether or not the folder is a git repository; hidden files and directories are looked in,
+/// except `.git`. A link to a file counts, a link to a directory is not followed.
+pub fn files(folder: &Path) -> Vec<PathBuf> {
+    let walk = WalkBuilder::new(folder)
+        .hidden(false)
+        .require_git(false)
+        .git_global(false)
+        .filter_entry(|entry| {
+            !(entry.file_type().is_some_and(|t| t.is_dir())
+                && SKIPPED_DIRS.iter().any(|s| entry.file_name() == *s))
+        })
+        .build();
+    let mut found: Vec<PathBuf> = walk
+        .filter_map(Result::ok)
+        // A link counts when it leads to a file (D69 knows the file by its resolved path, a
+        // root's prefix by the link's); links to directories aren't followed, so the walk can't
+        // loop.
+        .filter(|e| {
+            e.file_type()
+                .is_some_and(|t| t.is_file() || (t.is_symlink() && e.path().is_file()))
+        })
+        .map(ignore::DirEntry::into_path)
+        .collect();
+    found.sort();
+    found
 }
 
 #[cfg(test)]

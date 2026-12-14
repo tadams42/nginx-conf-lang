@@ -67,21 +67,29 @@ the roots come from the `roots` setting, else from the scan of the current direc
 `nginx.conf` files; when none is found, or a root is no file, can't be read or isn't UTF-8,
 `check` exits with `2` (A65's `PATH: error: message`). A file
 no root reaches is not checked: the editor checks such a file alone, in its inferred context,
-once it is opened, but in CI a wrong inference would only be noise.
+once it is opened, but in CI a wrong inference would only be noise. When the roots are discovered,
+though, the files under the current directory that the editor would take for nginx configuration
+(the VS Code extension's file name patterns) and that no root reaches are named, in one line, so
+that a config `check` doesn't see isn't mistaken for a clean one (A121).
 
 What is printed: errors and warnings, and information and hints only when `--deny` is lowered to
-them (A111). The diagnostics are the editor's, from the same library code, sorted by file and
+them (A111). `root-unmapped` and `mapping-assumed` are printed whatever `--deny` is, since they
+say which files and checks a root goes without and how its includes were found (A121); they fail
+the run only when `--deny` reaches their severity, as before. The diagnostics are the editor's, from the same library code, sorted by file and
 position, files shown relative to the current directory (D92):
 
 - `human`: one line each, `PATH:LINE:COLUMN: severity[code]: message`, with what the related
   places add folded into the message, as for an editor without related information. Line and
   column count from 1, the column in characters, as `fmt`'s messages do. A count of what was
-  printed (`2 errors, 1 warning`) goes to stderr, so stdout stays one diagnostic per line.
-- `json`: one array of objects with `file`, `line`, `column`, `endLine`, `endColumn`,
-  `severity` (`error`, `warning`, `info`, `hint`), `code`, `message`, and `related`, a list of
-  objects with the same position keys and a `message`. Nothing on stderr.
+  printed (`2 errors, 1 warning`) goes to stderr, so stdout stays one diagnostic per line. The
+  files not checked go to stderr before it: `2 files no root reaches were not checked: a, b`.
+- `json`: one object: `diagnostics`, an array of objects with `file`, `line`, `column`,
+  `endLine`, `endColumn`, `severity` (`error`, `warning`, `info`, `hint`), `code`, `message`, and
+  `related`, a list of objects with the same position keys and a `message`; and `skipped`, the
+  files not checked, as shown. Nothing on stderr.
 - `github`: one workflow command each, `::error`, `::warning`, or `::notice` for information and
-  hints, with `file`, `line`, `col`, `endLine`, `endColumn` and the title `nginx-conf <code>`. The
+  hints, with `file`, `line`, `col`, `endLine`, `endColumn` and the title `nginx-conf <code>`,
+  and the files not checked as one `::notice` without a file. The
   files are relative to `$GITHUB_WORKSPACE` when it is set, as GitHub resolves them there, so a
   step with another `working-directory` keeps its annotations.
 

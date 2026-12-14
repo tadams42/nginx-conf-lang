@@ -138,8 +138,13 @@ fn absolute_includes_are_mapped_or_get_one_hint() {
     fs.file("/w/deploy/nginx.conf", root)
         .file("/w/deploy/conf.d/a.conf", "gzip on;\n")
         .file("/w/deploy/mime.types", "types { }\n");
-    let workspace = build(&fs, &[folder("/w")], &[]);
-    // `x.conf` is no more missing than the others: one hint for the root, nothing else.
+    // Nothing of what they name is beside the root, so no mapping is guessed (A121). `x.conf` is
+    // no more missing than the others: one hint for the root, nothing else.
+    let mut elsewhere = MemoryFs::new();
+    elsewhere
+        .file("/w/deploy/nginx.conf", root)
+        .file("/w/other/conf.d/a.conf", "gzip on;\n");
+    let workspace = build(&elsewhere, &[folder("/w")], &[]);
     assert_eq!(
         problems(&workspace),
         [("/w/deploy/nginx.conf".to_owned(), "root-unmapped")]
@@ -155,6 +160,54 @@ fn absolute_includes_are_mapped_or_get_one_hint() {
     let graph = &workspace.graphs()[0];
     assert!(graph.files.contains(Path::new("/w/deploy/conf.d/a.conf")));
     assert!(graph.files.contains(Path::new("/w/deploy/mime.types")));
+    assert_eq!(graph.assumed, None);
+}
+
+/// A121: an absolute include no mapping covers, whose end exists beside the root, guesses the
+/// mapping for the rest of the root, as if `pathMappings` said it.
+#[test]
+fn a_mapping_is_guessed_from_the_root_s_layout() {
+    let mut fs = MemoryFs::new();
+    let root = "events {}\nhttp {\n  include /etc/nginx/modules/*.conf;\n  \
+                include /etc/nginx/conf.d/*.conf;\n  include /etc/nginx/x.conf;\n  \
+                include /etc/nginx/mime.types;\n  include /usr/share/y.conf;\n}\n";
+    fs.file("/w/deploy/nginx.conf", root)
+        .file("/w/deploy/conf.d/a.conf", "gzip on;\n")
+        .file("/w/deploy/mime.types", "types { }\n");
+    let workspace = build(&fs, &[folder("/w")], &[]);
+    let graph = &workspace.graphs()[0];
+    assert_eq!(
+        graph.assumed,
+        Some((PathBuf::from("/etc/nginx"), PathBuf::from("/w/deploy")))
+    );
+    assert!(graph.files.contains(Path::new("/w/deploy/conf.d/a.conf")));
+    assert!(graph.files.contains(Path::new("/w/deploy/mime.types")));
+    // `modules/` is no more beside the root than before the guess; `x.conf` is missing under the
+    // mapping, as under a set one; `/usr/share` is no part of it.
+    let kinds: Vec<&ProblemKind> = graph.problems.iter().map(|p| &p.kind).collect();
+    assert_eq!(
+        kinds,
+        [
+            &ProblemKind::Unmapped(PathBuf::from("/etc/nginx/modules/*.conf")),
+            &ProblemKind::Assumed {
+                deployed: PathBuf::from("/etc/nginx"),
+                local:    PathBuf::from("/w/deploy"),
+            },
+            &ProblemKind::NotFound(PathBuf::from("/w/deploy/x.conf")),
+        ]
+    );
+
+    // A set mapping wins, and a bare glob beside the root guesses nothing: it would take in the
+    // root itself.
+    let mut scope = folder("/w");
+    scope.mappings = PathMappings::new([(PathBuf::from("/etc/nginx"), PathBuf::from("/w/deploy"))]);
+    assert_eq!(build(&fs, &[scope], &[]).graphs()[0].assumed, None);
+    let mut bare = MemoryFs::new();
+    bare.file("/w/nginx.conf", "events {}\ninclude /etc/nginx/*.conf;\n")
+        .file("/w/a.conf", "");
+    let workspace = build(&bare, &[folder("/w")], &[]);
+    assert_eq!(workspace.graphs()[0].assumed, None);
+    assert_eq!(problems(&workspace), [("/w/nginx.conf".to_owned(), "root-unmapped")]);
 }
 
 #[test]
@@ -455,4 +508,28 @@ fn editor_paths_resolve_against_the_folder() {
     // An empty list discovers, like an unset one.
     let empty: Settings = serde_json::from_value(serde_json::json!({ "roots": [] })).unwrap();
     assert!(Scope::new(Path::new("/w"), true, &empty).roots.is_none());
+}
+
+#[test]
+fn the_files_the_editor_claims() {
+    for claimed in [
+        "/w/nginx.conf",
+        "/w/fastcgi_params",
+        "/w/x/sites-enabled/site",
+        "/w/conf.d/a.conf",
+        "/w/snippets/ssl.conf",
+        "/w/etc/nginx/deep/a.conf",
+        "/w/nginx/templates/a.conf.template",
+        "/w/a.nginx",
+    ] {
+        assert!(editor_claims(Path::new(claimed)), "{claimed}");
+    }
+    for other in [
+        "/w/supervisord.conf",
+        "/w/conf.d/a.ini",
+        "/w/conf.d/x/a.conf",
+        "/w/a.template",
+    ] {
+        assert!(!editor_claims(Path::new(other)), "{other}");
+    }
 }

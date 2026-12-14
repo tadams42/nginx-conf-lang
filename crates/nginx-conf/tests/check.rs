@@ -53,8 +53,10 @@ fn roots_are_discovered_and_what_they_reach_is_checked() {
     let dir = tree(&[
         ("nginx.conf", BROKEN),
         ("conf.d/a.conf", "server { sendfile maybe; }\n"),
-        // No root reaches it: not checked (A112).
+        // No root reaches it: not checked (A112), but named (A121).
         ("snippets/orphan.conf", "gzip a b c;\n"),
+        // Neither, and not a file the editor takes for nginx: not named either.
+        ("supervisord.conf", "[program:x]\n"),
     ]);
     let output = run(dir.path(), &[]);
     assert_eq!(code(&output), 1);
@@ -63,7 +65,10 @@ fn roots_are_discovered_and_what_they_reach_is_checked() {
         nginx.conf:3:3: error[unknown-directive]: unknown directive "gzipp", did you mean "gzip"?
     "#]]
     .assert_eq(&stdout(&output));
-    assert_eq!(stderr(&output), "2 errors\n");
+    assert_eq!(
+        stderr(&output),
+        "1 file no root reaches was not checked: snippets/orphan.conf\n2 errors\n"
+    );
 }
 
 #[test]
@@ -182,8 +187,12 @@ fn path_mappings_map_absolute_includes() {
         ),
         ("deploy/conf.d/a.conf", "gzip maybe;\n"),
     ]);
-    // Unmapped, the include reaches nothing and the hint saying so is below the threshold.
-    assert_eq!(code(&run(dir.path(), &[])), 0);
+    // Unmapped, the include reaches nothing. The hint saying so is printed though below the
+    // threshold, since it says what goes unchecked (A121).
+    let output = run(dir.path(), &[]);
+    assert_eq!(code(&output), 0);
+    assert!(stdout(&output).starts_with("nginx.conf:3:3: info[root-unmapped]"));
+    assert!(stderr(&output).contains("not checked: deploy/conf.d/a.conf"));
     let output = run(dir.path(), &["--path-mapping", "/etc/nginx=deploy"]);
     assert_eq!(code(&output), 1);
     assert!(stdout(&output).starts_with("deploy/conf.d/a.conf:1:6: error[invalid-value]"));
@@ -200,33 +209,41 @@ fn json_output_has_positions_and_related_places() {
     assert_eq!(code(&output), 1);
     let value: serde_json::Value = serde_json::from_str(&stdout(&output)).unwrap();
     expect_test::expect![[r#"
-        [
-          {
-            "code": "duplicate",
-            "column": 3,
-            "endColumn": 7,
-            "endLine": 4,
-            "file": "nginx.conf",
-            "line": 4,
-            "message": "\"gzip\" directive is duplicate",
-            "related": [
-              {
-                "column": 3,
-                "endColumn": 7,
-                "endLine": 3,
-                "file": "nginx.conf",
-                "line": 3,
-                "message": "the first \"gzip\""
-              }
-            ],
-            "severity": "error"
-          }
-        ]"#]]
+        {
+          "diagnostics": [
+            {
+              "code": "duplicate",
+              "column": 3,
+              "endColumn": 7,
+              "endLine": 4,
+              "file": "nginx.conf",
+              "line": 4,
+              "message": "\"gzip\" directive is duplicate",
+              "related": [
+                {
+                  "column": 3,
+                  "endColumn": 7,
+                  "endLine": 3,
+                  "file": "nginx.conf",
+                  "line": 3,
+                  "message": "the first \"gzip\""
+                }
+              ],
+              "severity": "error"
+            }
+          ],
+          "skipped": []
+        }"#]]
     .assert_eq(&serde_json::to_string_pretty(&value).unwrap());
-    // No summary on stderr, and clean is an empty list.
+    // No summary on stderr, and clean is empty lists.
     assert_eq!(stderr(&output), "");
-    let dir = tree(&[("nginx.conf", "events {}\n")]);
-    assert_eq!(stdout(&run(dir.path(), &["--format", "json"])).trim(), "[]");
+    let dir = tree(&[("nginx.conf", "events {}\n"), ("conf.d/x.conf", "")]);
+    let value: serde_json::Value =
+        serde_json::from_str(&stdout(&run(dir.path(), &["--format", "json"]))).unwrap();
+    assert_eq!(
+        value,
+        serde_json::json!({ "diagnostics": [], "skipped": ["conf.d/x.conf"] })
+    );
 }
 
 #[test]
