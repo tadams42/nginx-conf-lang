@@ -1,5 +1,7 @@
 ## unreleased
 
+## v0.2.0 (2026-12-14)
+
 - breaking: the project settings file is now `nginx-conf-lang.toml` or `nginx-conf-lang.json`
   (either may start with a dot); `nginx-conf.json` is no longer read, rename it to
   `nginx-conf-lang.json`. The released schema is `nginx-conf-lang.schema.json` now
