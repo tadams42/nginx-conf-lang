@@ -22,7 +22,7 @@ is complete, the editor features below all work, and `check` runs the editor's d
 The request simulator, pitfall lints, version diagnostics and include refactorings are still to
 come. The [roadmap](https://github.com/tadams42/nginx-conf-lang/blob/main/docs/design/roadmap.md)
 lists what is done and what comes next. Settings and command-line options may still change between
-releases, and [CHANGELOG.md](CHANGELOG.md) says when they do.
+releases, and [CHANGELOG.md](https://github.com/tadams42/nginx-conf-lang/blob/main/CHANGELOG.md) says when they do.
 
 ## Features
 
@@ -191,8 +191,8 @@ editor formats exactly as `nginx-conf fmt` does in CI. Some keys in the schema (
 
 - [docs/design](https://github.com/tadams42/nginx-conf-lang/blob/main/docs/design/README.md): how
   everything works and why, with the decision log
-- [CHANGELOG.md](CHANGELOG.md): what changed in each release
-- [docs/development_notes.md](docs/development_notes.md): building, testing and releasing
+- [CHANGELOG.md](https://github.com/tadams42/nginx-conf-lang/blob/main/CHANGELOG.md): what changed in each release
+- [docs/development_notes.md](https://github.com/tadams42/nginx-conf-lang/blob/main/docs/development_notes.md): building, testing and releasing
 
 ## License
 
