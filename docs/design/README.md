@@ -158,6 +158,7 @@ the linked document, and the ones most worth a second look are repeated in
 | A121 | a config `check` can't see whole     | a mapping guessed from the root's layout (`mapping-assumed`); `check` always prints it and `root-unmapped`, and names unreached files; JSON an object (2026-12-14)    |
 | A122 | `check PATH` context                 | as the editor: a root reaching it gives its context; a root or a `main`-looking file has its reach checked; else alone, inferred (cli.md, 2026-12-14)                 |
 | A123 | aligned past the width               | a directive that fits with one space but not at the run's column leaves the run, unwrapped; one too long anyway stays (formatter.md rule 10, 2026-12-14)              |
+| A124 | hand-split quoted pieces             | a directive with two quoted arguments or more, split in the input, keeps rule 16's wrapped layout though it fits (formatter.md rule 15, 2026-12-14)                   |
 
 ### Default (overrule freely)
 

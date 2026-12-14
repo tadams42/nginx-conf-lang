@@ -31,6 +31,26 @@ struct Statement {
     end:      End,
     /// A comment after the `;` or the `}` on the same line (rule 27).
     trailing: Option<String>,
+    /// Whether the input had a line break before an argument other than the first.
+    split:    bool,
+}
+
+impl Statement {
+    /// Whether the statement keeps the wrapped layout (rule 16) though it fits on one line: the
+    /// author split it, and it has two quoted arguments or more, pieces of one string such as a
+    /// `log_format`'s (rule 15, A124).
+    fn keeps_wrapped(&self) -> bool {
+        self.split
+            && matches!(self.end, End::Semicolon)
+            && self
+                .parts
+                .iter()
+                .filter(
+                    |part| matches!(part, Part::Arg { text, .. } if text.starts_with(['"', '\''])),
+                )
+                .count()
+                >= 2
+    }
 }
 
 enum Part {
@@ -239,6 +259,7 @@ fn statement(input: &str, node: &SyntaxNode) -> Statement {
         parts:    Vec::new(),
         end:      End::Semicolon,
         trailing: None,
+        split:    false,
     };
     // Where the last name or argument ends, and the line breaks since.
     let mut previous_end: Option<TextSize> = None;
@@ -254,6 +275,11 @@ fn statement(input: &str, node: &SyntaxNode) -> Statement {
                     }
                     SyntaxKind::Arg => {
                         let range = child.text_range();
+                        let first = !statement
+                            .parts
+                            .iter()
+                            .any(|part| matches!(part, Part::Arg { .. }));
+                        statement.split |= newlines > 0 && !first;
                         statement.parts.push(Part::Arg {
                             text:  child.text().to_string(),
                             glued: previous_end == Some(range.start()),
@@ -332,10 +358,11 @@ fn only_fits_alone(entry: &Entry, column: usize, indent: usize, line_width: usiz
     let Item::Statement(statement) = &entry.item else {
         return false;
     };
-    if statement
-        .parts
-        .iter()
-        .any(|part| matches!(part, Part::Comment { .. }))
+    if statement.keeps_wrapped()
+        || statement
+            .parts
+            .iter()
+            .any(|part| matches!(part, Part::Comment { .. }))
     {
         return false;
     }
@@ -533,7 +560,9 @@ impl Printer<'_> {
             match statement.end {
                 // A directive with a multi-line token is never wrapped.
                 End::Semicolon
-                    if !line.contains('\n') && indent + width(&line) > self.options.line_width =>
+                    if !line.contains('\n')
+                        && (statement.keeps_wrapped()
+                            || indent + width(&line) > self.options.line_width) =>
                 {
                     self.wrapped(statement, level, &padding);
                 }

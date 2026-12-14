@@ -129,7 +129,11 @@ http {
     always spaces, so a run lines up however wide the reader's editor shows a tab.
 15. A directive whose formatted line (aligned, with `;`) fits in the line width (100 columns by
     default) is put on one line,
-    even if the input had it on several. Existing line breaks between arguments are not kept.
+    even if the input had it on several. Existing line breaks between arguments are not kept,
+    with one exception (A124): a directive with two quoted arguments or more that the input had a
+    line break between its arguments in keeps the wrapped layout of rule 16 whatever its width.
+    Those are the pieces of one string, a `log_format`'s above all, which authors split where the
+    logged line reads best; written on one line, they stay on one line.
     Rules 15 and 16 apply to directives ending in `;`. Block headers (`location ~* "..." {`,
     `if (...) {`, `map ... {`) are always one line, whatever their length (A30).
 16. A directive that does not fit is wrapped: the name and first argument stay on the first line
