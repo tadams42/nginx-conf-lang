@@ -108,20 +108,49 @@ fn no_root_is_a_usage_error() {
 }
 
 #[test]
-fn paths_are_roots_whatever_their_name() {
-    // A113: a snippet named as PATH is a main configuration, so `server` is out of place.
+fn paths_are_checked_as_the_editor_checks_them() {
     let dir = tree(&[
-        ("main.conf", "events {}\n"),
-        ("conf.d/site.conf", "server { listen 80; }\n"),
+        (
+            "nginx.conf",
+            "events {}\nhttp {\n  include conf.d/*.conf;\n  gzipp on;\n}\n",
+        ),
+        ("conf.d/site.conf", "server { listen 80; sendfile maybe; }\n"),
+        ("snippets/lone.conf", "listen 80;\nlocation / { gzip maybe; }\n"),
+        ("other/main.conf", "events {}\nhttp { gzip maybe; }\n"),
     ]);
+    // A122: a root reaching the file gives its context, and only the file's findings are shown.
     let output = run(dir.path(), &["conf.d/site.conf"]);
+    expect_test::expect![[r#"
+        conf.d/site.conf:1:30: error[invalid-value]: invalid value "maybe" in "sendfile" directive, it must be "on" or "off"
+    "#]]
+    .assert_eq(&stdout(&output));
+    // One no root reaches is checked alone, in its inferred context: `server`, from `listen` and
+    // `location`.
+    let output = run(dir.path(), &["snippets/lone.conf"]);
+    expect_test::expect![[r#"
+        snippets/lone.conf:2:19: error[invalid-value]: invalid value "maybe" in "gzip" directive, it must be "on" or "off"
+    "#]]
+    .assert_eq(&stdout(&output));
+    // A root, or a file whose own top level is `main`, has all it reaches checked.
+    let output = run(dir.path(), &["nginx.conf", "other/main.conf"]);
+    expect_test::expect![[r#"
+        conf.d/site.conf:1:30: error[invalid-value]: invalid value "maybe" in "sendfile" directive, it must be "on" or "off"
+        nginx.conf:4:3: error[unknown-directive]: unknown directive "gzipp", did you mean "gzip"?
+        other/main.conf:2:13: error[invalid-value]: invalid value "maybe" in "gzip" directive, it must be "on" or "off"
+    "#]]
+    .assert_eq(&stdout(&output));
+    // A113: a `--root` is a main configuration whatever it holds, so `server` is out of place.
+    let output = run(dir.path(), &["--root", "conf.d/site.conf"]);
     assert_eq!(code(&output), 1);
     assert!(stdout(&output).starts_with("conf.d/site.conf:1:1: error[wrong-context]"));
-    // `--root` is the same as PATH, and the two add up.
-    let output = run(dir.path(), &["--root", "main.conf"]);
-    assert_eq!((code(&output), stdout(&output)), (0, String::new()));
-    let output = run(dir.path(), &["main.conf", "--root", "conf.d/site.conf"]);
-    assert_eq!(code(&output), 1);
+    // With `--root`, nothing is discovered: a PATH it doesn't reach is checked alone.
+    let output = run(dir.path(), &["--root", "other/main.conf", "conf.d/site.conf"]);
+    expect_test::expect![[r#"
+        conf.d/site.conf:1:30: error[invalid-value]: invalid value "maybe" in "sendfile" directive, it must be "on" or "off"
+        other/main.conf:2:13: error[invalid-value]: invalid value "maybe" in "gzip" directive, it must be "on" or "off"
+    "#]]
+    .assert_eq(&stdout(&output));
+    assert_eq!(code(&run(dir.path(), &["none.conf"])), 2);
 }
 
 #[test]

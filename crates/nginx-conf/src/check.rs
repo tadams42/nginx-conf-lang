@@ -1,26 +1,30 @@
 //! `nginx-conf check` (`cli.md`): the language server's diagnostics without an editor, for CI.
 //!
-//! The roots are the `PATH`s and `--root`s, each a main configuration whatever its name (A113),
-//! or else what the editor would find in the current directory: the `roots` setting, then the scan
-//! for `nginx.conf` files. Every file the roots reach is checked, and nothing else (A112). The
+//! The roots are the `--root`s, each a main configuration whatever its name (A113), or else what
+//! the editor would find in the current directory: the `roots` setting, then the scan for
+//! `nginx.conf` files. Without `PATH`, every file the roots reach is checked, and nothing else
+//! (A112); a `PATH` is checked as the editor checks the file once opened (A122). The
 //! diagnostics are the library's ([`Checked::diagnostics`]), so they are the editor's. Errors and
 //! warnings are printed, info and hints only when `--deny` asks for them (A111), except what says
 //! a root isn't seen whole, which is always printed with the files no root reaches (A121).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use clap::{Args, ValueEnum};
+use nginx_conf_lang::analysis::context::Place;
 use nginx_conf_lang::code::Code;
 use nginx_conf_lang::config::checked::Checked;
 use nginx_conf_lang::config::diagnostics::Diagnostic;
-use nginx_conf_lang::db::{Version, database};
+use nginx_conf_lang::db::{Context, ContextSet, Version, database};
 use nginx_conf_lang::settings::{Settings, Severity};
 use nginx_conf_lang::text::Lines;
 use nginx_conf_lang::workspace::fs::FileSystem as _;
-use nginx_conf_lang::workspace::{Cache, ProblemKind, Scope, Workspace, editor_claims};
+use nginx_conf_lang::workspace::{
+    Cache, Origin, ProblemKind, Root, Scope, Sources as _, Workspace, editor_claims,
+};
 use serde::Serialize;
 
 use crate::disk::{self, Disk};
@@ -37,10 +41,11 @@ const EXIT_USAGE: u8 = 2;
 /// The options of `nginx-conf check`.
 #[derive(Debug, Args)]
 pub struct CheckArgs {
-    /// Root config files. Without any, roots are discovered from the current directory.
+    /// Files to check, each in the context a root reaching it gives, else in its own. Without
+    /// any, every file the roots reach is checked.
     #[arg(value_name = "PATH")]
     paths:         Vec<PathBuf>,
-    /// A root config file, as PATH. Repeatable.
+    /// A main config file, whatever it holds; roots are then not discovered. Repeatable.
     #[arg(long = "root", value_name = "FILE")]
     roots:         Vec<PathBuf>,
     /// The target nginx version (the `version` setting).
@@ -143,42 +148,10 @@ fn check(args: &CheckArgs, reporter: &Reporter) -> Result<u8, Usage> {
         return Ok(EXIT_USAGE);
     };
 
-    let given: Vec<PathBuf> = args
-        .paths
-        .iter()
-        .chain(&args.roots)
-        .map(|p| cwd.join(p))
-        .collect();
-    let discover = given.is_empty();
-    let scope = if discover {
-        Scope::new(&cwd, true, &settings)
-    } else {
-        Scope {
-            roots: Some(given),
-            ..Scope::new(&cwd, true, &settings)
-        }
-    };
-
     let db = database();
     let disk = Disk::default();
     let mut cache = Cache::default();
-    let workspace = Workspace::build(&disk, &mut cache.sources(&disk), db, &[scope], &[]);
-    if let Some(missing) = workspace.missing_roots().first() {
-        let why = if missing.is_dir() {
-            "a directory, not a file"
-        } else {
-            "no such file"
-        };
-        return Err(Usage(missing.display().to_string(), why.to_owned()));
-    }
-    if workspace.graphs().is_empty() {
-        let message = format!(
-            "no {} found under {}; name the root files as PATH",
-            nginx_conf_lang::workspace::fs::ROOT_NAME,
-            cwd.display()
-        );
-        return Err(Usage("check".to_owned(), message));
-    }
+    let (workspace, files) = workspace(args, &cwd, &settings, &disk, &mut cache)?;
     let checked = Checked::build(&workspace, &mut cache.sources(&disk), db, &|_| settings.clone());
 
     // Files are known by their resolved paths, so they are shown relative to the resolved
@@ -191,7 +164,7 @@ fn check(args: &CheckArgs, reporter: &Reporter) -> Result<u8, Usage> {
     let threshold = rank(args.deny.severity()).min(rank(Severity::Warning));
     let mut report = Report::new(&base);
     let unreadable = unreadable_roots(&workspace);
-    for path in workspace.reachable() {
+    for path in &files {
         let Some(parse) = cache.get(path) else {
             continue;
         };
@@ -204,7 +177,7 @@ fn check(args: &CheckArgs, reporter: &Reporter) -> Result<u8, Usage> {
             report.add(path, &parse.syntax().to_string(), found, &cache);
         }
     }
-    if discover {
+    if args.paths.is_empty() && args.roots.is_empty() {
         report.skipped = skipped(&workspace, &disk, &cwd)
             .iter()
             .map(|path| report.name(path))
@@ -226,6 +199,103 @@ fn check(args: &CheckArgs, reporter: &Reporter) -> Result<u8, Usage> {
     } else {
         EXIT_CLEAN
     })
+}
+
+/// The roots of the run, and the files to check in them, by canonical path.
+///
+/// `--root`s are roots, whatever their name and contents (A113), and else the roots are what the
+/// editor would find from the current directory: the `roots` setting, the scan for `nginx.conf`
+/// files, and the walk up from each `PATH`. Without `PATH`, every file the roots reach is checked
+/// (A112). A `PATH` is checked as the editor would check it once opened (A122): a root reaching it
+/// gives its context, and a `PATH` that is a root, or whose own top level is `main`, has
+/// everything it reaches checked; one no root reaches is checked alone, in the context of its
+/// pragma, its template suffix or its contents.
+fn workspace(
+    args: &CheckArgs, cwd: &Path, settings: &Settings, disk: &Disk, cache: &mut Cache,
+) -> Result<(Workspace, BTreeSet<PathBuf>), Usage> {
+    let missing = |path: &Path| {
+        let why = if path.is_dir() {
+            "a directory, not a file"
+        } else {
+            "no such file"
+        };
+        Usage(path.display().to_string(), why.to_owned())
+    };
+    let paths: Vec<PathBuf> = args.paths.iter().map(|p| cwd.join(p)).collect();
+    if let Some(path) = paths.iter().find(|p| !p.is_file()) {
+        return Err(missing(path));
+    }
+    let roots: Vec<PathBuf> = args.roots.iter().map(|p| cwd.join(p)).collect();
+    let scope = Scope {
+        roots: (!roots.is_empty()).then_some(roots),
+        ..Scope::new(cwd, true, settings)
+    };
+
+    let db = database();
+    let open: Vec<PathBuf> = paths.iter().map(|p| disk.canonicalize(p)).collect();
+    let mut workspace = Workspace::build(
+        disk,
+        &mut cache.sources(disk),
+        db,
+        std::slice::from_ref(&scope),
+        &open,
+    );
+    if let Some(path) = workspace.missing_roots().first() {
+        return Err(missing(path));
+    }
+    if paths.is_empty() && workspace.graphs().is_empty() {
+        let message = format!(
+            "no {} found under {}; name the files to check as PATH",
+            nginx_conf_lang::workspace::fs::ROOT_NAME,
+            cwd.display()
+        );
+        return Err(Usage("check".to_owned(), message));
+    }
+    if paths.is_empty() {
+        let files = workspace
+            .reachable()
+            .into_iter()
+            .map(Path::to_path_buf)
+            .collect();
+        return Ok((workspace, files));
+    }
+
+    let mut files = BTreeSet::new();
+    for given in &args.roots {
+        let canonical = disk.canonicalize(&cwd.join(given));
+        let graph = workspace
+            .graphs()
+            .iter()
+            .find(|g| disk.canonicalize(&g.root.path) == canonical);
+        files.extend(graph.into_iter().flat_map(|g| g.files.iter().cloned()));
+    }
+    for (path, canonical) in paths.iter().zip(&open) {
+        let parse = cache
+            .sources(disk)
+            .parse(canonical)
+            .map_err(|error| Usage(path.display().to_string(), format!("can't read: {error}")))?;
+        let context = workspace.file_context(db, canonical, &parse);
+        let main = Place::Directives(ContextSet::EMPTY.with(Context::Main));
+        if context.roots.is_empty() && context.top == main {
+            let root = Root {
+                path:     path.clone(),
+                origin:   Origin::Given,
+                mappings: scope.mappings.clone(),
+            };
+            workspace.add_root(&root, disk, &mut cache.sources(disk), db);
+        }
+        match workspace
+            .graphs()
+            .iter()
+            .find(|g| disk.canonicalize(&g.root.path) == *canonical)
+        {
+            Some(graph) => files.extend(graph.files.iter().cloned()),
+            None => {
+                files.insert(canonical.clone());
+            }
+        }
+    }
+    Ok((workspace, files))
 }
 
 /// The roots that can't be read, or aren't UTF-8, with why. Such a root has no include site to

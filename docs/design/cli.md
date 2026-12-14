@@ -45,9 +45,11 @@ Runs the language server's diagnostics without an editor:
 ```text
 nginx-conf check [OPTIONS] [PATH]...
 
-  PATH                 root config files. Without PATH, roots are discovered from the current
-                       directory exactly as in the editor (workspace-model.md)
-  --root <FILE>        same as PATH, repeatable
+  PATH                 files to check, in the context a root reaching them gives (A122).
+                       Without PATH, every file the roots reach is checked
+  --root <FILE>        a main config file, whatever it holds; repeatable. Without --root,
+                       roots are discovered from the current directory exactly as in the
+                       editor (workspace-model.md)
   --nginx-version <V>  target nginx version (the `version` setting)
   --path-mapping <DEPLOYED=LOCAL>
                        repeatable, the `pathMappings` setting
@@ -61,11 +63,25 @@ nginx-conf check [OPTIONS] [PATH]...
 Exit codes: `0` nothing at or above the `--deny` severity, `1` diagnostics found, `2` usage or I/O
 error. In-file `# nginx-conf: allow(...)` comments apply as in the editor.
 
-What is checked: every file the roots reach, and nothing else (A112). A `PATH` is always a root,
-its context `main`, even when it is a snippet such as `conf.d/site.conf` (A113). Without `PATH`
-the roots come from the `roots` setting, else from the scan of the current directory for
-`nginx.conf` files; when none is found, or a root is no file, can't be read or isn't UTF-8,
-`check` exits with `2` (A65's `PATH: error: message`). A file
+Which roots: a `--root` is always one, its context `main`, even when it is a snippet such as
+`conf.d/site.conf` (A113), and nothing is discovered then. Without `--root` the roots come from
+the `roots` setting, else from the scan of the current directory for `nginx.conf` files and the
+walk up from each `PATH`, as the editor finds them. When there is neither `PATH` nor a root, or a
+`PATH` or root is no file, can't be read or isn't UTF-8, `check` exits with `2` (A65's
+`PATH: error: message`).
+
+What is checked: without `PATH`, every file the roots reach, and nothing else (A112). A `PATH` is
+checked as the editor checks the file once it is opened (A122), so a git hook can pass the files a
+commit changes:
+
+- a root reaching it gives its context, and only its own diagnostics are printed: a snippet
+  `conf.d/site.conf` is checked inside the `server` its root includes it in;
+- a `PATH` that is a root, or that no root reaches but whose own top level is `main` (by its pragma
+  or its contents, `events` or `http`), is a root, and every file it reaches is checked;
+- one no root reaches is checked alone, in the context of its pragma, its template suffix or its
+  contents ([workspace-model.md](workspace-model.md#orphans)), its includes not followed.
+
+A file
 no root reaches is not checked: the editor checks such a file alone, in its inferred context,
 once it is opened, but in CI a wrong inference would only be noise. When the roots are discovered,
 though, the files under the current directory that the editor would take for nginx configuration

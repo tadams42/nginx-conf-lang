@@ -147,7 +147,7 @@ the linked document, and the ones most worth a second look are repeated in
 | A110 | rest of M5                           | split three ways: S13 `check`, links, signature help, quick fixes; S21 argument completion; S22 include refactorings (implementation-plan.md, 2026-12-13)             |
 | A111 | what `check` prints                  | errors and warnings; info and hints only when `--deny` is lowered to them. The exit code follows `--deny` (cli.md, 2026-12-13)                                        |
 | A112 | files `check` covers                 | only what the roots reach; no root found under the current directory is a usage error (exit 2), orphans are not checked (cli.md, 2026-12-13)                          |
-| A113 | `check` paths                        | a `PATH` is always a root, context `main`, even a snippet such as `conf.d/site.conf` (cli.md, 2026-12-13)                                                             |
+| A113 | `check` paths                        | a `PATH` is always a root, context `main`, even a snippet such as `conf.d/site.conf`. Since A122 only `--root` (cli.md, 2026-12-13)                                   |
 | A114 | `Path` kinds                         | every argument naming a file or directory on disk gets an overlay (about 100); not URIs (`try_files`, `index`) or cookie paths (directive-db.md, 2026-12-13)          |
 | A115 | fixed-word arguments                 | the scraper reads enum arrays of other files; custom handlers taking only fixed words get `Flag`/`Enum`, and so the value check (directive-db.md, 2026-12-13)         |
 | A116 | `listen` and `server` parameters     | `Options` specs for completion only, Plus parameters left out; still no check of parameters (D28) (directive-db.md, 2026-12-13)                                       |
@@ -155,7 +155,8 @@ the linked document, and the ones most worth a second look are repeated in
 | A118 | default indentation width            | 4 spaces, not 2: the user changed their mind; `--indent-2` fixtures keep 2 covered (formatter.md, 2026-12-13)                                                         |
 | A119 | S22 out of M5                        | include refactorings become M6 of their own, so M5 closes without them; Depth, simulator, lints and modules become M7 to M10 (roadmap.md, 2026-12-13)                 |
 | A120 | findings of several roots            | one finding; its "did you mean" and fix only when all agree; sites relative to the roots' common folder (language-server.md, 2026-12-13)                              |
-| A121 | a config `check` can't see whole     | a mapping guessed from the root's layout (`mapping-assumed`); `check` always prints it and `root-unmapped`, and names unreached files; JSON an object (2026-12-14)   |
+| A121 | a config `check` can't see whole     | a mapping guessed from the root's layout (`mapping-assumed`); `check` always prints it and `root-unmapped`, and names unreached files; JSON an object (2026-12-14)    |
+| A122 | `check PATH` context                 | as the editor: a root reaching it gives its context; a root or a `main`-looking file has its reach checked; else alone, inferred (cli.md, 2026-12-14)                 |
 
 ### Default (overrule freely)
 

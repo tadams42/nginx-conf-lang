@@ -103,6 +103,9 @@ pub enum Origin {
     Scan,
     /// An `nginx.conf` found walking up from a file no other root reaches.
     WalkUp,
+    /// A file named to `nginx-conf check` that no other root reaches and whose own top level is
+    /// `main` (A122).
+    Given,
 }
 
 /// A main configuration file.
@@ -345,6 +348,20 @@ impl Workspace {
                 .push(IncludeGraph::build(&root, fs, sources, db));
         }
         workspace
+    }
+
+    /// Adds `root`, unless it is one already, and builds its graph.
+    pub fn add_root(
+        &mut self, root: &Root, fs: &dyn FileSystem, sources: &mut dyn Sources, db: &Database,
+    ) {
+        let canonical = fs.canonicalize(&root.path);
+        if self
+            .graphs
+            .iter()
+            .all(|g| fs.canonicalize(&g.root.path) != canonical)
+        {
+            self.graphs.push(IncludeGraph::build(root, fs, sources, db));
+        }
     }
 
     #[must_use]
