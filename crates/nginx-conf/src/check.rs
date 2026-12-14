@@ -74,7 +74,7 @@ pub struct CheckArgs {
 enum Format {
     /// `PATH:LINE:COLUMN: severity[code]: message`, one per line.
     Human,
-    /// One JSON array of diagnostics.
+    /// One JSON object: the diagnostics, and the files not checked.
     Json,
     /// GitHub Actions workflow commands, which annotate the lines.
     Github,
