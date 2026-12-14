@@ -71,12 +71,12 @@
       "oneOf": [
         {
           "const": "space",
-          "description": "`indentWidth` spaces per level.",
+          "description": "Spaces per level, as many as the indent width.",
           "type": "string"
         },
         {
           "const": "tab",
-          "description": "A tab per level. It counts as `indentWidth` columns, so a line's width doesn't depend on how wide an editor shows a tab.",
+          "description": "A tab per level. It counts as the indent width in columns, so a line's width doesn't depend on how wide an editor shows a tab.",
           "type": "string"
         }
       ]
@@ -175,7 +175,7 @@
       "additionalProperties": {
         "type": "string"
       },
-      "description": "Where the configuration is deployed, mapped to where it is in the workspace, such as `{\"/etc/nginx\": \"deploy/nginx\"}`.",
+      "description": "Where the configuration is deployed, mapped to where it is in the workspace, such as `/etc/nginx` to `deploy/nginx`.",
       "type": [
         "object",
         "null"

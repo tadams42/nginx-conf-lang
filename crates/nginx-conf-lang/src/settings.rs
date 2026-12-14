@@ -39,7 +39,7 @@ pub struct Settings {
     /// workspace.
     pub roots:            Option<Vec<String>>,
     /// Where the configuration is deployed, mapped to where it is in the workspace, such as
-    /// `{"/etc/nginx": "deploy/nginx"}`.
+    /// `/etc/nginx` to `deploy/nginx`.
     pub path_mappings:    Option<BTreeMap<String, String>>,
     /// The nginx version the configuration targets, such as `1.26`. Not set: the newest stable
     /// release known.

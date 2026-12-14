@@ -25,11 +25,11 @@ use crate::syntax::{SyntaxError, parse};
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum IndentStyle {
-    /// `indentWidth` spaces per level.
+    /// Spaces per level, as many as the indent width.
     #[default]
     Space,
-    /// A tab per level. It counts as `indentWidth` columns, so a line's width doesn't depend on
-    /// how wide an editor shows a tab.
+    /// A tab per level. It counts as the indent width in columns, so a line's width doesn't depend
+    /// on how wide an editor shows a tab.
     Tab,
 }
 
