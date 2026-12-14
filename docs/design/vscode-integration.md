@@ -16,9 +16,10 @@ repository, and the decisions on this side that the extension depends on.
   the extension can grey out what an older server lacks.
 - The server settings from [language-server.md](language-server.md). The extension passes them
   through unchanged and declares every project key with a `null` default (A38).
-- `nginx-conf.schema.json`, committed at the repository root and attached to releases, which the
-  extension contributes through `jsonValidation`. It bundles the pinned release's copy in the VSIX
-  rather than fetching the URL (D60), and a test there fails when a key of it isn't declared.
+- `nginx-conf-lang.schema.json` and `nginx-conf-lang.toml.schema.json`, committed at the
+  repository root and attached to releases, which the extension contributes through
+  `jsonValidation` and `tomlValidation` (D104). It bundles the pinned release's copy in the VSIX
+  rather than fetching the URL (D60), and a test there fails when a key of the JSON one isn't declared.
 
 The extension's id is `tadams42.nginx-conf-lang` (D59) and it needs VS Code 1.91 or newer (D61).
 Its VSIX files go to its GitHub releases only for now, not to the VS Code Marketplace or Open VSX
@@ -57,7 +58,8 @@ Linux rows and their Alpine twins share one archive (D52):
 nginx-conf-0.1.0-x86_64-unknown-linux-musl.tar.gz         .tar.gz on Linux and macOS
 nginx-conf-0.1.0-x86_64-unknown-linux-musl.tar.gz.sha256  sha256sum output
 nginx-conf-0.1.0-x86_64-pc-windows-msvc.zip               .zip on Windows
-nginx-conf.schema.json
+nginx-conf-lang.schema.json
+nginx-conf-lang.toml.schema.json
 ```
 
 An archive holds one directory of the same name, with `nginx-conf` (`nginx-conf.exe`), `LICENSE`,

@@ -36,7 +36,7 @@ the level set by `NGINX_CONF_LOG`.
 
 The formatter. Options, exit codes and file discovery are in [formatter.md](formatter.md#command-line).
 Only `--indent-style`, `--indent-width` and `--line-width` change the output. They override the
-`format` keys of `nginx-conf.json` (A78).
+`format` keys of the project settings file (A78).
 
 ## `nginx-conf check`
 
@@ -53,8 +53,8 @@ nginx-conf check [OPTIONS] [PATH]...
   --nginx-version <V>  target nginx version (the `version` setting)
   --path-mapping <DEPLOYED=LOCAL>
                        repeatable, the `pathMappings` setting
-  --config <FILE>      use this settings file instead of discovering `nginx-conf.json`
-  --no-config          ignore any `nginx-conf.json`
+  --config <FILE>      use this settings file (.toml or .json) instead of discovering one
+  --no-config          ignore any settings file
   --format <human|json|github>
                        `github` prints GitHub Actions annotations
   --deny <SEVERITY>    lowest severity that fails the run (default: error)
@@ -120,7 +120,8 @@ The local side of `--path-mapping` is relative to the current directory; the dep
 be absolute, or `check` exits with `2`. A settings file with errors stops the run: its errors are
 printed at their positions, as `fmt` prints them, and `check` exits with `2`.
 
-`check` and `simulate` read the same `nginx-conf.json` the editor uses (A38,
+`check` and `simulate` read the same settings file the editor uses (`nginx-conf-lang.toml` or
+`nginx-conf-lang.json`, A38, A127,
 [language-server.md](language-server.md#project-settings-file-a38)), so CI and the editor agree
 without extra flags. Without `--config`, they look in the current directory and then walk up to the
 filesystem root or the enclosing git repository root, whichever comes first. Command-line flags

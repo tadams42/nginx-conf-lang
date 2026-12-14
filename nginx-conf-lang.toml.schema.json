@@ -10,20 +10,14 @@
           "items": {
             "type": "string"
           },
-          "type": [
-            "array",
-            "null"
-          ]
+          "type": "array"
         },
         "severity": {
           "additionalProperties": {
             "$ref": "#/definitions/Severity"
           },
           "description": "Diagnostic code → severity.",
-          "type": [
-            "object",
-            "null"
-          ]
+          "type": "object"
         }
       },
       "type": "object"
@@ -32,36 +26,27 @@
       "additionalProperties": false,
       "description": "The formatter's options.",
       "properties": {
-        "indentStyle": {
-          "anyOf": [
+        "indent-style": {
+          "allOf": [
             {
               "$ref": "#/definitions/IndentStyle"
-            },
-            {
-              "type": "null"
             }
           ],
           "description": "What one level of indentation is made of. Not set: `space`."
         },
-        "indentWidth": {
+        "indent-width": {
           "description": "Spaces per level, or the columns a tab counts as, 1 to 8. Not set: 4.",
           "format": "uint",
           "maximum": 8,
           "minimum": 1,
-          "type": [
-            "integer",
-            "null"
-          ]
+          "type": "integer"
         },
-        "lineWidth": {
+        "line-width": {
           "description": "The width directives are wrapped to and comments reflowed to, 40 to 320. Not set: 100.",
           "format": "uint",
           "maximum": 320,
           "minimum": 40,
-          "type": [
-            "integer",
-            "null"
-          ]
+          "type": "integer"
         }
       },
       "type": "object"
@@ -86,10 +71,7 @@
       "properties": {
         "enable": {
           "description": "Report pitfall lints.",
-          "type": [
-            "boolean",
-            "null"
-          ]
+          "type": "boolean"
         }
       },
       "type": "object"
@@ -111,52 +93,37 @@
       "description": "The schema of this file.",
       "type": "string"
     },
-    "checkPaths": {
+    "check-paths": {
       "description": "Warn when files named by path arguments don't exist.",
-      "type": [
-        "boolean",
-        "null"
-      ]
+      "type": "boolean"
     },
     "diagnostics": {
-      "anyOf": [
+      "allOf": [
         {
           "$ref": "#/definitions/DiagnosticsSettings"
-        },
-        {
-          "type": "null"
         }
       ],
       "description": "Which diagnostics are reported, and how."
     },
-    "extraDirectives": {
+    "extra-directives": {
       "description": "Module definition files (TOML) with more directives.",
       "items": {
         "type": "string"
       },
-      "type": [
-        "array",
-        "null"
-      ]
+      "type": "array"
     },
     "format": {
-      "anyOf": [
+      "allOf": [
         {
           "$ref": "#/definitions/FormatSettings"
-        },
-        {
-          "type": "null"
         }
       ],
-      "description": "The formatter's options. Where `nginx-conf.json` sets one, it wins over the editor's settings, so the editor formats like `nginx-conf fmt` does."
+      "description": "The formatter's options. Where this file sets one, it wins over the editor's settings, so the editor formats like `nginx-conf fmt` does."
     },
     "lints": {
-      "anyOf": [
+      "allOf": [
         {
           "$ref": "#/definitions/LintSettings"
-        },
-        {
-          "type": "null"
         }
       ],
       "description": "Pitfall lints."
@@ -166,40 +133,28 @@
       "items": {
         "type": "string"
       },
-      "type": [
-        "array",
-        "null"
-      ]
+      "type": "array"
     },
-    "pathMappings": {
+    "path-mappings": {
       "additionalProperties": {
         "type": "string"
       },
       "description": "Where the configuration is deployed, mapped to where it is in the workspace, such as `{\"/etc/nginx\": \"deploy/nginx\"}`.",
-      "type": [
-        "object",
-        "null"
-      ]
+      "type": "object"
     },
     "roots": {
       "description": "Root config files, the ones nginx is started with. Not set: discovered from the workspace.",
       "items": {
         "type": "string"
       },
-      "type": [
-        "array",
-        "null"
-      ]
+      "type": "array"
     },
     "version": {
       "description": "The nginx version the configuration targets, such as `1.26`. Not set: the newest stable release known.",
       "pattern": "^[0-9]+(\\.[0-9]+){0,2}$",
-      "type": [
-        "string",
-        "null"
-      ]
+      "type": "string"
     }
   },
-  "title": "nginx-conf.json",
+  "title": "nginx-conf-lang.toml",
   "type": "object"
 }

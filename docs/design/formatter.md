@@ -17,9 +17,9 @@ the line width.
 
 Where the options come from (A77, A78):
 
-- `format.indentStyle`, `format.indentWidth` and `format.lineWidth` in `nginx-conf.json` or in the
-  editor's settings ([language-server.md](language-server.md#settings-d11)), and `fmt`'s flags
-- built-in defaults, then editor settings, then `nginx-conf.json`, then `fmt`'s flags, later
+- `format.indentStyle`, `format.indentWidth` and `format.lineWidth` in the project settings file
+  (`format.indent-style` and so on in TOML) or in the editor's settings ([language-server.md](language-server.md#settings-d11)), and `fmt`'s flags
+- built-in defaults, then editor settings, then the settings file, then `fmt`'s flags, later
   sources winning per key. For these keys the project file beats the editor, the reverse of every
   other setting (A38), so the editor and `nginx-conf fmt --check` in CI agree whenever the project
   sets them. Editor settings cover configurations with no project file, such as `/etc/nginx` over
@@ -30,7 +30,7 @@ Where the options come from (A77, A78):
 Any two installations of the same version produce identical output for identical input and
 options. The library takes the options as a value (`fmt::Options`) and never reads files; finding
 them is the binary's job. The ranges above are enforced where the options come in, the settings
-and the flags: an out-of-range number in `nginx-conf.json` is an error on that number.
+and the flags: an out-of-range number in the settings file is an error on that number.
 
 ## Example
 
@@ -349,9 +349,9 @@ nginx-conf fmt [OPTIONS] [PATH]...
   --indent-style <space|tab>
   --indent-width <N>
   --line-width <N>
-                  the formatter options; each overrides `nginx-conf.json` (A78)
-  --config <FILE> use this settings file instead of discovering `nginx-conf.json`
-  --no-config     ignore any `nginx-conf.json`
+                  the formatter options; each overrides the settings file (A78)
+  --config <FILE> use this settings file (.toml or .json) instead of discovering one
+  --no-config     ignore any settings file
   --color <auto|always|never>
   -q, --quiet     only errors (and the output: the diff, stdin mode's text)
   -V, --version
@@ -376,17 +376,18 @@ What goes where (A56):
   `NO_COLOR` is not set.
 
 Only the three option flags change the output. They are for one-off runs and scripts. CI should
-rely on `nginx-conf.json`, which the editor reads too. Every other flag is about which files to
+rely on the project settings file, which the editor reads too. Every other flag is about which files to
 touch and how to report.
 
-Each file's settings come from the nearest `nginx-conf.json` found by walking up from the file's
+Each file's settings come from the nearest settings file (`nginx-conf-lang.toml` or
+`nginx-conf-lang.json`, the first in A129's order where a directory holds several) found by walking up from the file's
 directory to the enclosing git repository root or the filesystem root, whichever comes first (D56).
 For a symbolic link that is the directory of the file it leads to, so `sites-enabled/example`
 formats like the file in `sites-available/` it points at (A86). Stdin is looked up from the
 `--stdin-filepath` directory, links resolved the same way, or the current directory without it.
 Only the `format` keys are used, and warnings about the file (editor-only keys) aren't shown. A
 file that can't be read or has errors is an error for the files it covers (exit code 2): its
-errors are reported once, as `nginx-conf.json:LINE:COLUMN: error: message`, then each file it
+errors are reported once, as `nginx-conf-lang.toml:LINE:COLUMN: error: message`, then each file it
 covers as `PATH: error: not formatted, ... has errors` (A87).
 
 Directory search picks up `nginx.conf`, `*.conf`, `*.nginx`, `*.conf.template` and the files of

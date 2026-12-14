@@ -300,15 +300,15 @@ fn option_flags_and_settings_files() {
         assert_eq!(code(&run(dir.path(), bad, "")), 2, "{bad:?}");
     }
 
-    // The nearest `nginx-conf.json` walking up from each file, up to the git root (D56).
+    // The nearest `nginx-conf-lang.json` walking up from each file, up to the git root (D56).
     write(dir.path(), ".git/HEAD", "");
     write(
         dir.path(),
-        "nginx-conf.json",
+        "nginx-conf-lang.json",
         r#"{ "format": { "indentStyle": "tab" } }"#,
     );
     write(dir.path(), "a/site.conf", UGLY);
-    write(dir.path(), "b/nginx-conf.json", "// no format keys\n{}");
+    write(dir.path(), "b/nginx-conf-lang.json", "// no format keys\n{}");
     write(dir.path(), "b/site.conf", UGLY);
     let output = run(dir.path(), &["--check", "a/site.conf", "b/site.conf"], "");
     assert_eq!(stdout(&output), "a/site.conf\nb/site.conf\n");
@@ -325,7 +325,7 @@ fn option_flags_and_settings_files() {
     );
     let output = run(dir.path(), &["--no-config", "-"], tabs);
     assert_eq!(stdout(&output), PRETTY);
-    let output = run(dir.path(), &["--config", "nginx-conf.json", "b/site.conf"], "");
+    let output = run(dir.path(), &["--config", "nginx-conf-lang.json", "b/site.conf"], "");
     assert_eq!((code(&output), read(dir.path(), "b/site.conf")), (0, tabs.to_owned()));
     // Stdin is looked up from `--stdin-filepath`, or the current directory.
     let output = run(dir.path(), &["--stdin-filepath", "b/x.conf"], tabs);
@@ -343,7 +343,7 @@ fn stdin_named_through_a_link_gets_the_settings_of_where_it_leads() {
     write(root, ".git/HEAD", "");
     write(
         root,
-        "real/nginx-conf.json",
+        "real/nginx-conf-lang.json",
         r#"{ "format": { "indentStyle": "tab" } }"#,
     );
     write(root, "real/sub/site.conf", UGLY);
@@ -367,7 +367,7 @@ fn an_invalid_settings_file_fails_the_files_it_covers() {
     write(dir.path(), ".git/HEAD", "");
     write(
         dir.path(),
-        "bad/nginx-conf.json",
+        "bad/nginx-conf-lang.json",
         "{\n  \"format\": { \"lineWidth\": 400 }\n}\n",
     );
     write(dir.path(), "bad/a.conf", UGLY);
@@ -375,7 +375,7 @@ fn an_invalid_settings_file_fails_the_files_it_covers() {
     write(dir.path(), "good/a.conf", UGLY);
     let output = run(dir.path(), &["bad", "good"], "");
     assert_eq!(code(&output), 2);
-    let settings = dir.path().join("bad/nginx-conf.json");
+    let settings = dir.path().join("bad/nginx-conf-lang.json");
     let settings = settings.display();
     // The file's errors once, then each file it covers.
     assert_eq!(
@@ -407,11 +407,11 @@ fn a_link_gets_the_settings_of_the_file_it_leads_to() {
     write(dir.path(), ".git/HEAD", "");
     write(
         dir.path(),
-        "nginx-conf.json",
+        "nginx-conf-lang.json",
         r#"{ "format": { "indentStyle": "tab" } }"#,
     );
     write(dir.path(), "sites-available/x", UGLY);
-    write(dir.path(), "sites-enabled/nginx-conf.json", "{}");
+    write(dir.path(), "sites-enabled/nginx-conf-lang.json", "{}");
     std::os::unix::fs::symlink("../sites-available/x", dir.path().join("sites-enabled/x")).unwrap();
     let output = run(dir.path(), &["sites-enabled/x"], "");
     assert_eq!(code(&output), 0, "{}", stderr(&output));

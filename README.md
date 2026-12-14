@@ -122,7 +122,7 @@ Directories are searched for `nginx.conf`, `*.conf`, `*.nginx`, `*.conf.template
 of the usual layouts (`sites-available`, `sites-enabled`, `conf.d`, `snippets`), and `.gitignore`
 is respected. Anything else has to be named explicitly. The default style is 4 spaces of
 indentation and a line width of 100. `--indent-style`, `--indent-width` and `--line-width` change
-it, as do the `format` settings in `nginx-conf.json` (below).
+it, as do the `format` settings in the project settings file (below).
 
 ### Checking
 
@@ -159,33 +159,48 @@ proxy_set_header X-Country $geoip2_country_code;
 
 An `allow` that no longer suppresses anything is reported, so stale ones don't pile up.
 
-`nginx-conf.json` can turn diagnostics off for the whole project, or change their severity.
+The project settings file can turn diagnostics off for the whole project, or change their
+severity.
 
-## Project settings: `nginx-conf.json`
+## Project settings: `nginx-conf-lang.toml`
 
 Facts about a configuration belong in its repository, where the editor, `fmt` and `check` all read
-them. Put an `nginx-conf.json` at the top of the project. Comments and trailing commas are allowed:
+them. Put an `nginx-conf-lang.toml` at the top of the project:
 
-```jsonc
-{
-  "$schema": "https://raw.githubusercontent.com/tadams42/nginx-conf-lang/main/nginx-conf.schema.json",
-  // the files nginx is started with; found automatically when not set
-  "roots": ["deploy/nginx/nginx.conf"],
-  // where the configuration is deployed, so absolute include paths resolve locally
-  "pathMappings": { "/etc/nginx": "deploy/nginx" },
-  // the nginx version it targets: decides which directives exist
-  "version": "1.26",
-  // third-party modules in use; all bundled ones when not set
-  "modules": ["lua"],
-  "diagnostics": { "disabled": ["unknown-variable"] },
-  "format": { "indentStyle": "space", "indentWidth": 4, "lineWidth": 100 },
-}
+```toml
+#:schema https://raw.githubusercontent.com/tadams42/nginx-conf-lang/main/nginx-conf-lang.toml.schema.json
+
+# the files nginx is started with; found automatically when not set
+roots = ["deploy/nginx/nginx.conf"]
+# the nginx version it targets: decides which directives exist
+version = "1.26"
+# third-party modules in use; all bundled ones when not set
+modules = ["lua"]
+
+# where the configuration is deployed, so absolute include paths resolve locally
+[path-mappings]
+"/etc/nginx" = "deploy/nginx"
+
+[diagnostics]
+disabled = ["unknown-variable"]
+
+[format]
+indent-style = "space"
+indent-width = 4
+line-width = 100
 ```
 
-The `$schema` line gives completion and validation in editors that support JSON schemas. Editor
-settings with the same names override the file, except `format`, where the file wins so that the
-editor formats exactly as `nginx-conf fmt` does in CI. Some keys in the schema (`lints`,
-`extraDirectives`) belong to features that are not built yet.
+The file can also be JSON, `nginx-conf-lang.json`, with the keys in camelCase as in the editor's
+settings (`pathMappings`, `format.indentStyle`), comments and trailing commas allowed. Either name
+can start with a dot (`.nginx-conf-lang.toml`) to hide the file. When one directory holds more
+than one, the TOML file wins over the JSON one and the hidden name over the plain one; the editor
+marks the others as ignored.
+
+The `#:schema` line (`"$schema"` in JSON, with `nginx-conf-lang.schema.json`) gives completion
+and validation in editors that support schemas. Editor settings with the same names override the
+file, except `format`, where the file wins so that the editor formats exactly as
+`nginx-conf fmt` does in CI. Some keys in the schema (`lints`, `extra-directives`) belong to
+features that are not built yet.
 
 ## Documentation
 

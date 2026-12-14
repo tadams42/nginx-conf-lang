@@ -21,7 +21,7 @@ missing file or a cycle does.
 
 Discovery, in order:
 
-1. **`roots` setting**, from `nginx-conf.json` or the editor (A38). A list of files. If set (and
+1. **`roots` setting**, from the project settings file or the editor (A38). A list of files. If set (and
    not empty), nothing is discovered for the files it covers, the walk up included. A listed file
    that doesn't exist is logged and skipped. Relative paths in the editor's settings resolve
    against each workspace folder, as does a leading `${workspaceFolder}` (D72).
@@ -106,7 +106,7 @@ Built from the parsed files of each root:
   every workspace folder for the scan, folders added later too; an editor without relative
   patterns gets one `**/*` watcher instead. Each reached file gets its diagnostics whether or not
   it is open (D10), with the settings of the innermost workspace folder holding it, or outside the
-  folders of the nearest `nginx-conf.json` an open document's walk up found (D83), unless
+  folders of the nearest settings file an open document's walk up found (D83), unless
   `diagnostics.workspace` is off (D74). Its URI is built from the path the editor knows its
   scope by: a file reached through a linked workspace folder, or macOS's `/var`, keeps the
   folder's path, not the resolved one (D82).

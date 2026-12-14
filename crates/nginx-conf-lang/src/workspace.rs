@@ -118,7 +118,7 @@ pub struct Root {
 }
 
 /// A directory whose settings say where roots are: a workspace folder, or the directory of the
-/// `nginx-conf.json` covering files outside every folder.
+/// settings file covering files outside every folder.
 #[derive(Debug, Clone, Default)]
 pub struct Scope {
     pub dir:      PathBuf,
@@ -132,7 +132,7 @@ pub struct Scope {
 impl Scope {
     /// The scope of `dir` under its `settings`: relative `roots` and `pathMappings` values
     /// resolve against `dir`, and a leading `${workspaceFolder}` is `dir` too.
-    /// (`nginx-conf.json` already resolved its own against its directory.)
+    /// (the settings file already resolved its own against its directory.)
     #[must_use]
     pub fn new(dir: &Path, folder: bool, settings: &Settings) -> Self {
         let resolve = |path: &str| {

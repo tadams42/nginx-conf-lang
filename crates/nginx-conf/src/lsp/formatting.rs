@@ -8,7 +8,7 @@ use nginx_conf_lang::workspace::ContextSource;
 use super::server::{self, Ctx};
 
 /// One edit replacing the whole text, or none when it is formatted already. The options are the
-/// document's `format` settings, `nginx-conf.json`'s winning over the editor's (A77). The
+/// document's `format` settings, the settings file's winning over the editor's (A77). The
 /// request's `FormattingOptions` (`tabSize`, `insertSpaces`) are ignored, so formatting in the
 /// editor matches `nginx-conf fmt`.
 ///

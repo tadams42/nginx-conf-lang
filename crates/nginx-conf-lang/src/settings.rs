@@ -1,20 +1,22 @@
 //! The settings of the language server and the checks (`language-server.md`, "Settings").
 //!
 //! One JSON object, from the editor (`initializationOptions`, `workspace/configuration`) and later
-//! from `nginx-conf.json` ([`project`]). Every key is optional and `null` means "not set", because
-//! VS Code reports a declared default for every key the user never set. [`Settings::merge`] lays
-//! one source over another, so built-in defaults apply only where no source sets a key.
+//! from the project settings file ([`project`]). Every key is optional and `null` means "not set",
+//! because VS Code reports a declared default for every key the user never set. [`Settings::merge`]
+//! lays one source over another, so built-in defaults apply only where no source sets a key.
 //! [`Settings::effective`] lays the editor's over the project file's, except for the `format` keys,
 //! where the project file wins (A77).
 //!
-//! [`json_schema`] derives the schema of `nginx-conf.json` from these types. It is committed at the
-//! repository root as `nginx-conf.schema.json`, and a test fails when that file is out of date.
+//! [`schema`] derives the schema of the settings file, in either format, from these types. Both are
+//! committed at the repository root (`nginx-conf-lang.schema.json`, and
+//! `nginx-conf-lang.toml.schema.json` with the keys in kebab-case), and a test fails when either is
+//! out of date.
 
 pub mod project;
 
 use std::collections::BTreeMap;
-use std::fmt;
 use std::ops::RangeInclusive;
+use std::{fmt, mem};
 
 use schemars::JsonSchema;
 use serde::de::{self, Visitor};
@@ -27,7 +29,7 @@ use crate::fmt::{IndentStyle, Options};
 /// a newer editor's settings.
 ///
 /// The doc comments of the fields are the descriptions in the schema, which editors show while
-/// `nginx-conf.json` is edited. The schema leaves out the editor-only keys (`inlayHints`,
+/// the settings file is edited. The schema leaves out the editor-only keys (`inlayHints`,
 /// `diagnostics.workspace`) and rejects unknown keys, though deserializing ignores them.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, JsonSchema)]
 #[serde(default, rename_all = "camelCase")]
@@ -60,7 +62,7 @@ pub struct Settings {
     pub lints:            LintSettings,
     /// Warn when files named by path arguments don't exist.
     pub check_paths:      Option<bool>,
-    /// The formatter's options. Where `nginx-conf.json` sets one, it wins over the editor's
+    /// The formatter's options. Where this file sets one, it wins over the editor's
     /// settings, so the editor formats like `nginx-conf fmt` does.
     #[serde(deserialize_with = "null_as_default")]
     #[schemars(with = "Option<FormatSettings>")]
@@ -109,7 +111,7 @@ impl FormatSettings {
 }
 
 /// A whole number from `MIN` to `MAX`. The check is made while the number is read, so that
-/// `nginx-conf.json` reports an error on the number, not on the object holding it.
+/// the settings file reports an error on the number, not on the object holding it.
 struct Bounded<const MIN: usize, const MAX: usize>(usize);
 
 impl<'de, const MIN: usize, const MAX: usize> Deserialize<'de> for Bounded<MIN, MAX> {
@@ -222,19 +224,28 @@ pub enum Severity {
     Hint,
 }
 
-/// The JSON Schema of `nginx-conf.json`, as committed in `nginx-conf.schema.json`.
+/// The JSON Schema of the settings file in `format`, as committed in `nginx-conf-lang.schema.json`
+/// and `nginx-conf-lang.toml.schema.json`.
 ///
-/// Draft 7, which every JSON editor supports. Besides the settings it allows the `$schema` key
-/// that points an editor at this schema.
+/// Draft 7, which every JSON and TOML editor supports. Besides the settings it allows the
+/// `$schema` key that points an editor at this schema. The TOML one spells the keys in kebab-case
+/// and has no `null`, which TOML lacks: a key is set or left out.
 #[must_use]
-pub fn json_schema() -> serde_json::Value {
+pub fn schema(format: project::Format) -> serde_json::Value {
     let schema = schemars::generate::SchemaSettings::draft07()
         .into_generator()
         .into_root_schema_for::<Settings>();
     let mut value = schema.to_value();
     tidy_schema(&mut value);
+    if format == project::Format::Toml {
+        tomlify_schema(&mut value);
+    }
+    let name = match format {
+        project::Format::Toml => "nginx-conf-lang.toml",
+        project::Format::Json => "nginx-conf-lang.json",
+    };
     if let Some(root) = value.as_object_mut() {
-        root.insert("title".to_owned(), "nginx-conf.json".into());
+        root.insert("title".to_owned(), name.into());
         root.insert(
             "description".to_owned(),
             "Project settings of nginx-conf, the language server and checks for nginx \
@@ -253,6 +264,40 @@ pub fn json_schema() -> serde_json::Value {
         }
     }
     value
+}
+
+/// The keys under each `properties` in kebab-case, and `null` dropped from every type.
+fn tomlify_schema(value: &mut serde_json::Value) {
+    use serde_json::Value;
+    match value {
+        Value::Object(object) => {
+            if let Some(Value::Object(properties)) = object.get_mut("properties") {
+                *properties = mem::take(properties)
+                    .into_iter()
+                    .map(|(key, value)| (project::kebab(&key), value))
+                    .collect();
+            }
+            if let Some(Value::Array(types)) = object.get_mut("type") {
+                types.retain(|t| t != "null");
+                if let [only] = types.as_mut_slice() {
+                    let only = only.take();
+                    object.insert("type".to_owned(), only);
+                }
+            }
+            if let Some(Value::Array(any_of)) = object.get_mut("anyOf") {
+                any_of.retain(|schema| schema.get("type").is_none_or(|t| t != "null"));
+                if let [only] = any_of.as_mut_slice() {
+                    let only = only.take();
+                    object.remove("anyOf");
+                    // Draft 7 ignores the keys next to a `$ref`, the description among them.
+                    object.insert("allOf".to_owned(), Value::Array(vec![only]));
+                }
+            }
+            object.values_mut().for_each(tomlify_schema);
+        }
+        Value::Array(items) => items.iter_mut().for_each(tomlify_schema),
+        _ => {}
+    }
 }
 
 /// Unwraps the lines of each description (editors show them as plain text) and drops each
@@ -452,12 +497,19 @@ mod tests {
 
     use super::*;
 
-    /// Run with `UPDATE_EXPECT=1` to rewrite the committed schema.
-    #[test]
-    fn committed_schema_is_up_to_date() {
-        let mut text = serde_json::to_string_pretty(&json_schema()).unwrap();
+    fn schema_text(format: project::Format) -> String {
+        let mut text = serde_json::to_string_pretty(&schema(format)).unwrap();
         text.push('\n');
-        expect_file!["../../../nginx-conf.schema.json"].assert_eq(&text);
+        text
+    }
+
+    /// Run with `UPDATE_EXPECT=1` to rewrite the committed schemas.
+    #[test]
+    fn committed_schemas_are_up_to_date() {
+        expect_file!["../../../nginx-conf-lang.schema.json"]
+            .assert_eq(&schema_text(project::Format::Json));
+        expect_file!["../../../nginx-conf-lang.toml.schema.json"]
+            .assert_eq(&schema_text(project::Format::Toml));
     }
 
     fn settings(value: serde_json::Value) -> Settings { serde_json::from_value(value).unwrap() }

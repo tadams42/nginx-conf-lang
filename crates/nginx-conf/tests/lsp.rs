@@ -426,8 +426,8 @@ fn codes(published: &Value) -> Vec<(String, i64)> {
 fn the_project_settings_file_is_read_and_reloaded() {
     let folder = tempfile::tempdir().unwrap();
     let folder_uri = format!("file://{}", folder.path().display());
-    let settings_path = folder.path().join("nginx-conf.json");
-    let settings_uri = format!("{folder_uri}/nginx-conf.json");
+    let settings_path = folder.path().join("nginx-conf-lang.json");
+    let settings_uri = format!("{folder_uri}/nginx-conf-lang.json");
     let document = format!("{folder_uri}/conf/nginx.conf");
     std::fs::write(
         &settings_path,
@@ -459,7 +459,7 @@ fn the_project_settings_file_is_read_and_reloaded() {
     assert_eq!(
         watchers,
         [
-            json!({ "globPattern": { "baseUri": format!("{folder_uri}/"), "pattern": "nginx-conf.json" } }),
+            json!({ "globPattern": { "baseUri": format!("{folder_uri}/"), "pattern": "{.nginx-conf-lang,nginx-conf-lang}.{toml,json}" } }),
             json!({ "globPattern": { "baseUri": format!("{folder_uri}/"), "pattern": "**/nginx.conf" } }),
         ]
     );
@@ -526,8 +526,8 @@ fn the_project_settings_file_is_read_and_reloaded() {
 fn a_settings_file_created_later_or_changed_unannounced_is_read() {
     let folder = tempfile::tempdir().unwrap();
     let folder_uri = format!("file://{}", folder.path().display());
-    let settings_path = folder.path().join("nginx-conf.json");
-    let settings_uri = format!("{folder_uri}/nginx-conf.json");
+    let settings_path = folder.path().join("nginx-conf-lang.json");
+    let settings_uri = format!("{folder_uri}/nginx-conf-lang.json");
     let document = format!("{folder_uri}/conf/nginx.conf");
     let capabilities = json!({ "workspace": { "didChangeWatchedFiles": {
         "dynamicRegistration": true, "relativePatternSupport": true,
@@ -576,11 +576,11 @@ fn a_settings_file_found_walking_up_outside_the_folders_is_reloaded() {
     std::fs::create_dir_all(at("folder")).unwrap();
     std::fs::create_dir_all(at("outside/a/b")).unwrap();
     std::fs::write(
-        at("outside/nginx-conf.json"),
+        at("outside/nginx-conf-lang.json"),
         r#"{ "diagnostics": { "disabled": ["bom"] } }"#,
     )
     .unwrap();
-    let settings_uri = uri("outside/nginx-conf.json");
+    let settings_uri = uri("outside/nginx-conf-lang.json");
     let document = uri("outside/a/b/site.conf");
 
     let capabilities = json!({ "workspace": { "didChangeWatchedFiles": {
@@ -597,7 +597,7 @@ fn a_settings_file_found_walking_up_outside_the_folders_is_reloaded() {
     });
 
     // Changed: the walk-up's file is watched like a folder's, and read again.
-    std::fs::write(at("outside/nginx-conf.json"), r#"{ "version": "1.26" }"#).unwrap();
+    std::fs::write(at("outside/nginx-conf-lang.json"), r#"{ "version": "1.26" }"#).unwrap();
     session.notify(
         "workspace/didChangeWatchedFiles",
         json!({ "changes": [{ "uri": settings_uri, "type": 2_i32 }] }),
@@ -615,7 +615,7 @@ fn editor_settings_win_over_the_project_file() {
     let folder = tempfile::tempdir().unwrap();
     let folder_uri = format!("file://{}", folder.path().display());
     std::fs::write(
-        folder.path().join("nginx-conf.json"),
+        folder.path().join("nginx-conf-lang.json"),
         r#"{ "diagnostics": { "disabled": ["bom"], "severity": { "syntax": "hint" } } }"#,
     )
     .unwrap();
@@ -640,7 +640,7 @@ fn formatting_takes_the_project_files_format_keys_over_the_editors() {
     let folder = tempfile::tempdir().unwrap();
     let folder_uri = format!("file://{}", folder.path().display());
     std::fs::write(
-        folder.path().join("nginx-conf.json"),
+        folder.path().join("nginx-conf-lang.json"),
         r#"{ "format": { "indentWidth": 4, "lineWidth": 40 } }"#,
     )
     .unwrap();

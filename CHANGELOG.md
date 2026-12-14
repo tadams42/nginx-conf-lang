@@ -1,5 +1,15 @@
 ## unreleased
 
+- breaking: the project settings file is now `nginx-conf-lang.toml` or `nginx-conf-lang.json`
+  (either may start with a dot); `nginx-conf.json` is no longer read, rename it to
+  `nginx-conf-lang.json`. The released schema is `nginx-conf-lang.schema.json` now
+- feat: project settings in TOML, keys in kebab-case (`check-paths`, `format.indent-style`), with
+  `nginx-conf-lang.toml.schema.json` for completion and validation in TOML editors
+- feat: when one directory holds several settings files, TOML wins over JSON and the hidden name
+  over the plain one; the editor marks each other one as ignored
+- feat: a key spelled as the other format spells it (`indentStyle` in TOML) is reported instead
+  of silently ignored
+
 ## v0.1.0 (2026-12-14)
 
 The first release: a formatter, a language server and command-line checks for nginx

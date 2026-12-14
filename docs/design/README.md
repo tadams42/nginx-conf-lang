@@ -72,7 +72,7 @@ the linked document, and the ones most worth a second look are repeated in
 | A35  | completion with several contexts     | Directives valid in every context first, the rest after, labelled (L4)                                                                                                |
 | A36  | settings prefix                      | `nginx-conf-lang.*` (P2)                                                                                                                                              |
 | A37  | nginx forks                          | Data model keeps a `source` field and the `flavor` setting name is reserved. No fork data shipped (P3)                                                                |
-| A38  | project settings file                | Server and CLI read `nginx-conf.json` (JSONC) from the workspace folder top. Editor settings override it where set (L6)                                               |
+| A38  | project settings file                | Server and CLI read the project settings file (A127) from the workspace folder top. Editor settings override it where set (L6). Was: `nginx-conf.json`                |
 | A39  | byte order mark                      | The `bom` diagnostic is an error, as nginx rejects the file. The formatter still keeps the BOM (rule 25) (L8, 2026-12-11)                                             |
 | A40  | byte order mark lexing               | A `BOM` token, then normal lexing even where nginx reads a word (`\uFEFF# x`). Documented, as the `bom` error covers it (2026-12-11)                                  |
 | A41  | `since` with backports               | First release of the newest unbroken run of releases that had it. Older sightings are reported (directive-db.md, 2026-12-11)                                          |
@@ -111,8 +111,8 @@ the linked document, and the ones most worth a second look are repeated in
 | A75  | other web servers                    | nginx only. Caddy would be a separate project that copies this one's plumbing; Traefik is not planned (landscape.md, 2026-12-12)                                      |
 | A74  | repository visibility                | public before X1 starts, so release assets and the schema URL need no token (implementation-plan.md, 2026-12-12)                                                      |
 | A76  | formatter options                    | `indentStyle`, `indentWidth`, `lineWidth` (4 spaces, 100), nothing else. Ours stays, not prettier-plugin-nginx (formatter.md, 2026-12-12)                             |
-| A77  | formatter option sources             | defaults, editor settings, then `nginx-conf.json`, which wins for `format.*`; editor `FormattingOptions` ignored (formatter.md, 2026-12-12)                           |
-| A78  | `fmt` option flags                   | `--indent-style`, `--indent-width`, `--line-width` override `nginx-conf.json`; `--config`, `--no-config` (formatter.md, 2026-12-12)                                   |
+| A77  | formatter option sources             | defaults, editor settings, then the settings file, which wins for `format.*`; editor `FormattingOptions` ignored (formatter.md, 2026-12-12)                           |
+| A78  | `fmt` option flags                   | `--indent-style`, `--indent-width`, `--line-width` override the settings file; `--config`, `--no-config` (formatter.md, 2026-12-12)                                   |
 | A79  | Lua bodies and indentation           | shifted as a unit to the block's content indentation; the Lua itself is never reformatted (formatter.md rule 38, 2026-12-12)                                          |
 | A80  | when formatter options land          | first in M4: S19 loads `nginx-conf.json`, then S18, then the workspace model (S10, S11). Was: after S10 (implementation-plan.md, 2026-12-12)                          |
 | A81  | nginx facts in handlers              | in the library's `analysis`, not the binary: target version and modules, argument words, what a position points at (architecture.md, 2026-12-12)                      |
@@ -137,7 +137,7 @@ the linked document, and the ones most worth a second look are repeated in
 | A100 | no related information               | the related places' text folded into the message (syntax hint, first duplicate); include sites are named already (language-server.md, 2026-12-12)                     |
 | A101 | a site several includes deep         | named and told apart by its whole chain of `include`s, `nginx.conf:3 → a.conf:2`, each hop as related information (language-server.md, 2026-12-12)                    |
 | A102 | a wrong key in the editor's settings | logged and dropped alone, the rest of the object kept; a value that isn't an object is still ignored whole (language-server.md, 2026-12-12)                           |
-| A103 | `nginx/reloadWorkspace`              | reads every `nginx-conf.json` again too, a full start over (language-server.md, 2026-12-12)                                                                           |
+| A103 | `nginx/reloadWorkspace`              | reads every settings file again too, a full start over (language-server.md, 2026-12-12)                                                                               |
 | A104 | a linked `nginx.conf` in the scan    | a root when it leads to a file, with the link's directory as the prefix; directory links not followed (workspace-model.md, 2026-12-12)                                |
 | A105 | `fmt --version`                      | the same two lines as `nginx-conf --version`, nginx range included (cli.md, 2026-12-12)                                                                               |
 | A106 | where names go unchecked             | no `unknown-variable` in a file no root reaches, nor in a root with an include naming no readable file or no mapping (language-server.md, 2026-12-13)                 |
@@ -161,6 +161,11 @@ the linked document, and the ones most worth a second look are repeated in
 | A124 | hand-split quoted pieces             | a directive with two quoted arguments or more, split in the input, keeps rule 16's wrapped layout though it fits (formatter.md rule 15, 2026-12-14)                   |
 | A125 | files that aren't nginx              | an orphan whose first directive name can't be nginx's (`<`, `[`, `/`, uppercase) gets no diagnostics, formatting or tokens (workspace-model.md, 2026-12-14)           |
 | A126 | release notes                        | release notes in a hand-kept `CHANGELOG.md`, user-visible changes only; the release workflow publishes the tag's section (development_notes.md, 2026-12-14)           |
+| A127 | settings file name                   | `nginx-conf-lang.toml` or `nginx-conf-lang.json`, after the project, not the executable; breaking, released as v0.2.0. Was: `nginx-conf.json` (2026-12-14)            |
+| A128 | hidden settings file                 | each name may start with a dot (`.nginx-conf-lang.toml`) (language-server.md, 2026-12-14)                                                                             |
+| A129 | several settings files in one dir    | the first of `.nginx-conf-lang.toml`, `nginx-conf-lang.toml`, `.nginx-conf-lang.json`, `nginx-conf-lang.json`; the others warn (2026-12-14)                           |
+| A130 | TOML key spelling                    | kebab-case (`check-paths`, `format.indent-style`); keys of `path-mappings`, `diagnostics.severity` are data, unchanged (2026-12-14)                                   |
+| A131 | JSON key spelling                    | camelCase, as before and as the editor's settings; two schemas, one per format (language-server.md, 2026-12-14)                                                       |
 
 ### Default (overrule freely)
 
@@ -220,11 +225,11 @@ the linked document, and the ones most worth a second look are repeated in
 | D57  | `--version` extras           | the nginx range and `--verbose` notices wait for M4 (done in S20: A96, A97)                                | [roadmap.md](roadmap.md)                         |
 | D58  | `schemars` in the library    | a normal dependency, since `Settings` derives the schema; unused code is dropped from the binary           | [language-server.md](language-server.md)         |
 | D59  | extension id                 | `tadams42.nginx-conf-lang`: the publisher of the author's other extension, the repository's name           | [vscode-integration.md](vscode-integration.md)   |
-| D60  | schema in the extension      | the pinned release's `nginx-conf.schema.json` is bundled in the VSIX, not fetched by URL                   | [vscode-integration.md](vscode-integration.md)   |
+| D60  | schema in the extension      | the pinned release's two schemas (JSON, TOML) are bundled in the VSIX, not fetched by URL                  | [vscode-integration.md](vscode-integration.md)   |
 | D61  | VS Code version floor        | `^1.91.0`, the floor of `vscode-languageclient` 12                                                         | [vscode-integration.md](vscode-integration.md)   |
-| D62  | `nginx-conf.json` parser     | `jsonc-parser` with only comments and trailing commas on; errors, type errors too, land on the token       | [language-server.md](language-server.md)         |
+| D62  | settings file parsers        | JSON: `jsonc-parser`, only comments and trailing commas on; TOML: `toml`'s spanned tree; errors on token   | [language-server.md](language-server.md)         |
 | D63  | `nginx/status` shape         | one notification per open document, sent on change, `{ uri, settings: { file, health, message } }`         | [language-server.md](language-server.md)         |
-| D64  | which settings file, watched | innermost folder's, else walk up to `/`; relative-pattern watchers per directory, else `**/` glob          | [language-server.md](language-server.md)         |
+| D64  | which settings file, watched | innermost folder's, else walk up to `/`, stopping at any of the 4 names; one glob of them per dir or `**/` | [language-server.md](language-server.md)         |
 | D68  | `include` in a table block   | the included file holds that table's entries (`map`, `geo`, `types`), as nginx accepts                     | [workspace-model.md](workspace-model.md)         |
 | D69  | links in the include graph   | files known by their resolved path; the prefix from the root's path as nginx is given it                   | [workspace-model.md](workspace-model.md)         |
 | D70  | pragma context names         | the data files' names, and for http contexts the name without `http-` (`server`)                           | [workspace-model.md](workspace-model.md)         |
@@ -240,7 +245,7 @@ the linked document, and the ones most worth a second look are repeated in
 | D80  | conditional "is duplicate"   | `repeatable.toml` overlays where the corpus showed it (`limit_req`, `proxy_redirect`, ...), oracle-checked | [directive-db.md](directive-db.md)               |
 | D81  | checks of an orphan          | alone, includes not followed; allowed if allowed in any context the file may be in                         | [language-server.md](language-server.md)         |
 | D82  | URIs of files not open       | under the path the editor gave the scope (a linked folder's), not the resolved one                         | [workspace-model.md](workspace-model.md)         |
-| D83  | settings of closed orphans   | outside every folder, the nearest `nginx-conf.json` an open document's walk up found                       | [language-server.md](language-server.md)         |
+| D83  | settings of closed orphans   | outside every folder, the nearest settings file an open document's walk up found                           | [language-server.md](language-server.md)         |
 | D84  | "did you mean"               | in the `unknown-directive` message: at most two edits, preferring names allowed in the context             | [language-server.md](language-server.md)         |
 | D85  | mail in orphan inference     | not inferred: rare in snippets; markers (`protocol`, `auth_http`) could come later, a pragma works now     | [workspace-model.md](workspace-model.md)         |
 | D86  | breaking the A98 cycle       | `ConfigTree` and checks moved up into `config`, over `workspace`; the handlers keep `analysis::context`    | [architecture.md](architecture.md)               |
@@ -258,3 +263,7 @@ the linked document, and the ones most worth a second look are repeated in
 | D98  | argument completion items    | each replaces its part only (after `$`, `@`, `=`, the host, the last path component); library's order      | [language-server.md](language-server.md)         |
 | D99  | a disabled module            | its variables unknown to check, tokens and hover; its directives coloured unknown and read so (A109)       | [language-server.md](language-server.md)         |
 | D100 | duplicate in a shared file   | one finding per first copy, each pointing at its root's; the note's path relative to the roots' folder     | [language-server.md](language-server.md)         |
+| D101 | shadowed files in the CLI    | not reported, as no warning of a settings file is; the server marks them                                   | [language-server.md](language-server.md)         |
+| D102 | `--config` format            | by extension, `.toml` or `.json`; any other is an error (exit 2), not read as JSON                         | [language-server.md](language-server.md)         |
+| D103 | keys in the other spelling   | a setting spelled as the other format spells it warns and is ignored; other unknown keys silently ignored  | [language-server.md](language-server.md)         |
+| D104 | TOML schema in the editor    | `tomlValidation` (Even Better TOML) in the extension, and a `#:schema` comment in the file itself          | [language-server.md](language-server.md)         |

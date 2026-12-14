@@ -1,6 +1,6 @@
 //! `nginx-conf fmt`: the formatter's command line (`formatter.md`, "Command line"). The
 //! formatting itself is [`nginx_conf_lang::fmt::format()`]. Only the three option flags change the
-//! output, laid over the `format` keys of each file's `nginx-conf.json` (A78). Every other flag is
+//! output, laid over the `format` keys of each file's settings file (A78). Every other flag is
 //! about which files to touch and how to report.
 
 use std::collections::HashSet;
@@ -31,23 +31,25 @@ pub struct FmtArgs {
     /// Don't write; print a unified diff, and exit 1 if any file would change.
     #[arg(long)]
     diff:           bool,
-    /// The name used for stdin in messages, and where its nginx-conf.json is looked for.
+    /// The name used for stdin in messages, and where its settings file is looked for.
     #[arg(long, value_name = "PATH")]
     stdin_filepath: Option<PathBuf>,
-    /// What one level of indentation is made of. Overrides nginx-conf.json.
+    /// What one level of indentation is made of. Overrides the settings file.
     #[arg(long, value_enum, value_name = "STYLE")]
     indent_style:   Option<Style>,
-    /// Spaces per level, or the columns a tab counts as (1 to 8). Overrides nginx-conf.json.
+    /// Spaces per level, or the columns a tab counts as (1 to 8). Overrides the settings
+    /// file.
     #[arg(long, value_name = "N", value_parser = width_parser(&Options::INDENT_WIDTHS))]
     indent_width:   Option<u64>,
     /// The width to wrap directives and reflow comments to (40 to 320). Overrides
-    /// nginx-conf.json.
+    /// the settings file.
     #[arg(long, value_name = "N", value_parser = width_parser(&Options::LINE_WIDTHS))]
     line_width:     Option<u64>,
-    /// Use this settings file for every input instead of looking for nginx-conf.json.
+    /// Use this settings file (.toml or .json) for every input instead of looking for
+    /// nginx-conf-lang.toml or nginx-conf-lang.json.
     #[arg(long, value_name = "FILE", conflicts_with = "no_config")]
     config:         Option<PathBuf>,
-    /// Ignore every nginx-conf.json.
+    /// Ignore every settings file.
     #[arg(long)]
     no_config:      bool,
     /// When to color the diff and the error messages.
@@ -98,7 +100,7 @@ enum Source {
     None,
     /// `--config`: one file for every input.
     File(PathBuf, Result<Loaded, String>),
-    /// Each input's nearest `nginx-conf.json`, walking up to the git root (D56).
+    /// Each input's nearest settings file, walking up to the git root (D56).
     Lookup(Lookup),
 }
 

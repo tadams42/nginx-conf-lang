@@ -14,9 +14,10 @@ answers are rows A21 to A30 in the [decision log](README.md#decision-log) and ar
 
 L1 to L5 were settled on 2026-12-10, see A31 to A35 in the [decision log](README.md#decision-log).
 
-L6 was settled the same day: the server and the CLI read `nginx-conf.json` (A38).
+L6 was settled the same day: the server and the CLI read `nginx-conf.json` (A38), renamed
+`nginx-conf-lang.toml` or `nginx-conf-lang.json` on 2026-12-14 (A127).
 
-**L7. Per-root overrides in `nginx-conf.json`.** A monorepo holding configs for nginx 1.24 servers
+**L7. Per-root overrides in the project settings file.** A monorepo holding configs for nginx 1.24 servers
 and 1.27 servers can't set `version` per root yet. A possible shape is
 `"overrides": [{ "roots": ["legacy/nginx.conf"], "version": "1.24" }]`. Left out until someone
 needs it.

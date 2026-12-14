@@ -28,7 +28,7 @@ use nginx_conf_lang::analysis::context::Place;
 use nginx_conf_lang::config::check::Finding;
 use nginx_conf_lang::db::{ContextSet, Database, database};
 use nginx_conf_lang::settings::Settings;
-use nginx_conf_lang::settings::project::FILE_NAME;
+use nginx_conf_lang::settings::project::{self, FILE_PATTERN};
 use nginx_conf_lang::text::Encoding;
 use nginx_conf_lang::workspace::Problem;
 use serde::Serialize;
@@ -134,16 +134,16 @@ pub struct Server {
     init_settings:    Settings,
     /// From `workspace/configuration` or `workspace/didChangeConfiguration`.
     editor_settings:  Settings,
-    /// The two merged, the editor's winning: the settings of a document no `nginx-conf.json`
+    /// The two merged, the editor's winning: the settings of a document no project settings file
     /// covers.
     settings:         Settings,
-    /// The `nginx-conf.json` files.
+    /// The project settings files.
     projects:         Projects,
     /// The settings in effect for each open document: its project file's, under `settings`.
     effective:        HashMap<Uri, Settings>,
     /// The `nginx/status` last sent for each open document.
     statuses:         HashMap<Uri, StatusParams>,
-    /// Whether `**/nginx-conf.json` is watched, for editors without relative patterns.
+    /// Whether `**/` settings files are watched, for editors without relative patterns.
     glob_watched:     bool,
     documents:        HashMap<Uri, Document>,
     /// The diagnostics last published for each document.
@@ -330,7 +330,7 @@ impl Server {
         if request.method == RELOAD_WORKSPACE {
             tracing::info!("reloading the workspace");
             self.ws.reload();
-            // The `nginx-conf.json` files too: a full start over.
+            // The settings files too: a full start over.
             let result = guard(RELOAD_WORKSPACE, || self.refresh_projects())
                 .map(|()| serde_json::Value::Null)
                 .map_err(|message| error(ErrorCode::InternalError, message));
@@ -435,10 +435,10 @@ impl Server {
                 let Some(p) = parse::<lsp_types::DidChangeWatchedFilesParams>(params) else {
                     return;
                 };
-                let suffix = format!("/{FILE_NAME}");
                 let mut settings_changed = false;
                 for change in &p.changes {
-                    if change.uri.as_str().ends_with(&suffix) {
+                    let name = change.uri.as_str().rsplit('/').next().unwrap_or_default();
+                    if project::is_file_name(name) {
                         settings_changed = true;
                     } else {
                         self.ws.file_changed(&change.uri, change.typ);
@@ -496,7 +496,7 @@ impl Server {
         self.refresh_projects();
     }
 
-    /// Reads the `nginx-conf.json` files again, publishes their diagnostics, watches the
+    /// Reads the settings files again, publishes their diagnostics, watches the
     /// directories not watched yet, and updates the workspace and the open documents.
     fn refresh_projects(&mut self) {
         let refreshed = self.projects.refresh(self.documents.keys(), self.encoding);
@@ -670,8 +670,8 @@ impl Server {
         });
     }
 
-    /// Asks the editor to report changes to `nginx-conf.json` in `dirs` (URIs ending in `/`).
-    /// Without relative patterns, the editor watches `**/nginx-conf.json` in the workspace
+    /// Asks the editor to report changes to the settings files in `dirs` (URIs ending in `/`).
+    /// Without relative patterns, the editor watches them as `**/` globs in the workspace
     /// folders instead, and files outside them are read again only when a document opens.
     fn watch(&mut self, dirs: Vec<String>) {
         if !self.client.watch_files || dirs.is_empty() {
@@ -684,7 +684,7 @@ impl Server {
                     FileSystemWatcher {
                         glob_pattern: GlobPattern::Relative(RelativePattern {
                             base_uri: OneOf::Right(base),
-                            pattern:  FILE_NAME.to_owned(),
+                            pattern:  FILE_PATTERN.to_owned(),
                         }),
                         kind:         None,
                     }
@@ -695,7 +695,7 @@ impl Server {
         } else {
             self.glob_watched = true;
             vec![FileSystemWatcher {
-                glob_pattern: GlobPattern::String(format!("**/{FILE_NAME}")),
+                glob_pattern: GlobPattern::String(format!("**/{FILE_PATTERN}")),
                 kind:         None,
             }]
         };

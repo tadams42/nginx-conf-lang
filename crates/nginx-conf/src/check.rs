@@ -55,10 +55,11 @@ pub struct CheckArgs {
     /// Repeatable.
     #[arg(long, value_name = "DEPLOYED=LOCAL")]
     path_mapping:  Vec<String>,
-    /// Use this settings file instead of looking for nginx-conf.json.
+    /// Use this settings file (.toml or .json) instead of looking for nginx-conf-lang.toml or
+    /// nginx-conf-lang.json.
     #[arg(long, value_name = "FILE", conflicts_with = "no_config")]
     config:        Option<PathBuf>,
-    /// Ignore any nginx-conf.json.
+    /// Ignore any settings file.
     #[arg(long)]
     no_config:     bool,
     /// How to print the diagnostics.

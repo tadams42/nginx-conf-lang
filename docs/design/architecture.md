@@ -46,7 +46,7 @@ crates/nginx-conf-lang/src/
 ```
 
 `settings` is in the library because the server and the CLI read the same keys (the CLI from
-`nginx-conf.json`, A38).
+the project settings file, A38).
 
 Layering, enforced by review: `syntax` depends on nothing. `db` depends on nothing. `fmt` depends
 on `syntax` and `text` only. It must not need `db`: the formatter has to give the same output

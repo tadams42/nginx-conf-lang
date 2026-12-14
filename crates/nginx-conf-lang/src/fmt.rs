@@ -21,7 +21,7 @@ use unicode_width::UnicodeWidthStr;
 use crate::syntax::{SyntaxError, parse};
 
 /// What one level of indentation is made of.
-// The doc comments are the descriptions in the schema of `nginx-conf.json`.
+// The doc comments are the descriptions in the schemas of the settings file.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum IndentStyle {

@@ -1,8 +1,8 @@
 name: Release
 
 # A `v*` tag builds `nginx-conf` for every target in `docs/design/vscode-integration.md` and
-# publishes a GitHub release with the archives, their SHA-256 checksums and
-# `nginx-conf.schema.json`. Each archive holds the binary, `LICENSE`, `README.md`,
+# publishes a GitHub release with the archives, their SHA-256 checksums and the settings
+# schemas, `nginx-conf-lang.schema.json` and `nginx-conf-lang.toml.schema.json`. Each archive holds the binary, `LICENSE`, `README.md`,
 # `THIRD_PARTY_NOTICES.md` and `THIRD_PARTY_CRATES.md` (the licences of the linked Rust crates). A tag with a `-` (`v0.1.0-rc.1`) makes a prerelease.
 #
 # The release notes are the tag's section of `CHANGELOG.md`: `## v0.1.0 (2026-12-14)` for the tag
@@ -247,7 +247,7 @@ jobs:
           # The matrix entries marked `optional: true` in the build job.
           OPTIONAL: aarch64-pc-windows-msvc
         run: |
-          cp nginx-conf.schema.json dist/
+          cp nginx-conf-lang.schema.json nginx-conf-lang.toml.schema.json dist/
           prerelease=()
           [[ "$GITHUB_REF_NAME" == *-* ]] && prerelease=(--prerelease)
           missing=""

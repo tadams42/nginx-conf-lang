@@ -466,7 +466,7 @@ relying on matching versions.
 | `nginx/simulateRequest` | request      | see below                                                                                                                            |
 | `nginx/roots`           | request      | → roots, their include graphs, orphan files with inferred contexts                                                                   |
 | `nginx/status`          | notification | server → client, per open document: its settings file and that file's health, its roots and context (see below)                      |
-| `nginx/reloadWorkspace` | request      | no params → `null`, once every folder is scanned again and every file, `nginx-conf.json` files included, read again (A103)           |
+| `nginx/reloadWorkspace` | request      | no params → `null`, once every folder is scanned again and every file, settings files included, read again (A103)                    |
 
 ### `nginx/status`
 
@@ -478,9 +478,9 @@ the last one per document and shows the active document's (D63).
 {
   "uri": "file:///srv/site/conf/conf.d/site.conf",
   "settings": {
-    "file": "file:///srv/site/nginx-conf.json", // null when no settings file covers the document
+    "file": "file:///srv/site/nginx-conf-lang.toml", // null when no settings file covers the document
     "health": "error", // "ok", "warning" (keys ignored) or "error"
-    "message": "nginx-conf.json has an error and is ignored: invalid type: string \"bom\", expected a sequence",
+    "message": "nginx-conf-lang.toml has an error and is ignored: invalid type: string \"bom\", expected a sequence",
   },
   // The roots reaching the document, empty for an orphan.
   "roots": ["file:///srv/site/conf/nginx.conf"],
@@ -570,18 +570,35 @@ The `format.*` keys are the formatter's only options (A76, [formatter.md](format
 `textDocument/formatting` ignores the editor's `FormattingOptions` (`tabSize`, `insertSpaces`), so
 the output depends on these settings alone. `format.indentWidth` accepts 1 to 8 and
 `format.lineWidth` 40 to 320, as whole numbers, written `4` or `4.0` like the schema's `integer`
-allows (D62). In `nginx-conf.json` a number out of range is an error on the number;
+allows (D62). In the settings file a number out of range is an error on the number;
 in the editor's object that one key is logged and dropped (A102).
 
 ### Project settings file (A38)
 
 Facts about a configuration (its roots, where it is deployed, which nginx it targets, which
 diagnostics the team has agreed to ignore) belong in the repository, not in each developer's
-editor. The server and the CLI therefore also read `nginx-conf.json`:
+editor. The server and the CLI therefore also read a project settings file, `nginx-conf-lang.toml`
+or `nginx-conf-lang.json` (A127):
+
+```toml
+#:schema https://raw.githubusercontent.com/tadams42/nginx-conf-lang/main/nginx-conf-lang.toml.schema.json
+roots = ["deploy/nginx/nginx.conf"]
+version = "1.26"
+modules = ["lua", "headers-more"]
+
+[path-mappings]
+"/etc/nginx" = "deploy/nginx"
+
+[diagnostics]
+# the legacy vhosts use `if` on purpose
+disabled = ["if-in-location"]
+```
+
+The same in JSON:
 
 ```jsonc
 {
-  "$schema": "https://raw.githubusercontent.com/tadams42/nginx-conf-lang/main/nginx-conf.schema.json",
+  "$schema": "https://raw.githubusercontent.com/tadams42/nginx-conf-lang/main/nginx-conf-lang.schema.json",
   "roots": ["deploy/nginx/nginx.conf"],
   "pathMappings": { "/etc/nginx": "deploy/nginx" },
   "version": "1.26",
@@ -591,50 +608,76 @@ editor. The server and the CLI therefore also read `nginx-conf.json`:
 }
 ```
 
+**Names.** Named after the project (`nginx-conf-lang`), not the executable, so the file doesn't
+read as an nginx configuration written in TOML (A127). Either name may start with a dot to hide
+the file (A128). A directory holding more than one uses the first of `.nginx-conf-lang.toml`,
+`nginx-conf-lang.toml`, `.nginx-conf-lang.json`, `nginx-conf-lang.json`: TOML before JSON, the
+hidden name before the plain one. Every other one is not read; the server puts a warning on it
+(A129). The CLI uses the same file and stays silent about the others, as it is about the
+warnings of a file it uses (D101).
+
 **Where it is found.** At the top of each workspace folder. A document in nested folders uses the
 innermost folder's file, and no other, even when that file doesn't exist. For files opened outside
-any workspace folder (`/etc/nginx` over Remote-SSH), the nearest `nginx-conf.json` walking up from
-the file's directory to the filesystem root, so `/etc/nginx/nginx-conf.json` works (D64). A file
-that isn't open, outside the folders, uses the nearest file a walk up from an open document found
-(D83). Nested
-files inside a workspace folder are not read. A monorepo with several nginx setups lists all of them under `roots` in the one file.
-Per-root overrides (a different `version` for one root) are not supported yet.
+any workspace folder (`/etc/nginx` over Remote-SSH), the nearest settings file walking up from the
+file's directory to the filesystem root, so `/etc/nginx/nginx-conf-lang.toml` works (D64). The walk
+stops at the first directory holding any of the four names. A file that isn't open, outside the
+folders, uses the nearest file a walk up from an open document found (D83). Nested files inside a
+workspace folder are not read. A monorepo with several nginx setups lists all of them under
+`roots` in the one file. Per-root overrides (a different `version` for one root) are not
+supported yet.
 
-**Format.** JSON with comments and trailing commas allowed, since people want to note why a
-diagnostic is disabled. Nothing else from JSON5 (single quotes, unquoted keys, hex numbers): the
-server accepts the files VS Code's `jsonc` mode and the schema accept (D62). A file holding no
-value (empty, or only comments) sets nothing. Relative paths (`roots`, `pathMappings` values, `extraDirectives`) resolve
-against the directory holding the file.
+**Format.** The extension decides: `.toml` or `.json`. `--config` takes a file of either kind and
+refuses any other extension (D102).
+
+- TOML spells the keys in kebab-case (`check-paths`, `format.indent-style`), as TOML files
+  usually do (A130). TOML has no `null`: a key is set or left out. The keys of `path-mappings`
+  and `diagnostics.severity` are data (paths, diagnostic codes) and are never renamed. The
+  document is parsed into a tree that keeps every key's and value's position, each setting's key
+  is renamed to the JSON spelling in place, and the settings are read from that tree, so errors
+  land on the token as in JSON (D62).
+- JSON spells them in camelCase, as the editor's settings do (A131). Comments and trailing
+  commas are allowed, since people want to note why a diagnostic is disabled. Nothing else from
+  JSON5 (single quotes, unquoted keys, hex numbers): the server accepts the files VS Code's
+  `jsonc` mode and the schema accept (D62).
+
+A file holding no value (empty, or only comments) sets nothing. Relative paths (`roots`,
+`pathMappings` values, `extraDirectives`) resolve against the directory holding the file.
 
 **Which keys.** The project keys: `roots`, `pathMappings`, `version`, `modules`,
 `extraDirectives`, `checkPaths`, `diagnostics.disabled`, `diagnostics.severity`, `lints.*` and
-`format.*`. Editor presentation keys (`inlayHints.*`, `diagnostics.workspace`) are editor-only. In
-the file they produce a warning and are ignored.
+`format.*` (JSON spelling). Editor presentation keys (`inlayHints.*`, `diagnostics.workspace`) are
+editor-only. In the file they produce a warning and are ignored. A setting spelled as the other
+format spells it (`indentStyle` in TOML, `indent-style` in JSON) gets a warning naming the right
+spelling and is ignored; any other unknown key is ignored silently (D103).
 
-**Precedence.** Built-in defaults, then `nginx-conf.json`, then editor settings, with later sources
-winning per key. Editor settings only win where the user actually set them. The `format.*` keys
-are the exception (A77): for them `nginx-conf.json` wins over editor settings, so formatting in the
-editor matches `nginx-conf fmt` in CI whenever the project sets them. VS Code returns
-declared defaults for unset keys, so the extension declares every project key with a `null`
-default, and the server treats `null` as "not set". Objects (`pathMappings`,
+**Precedence.** Built-in defaults, then the settings file, then editor settings, with later
+sources winning per key. Editor settings only win where the user actually set them. The
+`format.*` keys are the exception (A77): for them the settings file wins over editor settings, so
+formatting in the editor matches `nginx-conf fmt` in CI whenever the project sets them. VS Code
+returns declared defaults for unset keys, so the extension declares every project key with a
+`null` default, and the server treats `null` as "not set". Objects (`pathMappings`,
 `diagnostics.severity`) merge per entry. Lists replace as a whole.
 
-**Reloading.** The server watches the file through `workspace/didChangeWatchedFiles`, registered
-dynamically, and re-reads it on change. With relative patterns it watches `nginx-conf.json` in each
-workspace folder and each directory a walk up looked in. Without them it watches
-`**/nginx-conf.json`, which editors apply inside the workspace folders only, so a file outside them
-is read again only when a document opens or closes (D64). A client that can't register watchers at
-run time gets none, and every file is read again only when a document opens or closes. A file that
-fails to parse or validate gets an error on itself, at the offending token, and `health: "error"` in
-`nginx/status`, and the server carries on as if the file didn't exist. An editor-only key gets a
-warning on itself and `health: "warning"`, and the rest of the file applies. The status notification
-also names the settings file in effect, so "why is this diagnostic off?" has a visible answer.
+**Reloading.** The server watches the files through `workspace/didChangeWatchedFiles`, registered
+dynamically, and re-reads them on change. With relative patterns it watches
+`{.nginx-conf-lang,nginx-conf-lang}.{toml,json}` in each workspace folder and each directory a walk
+up looked in. Without them it watches the same names under `**/`, which editors apply inside the
+workspace folders only, so a file outside them is read again only when a document opens or closes
+(D64). A client that can't register watchers at run time gets none, and every file is read again
+only when a document opens or closes. Deleting the file in use lets the next one in the order take
+over. A file that fails to parse or validate gets an error on itself, at the offending token, and
+`health: "error"` in `nginx/status`, and the server carries on as if the file didn't exist. An
+editor-only or misspelled key gets a warning on itself and `health: "warning"`, and the rest of the
+file applies. The status notification also names the settings file in effect, so "why is this
+diagnostic off?" has a visible answer.
 
-**Schema.** The Rust settings struct derives a JSON Schema (`schemars`, draft 7). The schema is
-committed as `nginx-conf.schema.json` at the repository root, attached to releases, and contributed
-by the VS Code extension through `jsonValidation`. Editing `nginx-conf.json` in VS Code then gets
-completion and validation with no extra work. A test fails when the committed file is out of date
-(`UPDATE_EXPECT=1` rewrites it).
+**Schema.** The Rust settings struct derives a JSON Schema (`schemars`, draft 7), in two forms:
+`nginx-conf-lang.schema.json` for JSON and `nginx-conf-lang.toml.schema.json` for TOML, the second
+with the keys in kebab-case and without `null`. Both are committed at the repository root,
+attached to releases, and contributed by the VS Code extension: through `jsonValidation`, and
+through `tomlValidation` for the Even Better TOML extension (D104). A TOML file can also name its
+schema itself with a `#:schema` comment, which TOML editors read. A test fails when a committed
+file is out of date (`UPDATE_EXPECT=1` rewrites them).
 
 The schema describes the file, not the editor's settings: it leaves out the editor-only keys and
 rejects unknown keys (A72), so a typo such as `"diagnostic"` is flagged while it is typed. It allows

@@ -1,11 +1,12 @@
-//! `nginx-conf.json` in the server (`language-server.md`, "Project settings file"): which file
-//! covers each open document, reading the files, the diagnostics on them, which directories to
-//! watch, and the settings part of `nginx/status`.
+//! The project settings files in the server (`language-server.md`, "Project settings file"):
+//! which file covers each open document, reading the files, the diagnostics on them, which
+//! directories to watch, and the settings part of `nginx/status`.
 //!
 //! A document inside a workspace folder is covered by the file at the top of the innermost folder
-//! holding it, whether or not that file exists. A document outside every folder is covered by
-//! the nearest file walking up from its directory. The files are tiny, so every change reloads
-//! all of them ([`Projects::refresh`]) instead of tracking which one changed.
+//! holding it, whether or not that file exists. Where a directory holds more than one, the first
+//! of [`FILE_NAMES`] is used and each other one gets a warning. A document outside every folder is
+//! covered by the nearest file walking up from its directory. The files are tiny, so every change
+//! reloads all of them ([`Projects::refresh`]) instead of tracking which one changed.
 //!
 //! File URIs are built from the folder's or the document's own URI, never from a path, so the
 //! diagnostics land on the resource the editor knows, whatever its drive letter case and
@@ -17,7 +18,7 @@ use std::path::{Path, PathBuf};
 
 use lsp_types::{Diagnostic, DiagnosticSeverity, Position, PublishDiagnosticsParams, Range, Uri};
 use nginx_conf_lang::settings::Settings;
-use nginx_conf_lang::settings::project::{FILE_NAME, Level};
+use nginx_conf_lang::settings::project::{self, FILE_NAMES, Level};
 use nginx_conf_lang::text::Encoding;
 use nginx_conf_lang::workspace::Scope;
 use serde::Serialize;
@@ -25,7 +26,7 @@ use serde::Serialize;
 use super::document::Positions;
 use super::uri::{dir_uri, parent_uri, uri_to_path};
 use super::workspace::ContextStatus;
-use crate::project::{Loaded, Visit, load, walk_up};
+use crate::project::{Loaded, Visit, in_dir, load, walk_up};
 
 /// What the editor shows as the source of the diagnostics on the file.
 const SOURCE: &str = "nginx-conf";
@@ -50,6 +51,8 @@ enum State {
     Missing,
     Unreadable(String),
     Loaded(Box<Loaded>),
+    /// Not read: the named file in the same directory wins over it.
+    Shadowed(&'static str),
 }
 
 impl State {
@@ -57,7 +60,7 @@ impl State {
     fn settings(&self) -> Option<&Settings> {
         match self {
             Self::Loaded(loaded) => loaded.file.settings.as_ref(),
-            Self::Missing | Self::Unreadable(_) => None,
+            Self::Missing | Self::Unreadable(_) | Self::Shadowed(_) => None,
         }
     }
 }
@@ -81,7 +84,7 @@ pub struct Projects {
 pub struct Refreshed {
     /// Diagnostics of settings files that changed, an empty list for ones fixed or gone.
     pub diagnostics: Vec<PublishDiagnosticsParams>,
-    /// Directories (URIs ending in `/`) whose `nginx-conf.json` is not watched yet.
+    /// Directories (URIs ending in `/`) whose settings files are not watched yet.
     pub watch:       Vec<String>,
 }
 
@@ -104,7 +107,7 @@ pub struct StatusParams {
 /// The settings file in effect for a document, and its health.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SettingsStatus {
-    /// The `nginx-conf.json` that covers the document, `null` when none exists.
+    /// The settings file that covers the document, `null` when none exists.
     pub file:    Option<Uri>,
     pub health:  Health,
     /// What is wrong, when the health is not `ok`.
@@ -151,33 +154,59 @@ impl Projects {
     pub fn refresh<'a>(
         &mut self, documents: impl Iterator<Item = &'a Uri>, encoding: Encoding,
     ) -> Refreshed {
-        let mut wanted: HashMap<PathBuf, String> = HashMap::new();
+        // Settings file → its URI, and the name of the file that wins over it, if one does.
+        let mut wanted: HashMap<PathBuf, (String, Option<&'static str>)> = HashMap::new();
         let mut dirs: Vec<String> = Vec::new();
         for folder in &self.folders {
-            wanted.insert(folder.path.join(FILE_NAME), file_uri(&folder.uri));
+            let name = in_dir(&folder.path)
+                .first()
+                .copied()
+                .unwrap_or(FILE_NAMES[1]);
+            wanted.insert(folder.path.join(name), (file_uri(&folder.uri, name), None));
             dirs.push(folder.uri.clone());
         }
         self.covering.clear();
         for document in documents {
             let found = self.locate(document.as_str(), &mut dirs);
             let path = found.map(|(path, uri)| {
-                wanted.insert(path.clone(), uri);
+                wanted.insert(path.clone(), (uri, None));
                 path
             });
             self.covering.insert(document.clone(), path);
         }
+        let used: Vec<(PathBuf, String)> = wanted
+            .iter()
+            .map(|(path, (uri, _))| (path.clone(), uri.clone()))
+            .collect();
+        for (path, uri) in used {
+            let (Some(dir), Some((dir_uri, _))) = (path.parent(), uri.rsplit_once('/')) else {
+                continue;
+            };
+            if let [first, others @ ..] = in_dir(dir).as_slice() {
+                for name in others {
+                    let shadowed = (file_uri(&format!("{dir_uri}/"), name), Some(*first));
+                    wanted.insert(dir.join(name), shadowed);
+                }
+            }
+        }
 
         self.files.clear();
         let mut refreshed = Refreshed::default();
-        for (path, uri) in wanted {
+        for (path, (uri, shadowed_by)) in wanted {
             let Ok(uri) = uri.parse::<Uri>() else {
                 tracing::warn!("not a URI: {uri}");
                 continue;
             };
-            let state = match load(&path) {
-                Ok(loaded) => State::Loaded(Box::new(loaded)),
-                Err(error) if error.kind() == io::ErrorKind::NotFound => State::Missing,
-                Err(error) => State::Unreadable(format!("can't read {FILE_NAME}: {error}")),
+            let state = if let Some(used) = shadowed_by {
+                State::Shadowed(used)
+            } else {
+                match load(&path) {
+                    Ok(loaded) => State::Loaded(Box::new(loaded)),
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => State::Missing,
+                    Err(error) => {
+                        State::Unreadable(format!("can't read {}: {error}", name_of(&path)))
+                    }
+                }
             };
             if !matches!(state, State::Missing) {
                 tracing::info!("settings file {}: {}", path.display(), summary(&state));
@@ -230,7 +259,11 @@ impl Projects {
     fn locate(&self, document: &str, dirs: &mut Vec<String>) -> Option<(PathBuf, String)> {
         let path = uri_to_path(document)?;
         if let Some(folder) = self.folder_of(&path) {
-            return Some((folder.path.join(FILE_NAME), file_uri(&folder.uri)));
+            let name = in_dir(&folder.path)
+                .first()
+                .copied()
+                .unwrap_or(FILE_NAMES[1]);
+            return Some((folder.path.join(name), file_uri(&folder.uri, name)));
         }
         // Walk up the path and the URI together, one directory at a time: `uri` is the URI of
         // the directory being looked in.
@@ -245,7 +278,8 @@ impl Projects {
             next = parent_uri(dir);
             Visit::Look
         })?;
-        Some((found, file_uri(uri)))
+        let uri = file_uri(uri, &name_of(&found));
+        Some((found, uri))
     }
 
     /// The directories whose settings say where roots are, each with its settings over `base`:
@@ -257,7 +291,10 @@ impl Projects {
             .folders
             .iter()
             .map(|folder| {
-                let settings = Settings::effective(loaded(&folder.path.join(FILE_NAME)), base);
+                let file = self
+                    .used_in(&folder.path)
+                    .and_then(|file| file.state.settings());
+                let settings = Settings::effective(file, base);
                 Scope::new(&folder.path, true, &settings)
             })
             .collect();
@@ -281,12 +318,12 @@ impl Projects {
     /// settings file above it that an open document's walk up found (D64).
     pub fn settings_for_path(&self, path: &Path) -> Option<&Settings> {
         let file = match self.folder_of(path) {
-            Some(folder) => self.files.get(&folder.path.join(FILE_NAME))?,
+            Some(folder) => self.used_in(&folder.path)?,
             None => {
                 self.files
                     .iter()
                     .filter(|(file, state)| {
-                        !matches!(state.state, State::Missing)
+                        !matches!(state.state, State::Missing | State::Shadowed(_))
                             && file.parent().is_some_and(|dir| path.starts_with(dir))
                     })
                     .max_by_key(|(file, _)| file.components().count())?
@@ -300,6 +337,15 @@ impl Projects {
     /// error.
     pub fn settings(&self, document: &Uri) -> Option<&Settings> {
         self.file_of(document)?.state.settings()
+    }
+
+    /// The settings file in use in directory `dir`, missing or not, but not one shadowed.
+    fn used_in(&self, dir: &Path) -> Option<&File> {
+        FILE_NAMES.iter().find_map(|name| {
+            self.files
+                .get(&dir.join(name))
+                .filter(|file| !matches!(file.state, State::Shadowed(_)))
+        })
     }
 
     fn file_of(&self, document: &Uri) -> Option<&File> {
@@ -321,7 +367,7 @@ impl Projects {
         };
         let uri = Some(file.uri.clone());
         match &file.state {
-            State::Missing => ok(None),
+            State::Missing | State::Shadowed(_) => ok(None),
             State::Unreadable(message) => {
                 SettingsStatus {
                     file:    uri,
@@ -340,8 +386,9 @@ impl Projects {
                     n => format!(" (and {} more)", n - 1),
                 };
                 let (health, message) = if worst == Some(Level::Error) {
+                    let name = file.uri.as_str().rsplit('/').next().unwrap_or_default();
                     let message =
-                        format!("{FILE_NAME} has an error and is ignored: {}{more}", first.message);
+                        format!("{name} has an error and is ignored: {}{more}", first.message);
                     (Health::Error, message)
                 } else {
                     (Health::Warning, format!("{}{more}", first.message))
@@ -361,6 +408,7 @@ fn summary(state: &State) -> String {
     match state {
         State::Missing => "missing".to_owned(),
         State::Unreadable(message) => message.clone(),
+        State::Shadowed(used) => format!("ignored, {used} is used"),
         State::Loaded(loaded) if loaded.file.problems.is_empty() => "loaded".to_owned(),
         State::Loaded(loaded) => format!("{} problems", loaded.file.problems.len()),
     }
@@ -378,6 +426,11 @@ fn diagnostics(state: &State, encoding: Encoding) -> Vec<Diagnostic> {
     };
     match state {
         State::Missing => Vec::new(),
+        State::Shadowed(used) => {
+            let start = Range::new(Position::new(0, 0), Position::new(0, 0));
+            let message = project::shadowed(used).message;
+            vec![diagnostic(start, DiagnosticSeverity::WARNING, message)]
+        }
         State::Unreadable(message) => {
             let start = Range::new(Position::new(0, 0), Position::new(0, 0));
             vec![diagnostic(
@@ -416,8 +469,14 @@ const fn publish(uri: Uri, diagnostics: Vec<Diagnostic>) -> PublishDiagnosticsPa
     }
 }
 
-/// The URI of the settings file in directory `dir` (ending in `/`).
-fn file_uri(dir: &str) -> String { format!("{dir}{FILE_NAME}") }
+/// The URI of settings file `name` in directory `dir` (ending in `/`).
+fn file_uri(dir: &str, name: &str) -> String { format!("{dir}{name}") }
+
+/// The file name of `path`, for messages.
+fn name_of(path: &Path) -> String {
+    path.file_name()
+        .map_or_default(|name| name.to_string_lossy().into_owned())
+}
 
 #[cfg(test)]
 mod tests {
@@ -435,9 +494,9 @@ mod tests {
             fs::create_dir_all(at(dir)).unwrap();
         }
         // Nested files in a folder are not read; one above a folder is not either.
-        fs::write(at("ws/sub/nginx-conf.json"), r#"{ "version": "1.20" }"#).unwrap();
-        fs::write(at("outside/nginx-conf.json"), r#"{ "version": "1.22" }"#).unwrap();
-        fs::write(at("nginx-conf.json"), r#"{ "version": "1.24" }"#).unwrap();
+        fs::write(at("ws/sub/nginx-conf-lang.json"), r#"{ "version": "1.20" }"#).unwrap();
+        fs::write(at("outside/nginx-conf-lang.json"), r#"{ "version": "1.22" }"#).unwrap();
+        fs::write(at("nginx-conf-lang.json"), r#"{ "version": "1.24" }"#).unwrap();
 
         let mut projects = Projects::new(&[uri(&at("ws"))]);
         let in_folder = uri(&at("ws/sub/x.conf"));
@@ -464,7 +523,7 @@ mod tests {
         assert_eq!(version(&projects, &other).unwrap().minor, 24);
         assert_eq!(
             projects.status(&outside).file,
-            Some(uri(&at("outside/nginx-conf.json")))
+            Some(uri(&at("outside/nginx-conf-lang.json")))
         );
         // A file that isn't open, outside the folders: the nearest file a walk up found.
         let closed = |p: &str| projects.settings_for_path(&at(p)).and_then(|s| s.version);
@@ -473,16 +532,20 @@ mod tests {
         assert_eq!(closed("ws/sub/closed.conf"), None);
 
         // A file at the folder's top is created with an error, then fixed.
-        fs::write(at("ws/nginx-conf.json"), r#"{ "version": 1 }"#).unwrap();
+        fs::write(at("ws/nginx-conf-lang.json"), r#"{ "version": 1 }"#).unwrap();
         let refreshed = projects.refresh(docs.iter(), Encoding::Utf16);
         assert_eq!(refreshed.diagnostics.len(), 1);
-        assert_eq!(refreshed.diagnostics[0].uri, uri(&at("ws/nginx-conf.json")));
+        assert_eq!(refreshed.diagnostics[0].uri, uri(&at("ws/nginx-conf-lang.json")));
         assert!(refreshed.watch.is_empty(), "watched already");
         let status = projects.status(&in_folder);
         assert_eq!(status.health, Health::Error);
         assert_eq!(projects.settings(&in_folder), None);
 
-        fs::write(at("ws/nginx-conf.json"), r#"{ "version": "1.26", "inlayHints": {} }"#).unwrap();
+        fs::write(
+            at("ws/nginx-conf-lang.json"),
+            r#"{ "version": "1.26", "inlayHints": {} }"#,
+        )
+        .unwrap();
         let refreshed = projects.refresh(docs.iter(), Encoding::Utf16);
         assert_eq!(refreshed.diagnostics.len(), 1);
         let warning = &refreshed.diagnostics[0].diagnostics;
@@ -492,11 +555,73 @@ mod tests {
         assert_eq!(version(&projects, &in_folder).unwrap().minor, 26);
 
         // Deleted: back to no settings, and the diagnostics are cleared.
-        fs::remove_file(at("ws/nginx-conf.json")).unwrap();
+        fs::remove_file(at("ws/nginx-conf-lang.json")).unwrap();
         let refreshed = projects.refresh(docs.iter(), Encoding::Utf16);
         assert_eq!(refreshed.diagnostics.len(), 1);
         assert!(refreshed.diagnostics[0].diagnostics.is_empty());
         assert_eq!(projects.settings(&in_folder), None);
         assert_eq!(projects.status(&in_folder).health, Health::Ok);
+    }
+
+    /// In one directory the first of `FILE_NAMES` is used, each other one gets a warning, and
+    /// deleting the one used lets the next take over.
+    #[test]
+    fn one_file_per_directory_wins() {
+        let root = tempfile::tempdir().unwrap();
+        let at = |p: &str| root.path().join(p);
+        for dir in ["ws", "outside/a"] {
+            fs::create_dir_all(at(dir)).unwrap();
+        }
+        fs::write(at("ws/nginx-conf-lang.toml"), "version = \"1.22\"\n").unwrap();
+        fs::write(at("ws/nginx-conf-lang.json"), r#"{ "version": "1.20" }"#).unwrap();
+        fs::write(at("outside/.nginx-conf-lang.toml"), "version = \"1.24\"\n").unwrap();
+        fs::write(at("outside/nginx-conf-lang.toml"), "version = \"1.26\"\n").unwrap();
+
+        let mut projects = Projects::new(&[uri(&at("ws"))]);
+        let in_folder = uri(&at("ws/x.conf"));
+        let outside = uri(&at("outside/a/y.conf"));
+        let docs = [in_folder.clone(), outside.clone()];
+        let refreshed = projects.refresh(docs.iter(), Encoding::Utf16);
+        let mut warned: Vec<_> = refreshed
+            .diagnostics
+            .iter()
+            .map(|d| (d.uri.as_str().to_owned(), d.diagnostics[0].message.clone()))
+            .collect();
+        warned.sort();
+        assert_eq!(
+            warned,
+            [
+                (
+                    uri(&at("outside/nginx-conf-lang.toml")).as_str().to_owned(),
+                    "ignored: .nginx-conf-lang.toml in the same directory is used instead"
+                        .to_owned()
+                ),
+                (
+                    uri(&at("ws/nginx-conf-lang.json")).as_str().to_owned(),
+                    "ignored: nginx-conf-lang.toml in the same directory is used instead"
+                        .to_owned()
+                ),
+            ]
+        );
+        let version = |projects: &Projects, doc| projects.settings(doc).and_then(|s| s.version);
+        assert_eq!(version(&projects, &in_folder).unwrap().minor, 22);
+        assert_eq!(version(&projects, &outside).unwrap().minor, 24);
+        assert_eq!(
+            projects.status(&in_folder).file,
+            Some(uri(&at("ws/nginx-conf-lang.toml")))
+        );
+        assert_eq!(projects.status(&in_folder).health, Health::Ok);
+        let closed = projects.settings_for_path(&at("ws/closed.conf"));
+        assert_eq!(closed.and_then(|s| s.version).unwrap().minor, 22);
+
+        fs::remove_file(at("ws/nginx-conf-lang.toml")).unwrap();
+        let refreshed = projects.refresh(docs.iter(), Encoding::Utf16);
+        assert_eq!(version(&projects, &in_folder).unwrap().minor, 20);
+        let cleared = refreshed
+            .diagnostics
+            .iter()
+            .find(|d| d.uri == uri(&at("ws/nginx-conf-lang.json")))
+            .unwrap();
+        assert!(cleared.diagnostics.is_empty());
     }
 }
