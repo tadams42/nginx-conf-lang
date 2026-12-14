@@ -270,3 +270,4 @@ the linked document, and the ones most worth a second look are repeated in
 | D105 | status bar text              | `nginx: <root> [+N] › <contexts>`, `no root` for an orphan; warning icon when that is inferred/unknown     | [vscode-integration.md](vscode-integration.md)   |
 | D106 | status bar click             | foreign file: Change Language Mode; settings file not `ok`: opens it; else opens the first root            | [vscode-integration.md](vscode-integration.md)   |
 | D107 | status of a foreign file     | its settings file's health isn't shown, since the server ignores the file                                  | [vscode-integration.md](vscode-integration.md)   |
+| D108 | competing nginx extensions   | other extensions registering `nginx` in any case (`NGINX` too) are named in a warning, once per extension  | [vscode-integration.md](vscode-integration.md)   |
