@@ -24,8 +24,8 @@ repository, and the decisions on this side that the extension depends on.
   the JSON one isn't declared.
 
 The extension's id is `tadams42.nginx-conf-lang` (D59) and it needs VS Code 1.91 or newer (D61).
-Its VSIX files go to its GitHub releases only for now, not to the VS Code Marketplace or Open VSX
-(A84).
+It is published to the VS Code Marketplace and Open VSX from v0.2.0, and its GitHub releases carry
+the same VSIX files (A84).
 
 ## Shipping the binary (A10)
 
