@@ -58,7 +58,8 @@ jobs:
           fi
 
       # The section of CHANGELOG.md under its `## ` heading, up to the next one, leading blank
-      # lines dropped.
+      # lines dropped. GitHub renders each newline in a release body as a line break, so the
+      # hard-wrapped paragraphs and list items are joined into one line each (code blocks kept).
       - name: Release notes from CHANGELOG.md
         run: |
           if [[ "$GITHUB_REF" == refs/tags/* && "$GITHUB_REF_NAME" != *-* ]]; then
@@ -67,7 +68,15 @@ jobs:
             heading="## unreleased"
           fi
           awk -v h="$heading" 'index($0, h) == 1 { f = 1; next } /^## / { if (f) exit } f' \
-            CHANGELOG.md | sed '/./,$!d' > release-notes.md
+            CHANGELOG.md | sed '/./,$!d' | awk '
+              function flush() { if (buf != "") print buf; buf = "" }
+              /^```/ { flush(); print; code = !code; next }
+              code { print; next }
+              /^[[:space:]]*$/ { flush(); print ""; next }
+              /^([[:space:]]*([-*] |[0-9]+\. )|#|\|)/ { flush(); buf = $0; next }
+              { sub(/^[[:space:]]+/, ""); buf = (buf == "" ? $0 : buf " " $0) }
+              END { flush() }
+            ' > release-notes.md
           if [[ "$heading" != "## unreleased" ]] && ! grep -q . release-notes.md; then
             echo "::error::CHANGELOG.md has no notes under a heading starting '$heading'"
             exit 1
