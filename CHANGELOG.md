@@ -1,5 +1,9 @@
 ## unreleased
 
+- fix: `nginx-conf check` without `--root` ignored the `roots` setting of the project settings
+  file and discovered roots by scanning instead, so a snippet named `nginx.conf` was checked as a
+  root
+
 ## v0.2.0 (2026-12-14)
 
 - breaking: the project settings file is now `nginx-conf-lang.toml` or `nginx-conf-lang.json`

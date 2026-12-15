@@ -245,9 +245,15 @@ fn workspace(
         return Err(missing(path));
     }
     let roots: Vec<PathBuf> = args.roots.iter().map(|p| cwd.join(p)).collect();
+    let scope = Scope::new(cwd, true, settings);
+    // `--root`s replace the `roots` setting; without any, the setting stands.
     let scope = Scope {
-        roots: (!roots.is_empty()).then_some(roots),
-        ..Scope::new(cwd, true, settings)
+        roots: if roots.is_empty() {
+            scope.roots
+        } else {
+            Some(roots)
+        },
+        ..scope
     };
 
     let db = database();

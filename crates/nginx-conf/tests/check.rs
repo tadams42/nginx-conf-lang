@@ -265,6 +265,31 @@ fn a_broken_settings_file_stops_the_run() {
     assert!(stderr(&output).contains("can't read"), "{}", stderr(&output));
 }
 
+/// The `roots` setting replaces the scan, so a snippet named `nginx.conf` that the listed root
+/// includes is checked in its include site's context, not as a root; `--root` replaces the setting.
+#[test]
+fn the_roots_setting_replaces_the_scan() {
+    let dir = tree(&[
+        ("nginx-conf-lang.toml", "roots = [\"etc/nginx.conf\"]\n"),
+        (
+            "etc/nginx.conf",
+            "events {}\nhttp {\n  include ../site/nginx.conf;\n}\n",
+        ),
+        ("site/nginx.conf", "server { listen 80; }\n"),
+    ]);
+    let output = run(dir.path(), &[]);
+    assert_eq!(code(&output), 0, "{}", stdout(&output));
+    let output = run(dir.path(), &["site/nginx.conf"]);
+    assert_eq!(code(&output), 0, "{}", stdout(&output));
+    let output = run(dir.path(), &["--root", "site/nginx.conf"]);
+    assert_eq!(code(&output), 1);
+    assert!(
+        stdout(&output).contains("error[wrong-context]"),
+        "{}",
+        stdout(&output)
+    );
+}
+
 #[test]
 fn path_mappings_map_absolute_includes() {
     let dir = tree(&[
