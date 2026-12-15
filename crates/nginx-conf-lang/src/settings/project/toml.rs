@@ -6,6 +6,7 @@
 
 use std::borrow::Cow;
 use std::mem;
+use std::ops::Range;
 
 use serde::Deserialize as _;
 use toml::Spanned;
@@ -13,14 +14,23 @@ use toml::de::{DeTable, DeValue, Deserializer};
 
 use super::{Problem, Settings, check_key, error, holds_settings};
 
-/// The settings in `text`, with warnings about its keys, or the error that makes it be ignored.
-pub(super) fn read(text: &str) -> Result<(Settings, Vec<Problem>), Problem> {
+/// What [`read`] found: the settings, warnings about the file's keys, and the range of each
+/// `roots` entry.
+pub(super) type Read = (Settings, Vec<Problem>, Vec<Range<usize>>);
+
+/// The settings in `text`, with warnings about its keys and the range of each `roots` entry, or
+/// the error that makes it be ignored.
+pub(super) fn read(text: &str) -> Result<Read, Problem> {
     let mut root = DeTable::parse(text).map_err(|e| to_problem(&e, text))?;
     let mut problems = Vec::new();
     rename(root.get_mut(), "", &mut problems);
+    let roots_at = match root.get_ref().get("roots").map(Spanned::get_ref) {
+        Some(DeValue::Array(entries)) => entries.iter().map(Spanned::span).collect(),
+        _ => Vec::new(),
+    };
     let settings =
         Settings::deserialize(Deserializer::from(root)).map_err(|e| to_problem(&e, text))?;
-    Ok((settings, problems))
+    Ok((settings, problems, roots_at))
 }
 
 /// Renames the keys of `table`, at path `at` in camelCase, and of the tables in it, to camelCase.

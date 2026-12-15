@@ -99,7 +99,7 @@ enum Source {
     /// `--no-config`.
     None,
     /// `--config`: one file for every input.
-    File(PathBuf, Result<Loaded, String>),
+    File(PathBuf, Box<Result<Loaded, String>>),
     /// Each input's nearest settings file, walking up to the git root (D56).
     Lookup(Lookup),
 }
@@ -119,7 +119,7 @@ impl Settings {
             Source::None
         } else if let Some(path) = &args.config {
             let loaded = project::load(path).map_err(|error| format!("can't read: {error}"));
-            Source::File(path.clone(), loaded)
+            Source::File(path.clone(), Box::new(loaded))
         } else {
             Source::Lookup(Lookup::default())
         };
@@ -135,7 +135,7 @@ impl Settings {
     fn options(&mut self, dir: &Path, name: &str, reporter: &Reporter) -> Option<Options> {
         let found = match &mut self.source {
             Source::None => None,
-            Source::File(path, loaded) => Some((path.as_path(), &*loaded)),
+            Source::File(path, loaded) => Some((path.as_path(), &**loaded)),
             Source::Lookup(lookup) => lookup.settings_for(dir),
         };
         let file = match found {

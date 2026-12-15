@@ -602,15 +602,36 @@ leaves nothing to decide when a directory holds several. The names v0.2.0 also r
 any more: not looked for and not warned about, a clean split a day after that release. The CLI
 stays silent about the warnings of the file it uses (D101).
 
-**Where it is found.** At the top of each workspace folder. A document in nested folders uses the
-innermost folder's file, and no other, even when that file doesn't exist. For files opened outside
-any workspace folder (`/etc/nginx` over Remote-SSH), the nearest settings file walking up from the
-file's directory to the filesystem root, so `/etc/nginx/.nginx-conf-lang.toml` works (D64). The
-walk stops at the first directory holding the file. A file that isn't open, outside the
-folders, uses the nearest file a walk up from an open document found (D83). Nested files inside a
-workspace folder are not read. A monorepo with several nginx setups lists all of them under
-`roots` in the one file. Per-root overrides (a different `version` for one root) are not
-supported yet.
+**Where it is found.** Every settings file in a workspace folder is read, and each one's directory
+is a **scope** of its own (A133). A document's settings come from the nearest
+`.nginx-conf-lang.toml` above it, up to the top of the innermost workspace folder holding it, and
+from the file at that top, whether or not it exists, when there is none nearer. The nearest file
+wins, and files further up add nothing to it (A135): merging, as `.editorconfig` does, would save
+repeating `format` and `diagnostics`, but needs merge rules for every key (merging `roots` means
+nothing) and a marker to stop it. An `extend = "../.nginx-conf-lang.toml"` key can come later if the
+repetition hurts. The folders' files are looked for with the scan for roots (`.gitignore` respected,
+`.git`, `node_modules` and `target` skipped), once, and again after one appears or goes, or at every
+refresh for an editor that can't watch files (D116). For files opened outside any workspace folder
+(`/etc/nginx` over Remote-SSH), the nearest settings file walking up from the file's directory to
+the filesystem root, so `/etc/nginx/.nginx-conf-lang.toml` works (D64). The walk stops at the first
+directory holding the file. A file that isn't open, outside the folders, uses the nearest file a
+walk up from an open document found (D83).
+
+A scope owns its subtree ([workspace-model.md](workspace-model.md#roots), A136): its `roots`, or
+its own scan for `nginx.conf` with its `pathMappings`, decide where the roots in it are. So a
+repository backing up several servers' configurations side by side gives each server's directory
+its own settings file, with that server's `/etc/nginx` mapping, and configurations for different
+nginx versions in separate directories get a `version` each. A `roots` entry naming a file inside
+a nested scope gets a warning on the entry, and `health: "warning"`, and is ignored, so a root
+never has two sets of mappings (D115). A file with an error still bounds its scope, whose settings
+are then the editor's alone, as for a folder whose file has an error (D111).
+
+A root may include a file in another scope, such as shared snippets at the top of the repository.
+The settings about the nginx the root is started with, `version`, `modules`, `pathMappings` and
+`extraDirectives`, come from the root's scope, and so does `checkPaths`, since the checks run once
+per root (D112); a file two roots reach is checked once per root. The settings about the file,
+`format` and `diagnostics`, come from the file's own scope, so a file formats as `nginx-conf fmt`
+formats it and its diagnostics don't change with who includes it (A137).
 
 **Format.** TOML, which allows comments, since people want to note why a diagnostic is
 disabled. `--config PATH` reads any path as TOML, whatever its name, as the explicit path is the
@@ -635,7 +656,10 @@ settings, gets a warning naming the kebab-case spelling and is ignored; any othe
 ignored silently (D103, D110).
 
 **Precedence.** Built-in defaults, then the settings file, then editor settings, with later
-sources winning per key. Editor settings only win where the user actually set them. The
+sources winning per key. The editor's `roots` and `pathMappings` are relative to the workspace
+folder, so they apply to the folder's own scope only, not to the scopes of settings files nested
+in it, whose mappings they would otherwise override; the other editor settings apply in every
+scope (A138). Editor settings only win where the user actually set them. The
 `format.*` keys are the exception (A77): for them the settings file wins over editor settings, so
 formatting in the editor matches `nginx-conf fmt` in CI whenever the project sets them. VS Code
 returns declared defaults for unset keys, so the extension declares every project key with a
@@ -644,7 +668,8 @@ returns declared defaults for unset keys, so the extension declares every projec
 
 **Reloading.** The server watches the files through `workspace/didChangeWatchedFiles`, registered
 dynamically, and re-reads them on change. With relative patterns it watches
-`.nginx-conf-lang.toml` in each workspace folder and each directory a walk up looked in. Without
+`**/.nginx-conf-lang.toml` in each workspace folder, nested files included, and
+`.nginx-conf-lang.toml` in each directory a walk up looked in. Without
 them it watches the same name under `**/`, which editors apply inside the
 workspace folders only, so a file outside them is read again only when a document opens or closes
 (D64). A client that can't register watchers at run time gets none, and every file is read again

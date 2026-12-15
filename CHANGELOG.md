@@ -5,6 +5,13 @@
   convert a JSON one to TOML, with the keys in kebab-case. `--config` reads any path as TOML.
   `nginx-conf-lang.schema.json` is no longer released; `nginx-conf-lang.toml.schema.json` is the
   settings file's schema
+- feat: every `.nginx-conf-lang.toml` in a workspace folder is read, and each one's directory is
+  a scope of its own: its `roots`, or its own scan for `nginx.conf` with its `path-mappings`,
+  decide where the roots below it are, and a file takes `format` and `diagnostics` from the
+  nearest settings file above it. A repository holding several servers' configurations side by
+  side gives each its own file and `/etc/nginx` mapping. `nginx-conf check` reads the settings
+  files below the current directory the same way, unless `--root`, `--path-mapping`, `--config`
+  or `--no-config` is given
 - fix: `nginx-conf check` without `--root` ignored the `roots` setting of the project settings
   file and discovered roots by scanning instead, so a snippet named `nginx.conf` was checked as a
   root

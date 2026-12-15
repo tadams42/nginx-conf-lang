@@ -381,7 +381,8 @@ touch and how to report.
 
 Each file's settings come from the nearest settings file (`.nginx-conf-lang.toml`, A132) found by
 walking up from the file's directory to the enclosing git repository root or the filesystem root,
-whichever comes first (D56).
+whichever comes first (D56). The editor takes a file's `format` keys from the nearest settings file
+above it too (A135), so a file nested in a workspace folder formats the same in both.
 For a symbolic link that is the directory of the file it leads to, so `sites-enabled/example`
 formats like the file in `sites-available/` it points at (A86). Stdin is looked up from the
 `--stdin-filepath` directory, links resolved the same way, or the current directory without it.

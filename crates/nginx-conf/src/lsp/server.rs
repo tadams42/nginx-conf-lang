@@ -21,8 +21,8 @@ use lsp_types::request::{
 };
 use lsp_types::{
     ConfigurationItem, ConfigurationParams, Diagnostic, DidChangeWatchedFilesRegistrationOptions,
-    FileSystemWatcher, GlobPattern, NumberOrString, OneOf, PublishDiagnosticsParams, Registration,
-    RegistrationParams, RelativePattern, Uri,
+    FileChangeType, FileSystemWatcher, GlobPattern, NumberOrString, OneOf,
+    PublishDiagnosticsParams, Registration, RegistrationParams, RelativePattern, Uri,
 };
 use nginx_conf_lang::analysis::context::Place;
 use nginx_conf_lang::config::check::Finding;
@@ -30,7 +30,7 @@ use nginx_conf_lang::db::{ContextSet, Database, database};
 use nginx_conf_lang::settings::Settings;
 use nginx_conf_lang::settings::project::FILE_NAME;
 use nginx_conf_lang::text::Encoding;
-use nginx_conf_lang::workspace::Problem;
+use nginx_conf_lang::workspace::{Problem, ScopeKind};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -331,6 +331,7 @@ impl Server {
             tracing::info!("reloading the workspace");
             self.ws.reload();
             // The settings files too: a full start over.
+            self.projects.forget_found();
             let result = guard(RELOAD_WORKSPACE, || self.refresh_projects())
                 .map(|()| serde_json::Value::Null)
                 .map_err(|message| error(ErrorCode::InternalError, message));
@@ -440,6 +441,9 @@ impl Server {
                     let name = change.uri.as_str().rsplit('/').next().unwrap_or_default();
                     if name == FILE_NAME {
                         settings_changed = true;
+                        if change.typ != FileChangeType::CHANGED {
+                            self.projects.forget_found();
+                        }
                     } else {
                         self.ws.file_changed(&change.uri, change.typ);
                     }
@@ -499,11 +503,15 @@ impl Server {
     /// Reads the settings files again, publishes their diagnostics, watches the
     /// directories not watched yet, and updates the workspace and the open documents.
     fn refresh_projects(&mut self) {
+        // Without watchers nothing says a settings file appeared or went: look again each time.
+        if !self.client.watch_files {
+            self.projects.forget_found();
+        }
         let refreshed = self.projects.refresh(self.documents.keys(), self.encoding);
         for params in refreshed.diagnostics {
             self.send(Notification::new(PublishDiagnostics::METHOD.to_owned(), params));
         }
-        self.watch(refreshed.watch);
+        self.watch(refreshed.watch, refreshed.watch_trees);
         self.ws.dirty = true;
         self.ensure_workspace();
     }
@@ -518,8 +526,7 @@ impl Server {
             let scopes = self.projects.scopes(&self.settings);
             let projects = &self.projects;
             let settings = &self.settings;
-            let settings_for =
-                |path: &Path| Settings::effective(projects.settings_for_path(path), settings);
+            let settings_for = |path: &Path| projects.effective_for_path(path, settings);
             self.ws.rebuild(database(), &scopes, &settings_for);
             // Documents whose graph problems or findings changed get their diagnostics again: an
             // edit in one file can change another's. One already due keeps its time, so a rebuild
@@ -557,8 +564,7 @@ impl Server {
         #[expect(clippy::mutable_key_type, reason = "`Uri` is never mutated")]
         let mut now: HashMap<Uri, Vec<Diagnostic>> = HashMap::new();
         for (path, parse) in self.ws.closed_files() {
-            let settings =
-                Settings::effective(self.projects.settings_for_path(path), &self.settings);
+            let settings = self.projects.effective_for_path(path, &self.settings);
             if settings.diagnostics.workspace == Some(false) {
                 continue;
             }
@@ -626,7 +632,9 @@ impl Server {
                 .projects
                 .scopes(&self.settings)
                 .into_iter()
-                .filter(|scope| scope.folder && !self.root_watched.contains(&scope.dir))
+                .filter(|scope| {
+                    scope.kind == ScopeKind::Folder && !self.root_watched.contains(&scope.dir)
+                })
                 .map(|scope| scope.dir)
                 .collect();
             for dir in folders {
@@ -670,21 +678,25 @@ impl Server {
         });
     }
 
-    /// Asks the editor to report changes to the settings files in `dirs` (URIs ending in `/`).
-    /// Without relative patterns, the editor watches them as `**/` globs in the workspace
-    /// folders instead, and files outside them are read again only when a document opens.
-    fn watch(&mut self, dirs: Vec<String>) {
-        if !self.client.watch_files || dirs.is_empty() {
+    /// Asks the editor to report changes to the settings file in each of `dirs`, and to every
+    /// settings file under each of `trees` (URIs ending in `/`). Without relative patterns, the
+    /// editor watches them as `**/` globs in the workspace folders instead, and files outside them
+    /// are read again only when a document opens.
+    fn watch(&mut self, dirs: Vec<String>, trees: Vec<String>) {
+        if !self.client.watch_files || (dirs.is_empty() && trees.is_empty()) {
             return;
         }
         let watchers: Vec<FileSystemWatcher> = if self.client.relative_patterns {
+            let tree_pattern = format!("**/{FILE_NAME}");
             dirs.into_iter()
-                .filter_map(|dir| dir.parse::<Uri>().ok())
-                .map(|base| {
+                .map(|dir| (dir, FILE_NAME))
+                .chain(trees.into_iter().map(|dir| (dir, tree_pattern.as_str())))
+                .filter_map(|(dir, pattern)| Some((dir.parse::<Uri>().ok()?, pattern)))
+                .map(|(base, pattern)| {
                     FileSystemWatcher {
                         glob_pattern: GlobPattern::Relative(RelativePattern {
                             base_uri: OneOf::Right(base),
-                            pattern:  FILE_NAME.to_owned(),
+                            pattern:  pattern.to_owned(),
                         }),
                         kind:         None,
                     }
@@ -707,7 +719,7 @@ impl Server {
     fn update_documents(&mut self) {
         let open: Vec<Uri> = self.documents.keys().cloned().collect();
         for uri in open {
-            let settings = Settings::effective(self.projects.settings(&uri), &self.settings);
+            let settings = self.projects.effective(&uri, &self.settings);
             if self.effective.get(&uri) != Some(&settings) {
                 self.effective.insert(uri.clone(), settings);
                 self.schedule(uri.clone(), Duration::ZERO);

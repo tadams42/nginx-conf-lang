@@ -117,16 +117,32 @@ pub struct Root {
     pub mappings: PathMappings,
 }
 
-/// A directory whose settings say where roots are: a workspace folder, or the directory of the
-/// settings file covering files outside every folder.
+/// What kind of directory a [`Scope`] is.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ScopeKind {
+    /// A workspace folder (or the current directory of `nginx-conf check`): scanned for roots,
+    /// and the walk up from a file in it stops at its top.
+    Folder,
+    /// The directory of a settings file inside a folder (A133): it owns its subtree, which the
+    /// folder's scan leaves to it. Scanned, and the walk up stops at its top, as for a folder.
+    Nested,
+    /// The directory of the settings file covering files outside every folder (D64): not
+    /// scanned, and the walk up from a file in it runs to the file system root.
+    #[default]
+    Outside,
+}
+
+/// A directory whose settings say where roots are: a workspace folder, the directory of a
+/// settings file inside one, or that of the settings file covering files outside every folder.
 #[derive(Debug, Clone, Default)]
 pub struct Scope {
     pub dir:      PathBuf,
     /// The `roots` setting. When set, nothing is discovered for files in the scope.
     pub roots:    Option<Vec<PathBuf>>,
     pub mappings: PathMappings,
-    /// Whether this is a workspace folder: scanned for roots, and the walk up stops at its top.
-    pub folder:   bool,
+    pub kind:     ScopeKind,
+    /// The settings in effect in the scope, which `roots` and `mappings` were taken from.
+    pub settings: Settings,
 }
 
 impl Scope {
@@ -134,7 +150,7 @@ impl Scope {
     /// resolve against `dir`, and a leading `${workspaceFolder}` is `dir` too.
     /// (the settings file already resolved its own against its directory.)
     #[must_use]
-    pub fn new(dir: &Path, folder: bool, settings: &Settings) -> Self {
+    pub fn new(dir: &Path, kind: ScopeKind, settings: &Settings) -> Self {
         let resolve = |path: &str| {
             let path = path.strip_prefix("${workspaceFolder}").map_or_else(
                 || PathBuf::from(path),
@@ -156,9 +172,13 @@ impl Scope {
                     .flatten()
                     .map(|(deployed, local)| (PathBuf::from(deployed), resolve(local))),
             ),
-            folder,
+            kind,
+            settings: settings.clone(),
         }
     }
+
+    /// Whether the scope is scanned for roots and bounds the walk up.
+    const fn bounded(&self) -> bool { !matches!(self.kind, ScopeKind::Outside) }
 }
 
 /// Where a file's top-level context came from.
@@ -257,6 +277,8 @@ pub struct Workspace {
     graphs:        Vec<IncludeGraph>,
     /// Roots from the `roots` setting that name no file.
     missing_roots: Vec<PathBuf>,
+    /// Roots from the `roots` setting that are in a scope nested in the one listing them.
+    ignored_roots: Vec<PathBuf>,
 }
 
 impl Workspace {
@@ -285,7 +307,12 @@ impl Workspace {
                 Some(listed) => {
                     for path in listed {
                         let path = normalize(&scope.dir.join(path));
-                        if fs.kind(&path) == Some(Kind::File) {
+                        // A file in a nested scope is that scope's: its mappings, not these (A133).
+                        if innermost(&scopes, &path).is_some_and(|owner| {
+                            owner.dir != scope.dir && owner.dir.starts_with(&scope.dir)
+                        }) {
+                            workspace.ignored_roots.push(path);
+                        } else if fs.kind(&path) == Some(Kind::File) {
                             add(
                                 &mut roots,
                                 Root {
@@ -299,8 +326,13 @@ impl Workspace {
                         }
                     }
                 }
-                None if scope.folder => {
-                    let mut found = fs.scan(&scope.dir);
+                None if scope.bounded() => {
+                    // The scan doesn't enter a nested scope: what it finds there is that scope's.
+                    let mut found: Vec<PathBuf> = fs
+                        .scan(&scope.dir)
+                        .into_iter()
+                        .filter(|path| innermost(&scopes, path).is_some_and(|s| s.dir == scope.dir))
+                        .collect();
                     found.sort();
                     for path in found {
                         add(
@@ -329,7 +361,7 @@ impl Workspace {
             if scope.is_some_and(|s| s.roots.is_some()) {
                 continue;
             }
-            let stop = scope.filter(|s| s.folder).map(|s| s.dir.as_path());
+            let stop = scope.filter(|s| s.bounded()).map(|s| s.dir.as_path());
             let Some(path) = walk_up(fs, file, stop) else {
                 continue;
             };
@@ -373,6 +405,11 @@ impl Workspace {
     /// Roots the `roots` setting lists that name no file.
     #[must_use]
     pub fn missing_roots(&self) -> &[PathBuf] { &self.missing_roots }
+
+    /// Roots the `roots` setting lists that are ignored, being in a scope nested in the one
+    /// listing them (A133).
+    #[must_use]
+    pub fn ignored_roots(&self) -> &[PathBuf] { &self.ignored_roots }
 
     /// Every file some root reaches.
     #[must_use]
@@ -507,8 +544,9 @@ pub fn editor_claims(path: &Path) -> bool {
         || (extension == Some("template") && under_nginx)
 }
 
-/// The innermost scope holding `path`.
-fn innermost<'a>(scopes: &'a [Scope], path: &Path) -> Option<&'a Scope> {
+/// The innermost scope holding `path`: the one whose settings a file at `path` takes.
+#[must_use]
+pub fn innermost<'a>(scopes: &'a [Scope], path: &Path) -> Option<&'a Scope> {
     scopes
         .iter()
         .filter(|s| path.starts_with(&s.dir))

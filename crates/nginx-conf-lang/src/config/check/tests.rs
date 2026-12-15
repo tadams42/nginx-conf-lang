@@ -5,7 +5,7 @@ use super::*;
 use crate::db::{ContextSet, database};
 use crate::syntax::parse;
 use crate::workspace::fs::{FileSystem, MemoryFs};
-use crate::workspace::{Cache, Scope, Workspace};
+use crate::workspace::{Cache, Scope, ScopeKind, Workspace};
 
 /// The findings of `text` as a file at `path` whose top level is `contexts`, as
 /// `line: code: message`.
@@ -42,7 +42,7 @@ fn check_fs(fs: &MemoryFs) -> HashMap<PathBuf, Vec<Finding>> {
     let mut cache = Cache::default();
     let scope = Scope {
         dir: PathBuf::from("/w"),
-        folder: true,
+        kind: ScopeKind::Folder,
         ..Scope::default()
     };
     let workspace = Workspace::build(fs, &mut cache.sources(fs), database(), &[scope], &[]);
@@ -409,7 +409,7 @@ fn context_pragmas() {
     let mut cache = Cache::default();
     let scope = Scope {
         dir: PathBuf::from("/w"),
-        folder: true,
+        kind: ScopeKind::Folder,
         ..Scope::default()
     };
     let workspace = Workspace::build(&fs, &mut cache.sources(&fs), database(), &[scope], &[]);
@@ -515,7 +515,7 @@ fn unknown_and_disabled_directives_may_define_variables() {
     let mut cache = Cache::default();
     let scope = Scope {
         dir: PathBuf::from("/w"),
-        folder: true,
+        kind: ScopeKind::Folder,
         ..Scope::default()
     };
     let workspace = Workspace::build(&fs, &mut cache.sources(&fs), database(), &[scope], &[]);

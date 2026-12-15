@@ -141,6 +141,12 @@ impl WorkspaceState {
         for missing in self.model.missing_roots() {
             tracing::warn!("`roots` lists {}, which is no file", missing.display());
         }
+        for ignored in self.model.ignored_roots() {
+            tracing::warn!(
+                "`roots` lists {}, in the scope of a settings file nested below: ignored",
+                ignored.display()
+            );
+        }
         tracing::debug!(
             "workspace: {} root(s), {} file(s)",
             self.model.graphs().len(),

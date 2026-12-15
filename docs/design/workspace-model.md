@@ -19,23 +19,52 @@ against the directory of the main config file, not the directory of the file con
 `tests/oracle/include.toml` confirm it with nginx 1.30, along with the glob order and what a
 missing file or a cycle does.
 
-Discovery, in order:
+Roots are found per **scope**: a workspace folder, and the directory of every project settings
+file inside one, each with its own settings (A133). Outside every folder, the directory of the
+settings file a walk up from an open file found is one too (D64). A scope owns its subtree (A136):
+discovery in a folder doesn't enter the directory of a settings file nested in it, which decides
+there with its own `roots` and `pathMappings`. That is what a repository backing up several
+servers' configurations side by side needs:
 
-1. **`roots` setting**, from the project settings file or the editor (A38). A list of files. If set (and
-   not empty), nothing is discovered for the files it covers, the walk up included. A listed file
-   that doesn't exist is logged and skipped. Relative paths in the editor's settings resolve
-   against each workspace folder, as does a leading `${workspaceFolder}` (D72).
-2. **Workspace scan.** Every file named `nginx.conf` in a workspace folder is a root. `.gitignore`
-   files are respected whether or not the folder is a git repository, and `node_modules`, `target`
-   and `.git` are skipped; other hidden directories (`.devcontainer`) are scanned (D71). A link
-   named `nginx.conf` that leads to a file is a root, its directory the prefix; links to
-   directories are not followed, so the scan can't loop (A104).
+```text
+hosted-configs/
+  forgejo.example.com/
+    .nginx-conf-lang.toml          roots = ["etc/nginx/nginx.conf"], /etc/nginx → etc/nginx
+    etc/nginx/nginx.conf           the server's root: include /etc/nginx/sites-enabled/*
+    etc/nginx/sites-enabled/...    → home/forgejo/nginx.conf
+    home/forgejo/nginx.conf        a snippet: top-level upstream and server
+  npm.example.com/
+    ...                            another server, its own /etc/nginx
+```
+
+One file at the top couldn't describe it: `pathMappings` belong to the settings, not to a root,
+and `/etc/nginx` means a different directory for each server. Without the nested files, the scan
+makes each snippet a root because of its name.
+
+Discovery in each scope, in order:
+
+1. **`roots` setting**, from the scope's settings file or, in a workspace folder's own scope, the
+   editor (A38, A138). A list of files. If set (and not empty), nothing is discovered for the files
+   it covers, the walk up included. A listed file that doesn't exist is logged and skipped. One
+   inside a nested scope is ignored, with a warning on the entry, so a root never has two sets of
+   mappings (A136, D115). Relative paths in the editor's settings resolve against each workspace
+   folder, as does a leading `${workspaceFolder}` (D72).
+2. **Scan.** Without `roots`, every file named `nginx.conf` in the scope, outside the scopes nested
+   in it, is a root, with the scope's `pathMappings`. `.gitignore` files are respected whether or
+   not the folder is a git repository, and `node_modules`, `target` and `.git` are skipped; other
+   hidden directories (`.devcontainer`) are scanned (D71). A link named `nginx.conf` that leads to
+   a file is a root, its directory the prefix; links to directories are not followed, so the scan
+   can't loop (A104). The scopes outside every folder are not scanned.
 3. **Walk-up.** For an open file no root found so far reaches, walk up its ancestor directories
    looking for `nginx.conf`. This covers opening `/etc/nginx/sites-enabled/foo` directly, without a
-   workspace, for example over Remote-SSH. Inside a workspace folder the walk stops at the folder's
-   top, so an unrelated `nginx.conf` above the repository isn't picked up; outside every folder it
-   runs to the file system root (D72).
+   workspace, for example over Remote-SSH. Inside a workspace folder the walk stops at the top of
+   the file's scope, the folder's or a nested one's, so an unrelated `nginx.conf` above it isn't
+   picked up; outside every folder it runs to the file system root (D72).
 4. Files still without a root are **orphans** (see below).
+
+A root's include graph may leave its scope, to snippets shared at the top of the repository: the
+root's scope's settings describe the nginx it is started with, the file's own scope its format and
+diagnostics ([language-server.md](language-server.md#project-settings-file-a38), A137).
 
 A file can be reached from several roots. That is normal in repositories holding configs for
 several environments.
@@ -103,13 +132,13 @@ Built from the parsed files of each root:
 - Files that are not open in the editor are read from disk and refreshed through
   `workspace/didChangeWatchedFiles`. The server watches the children of every directory holding a
   reached file, a missing include target or a directory a glob lists, and every `nginx.conf` in
-  every workspace folder for the scan, folders added later too; an editor without relative
-  patterns gets one `**/*` watcher instead. Each reached file gets its diagnostics whether or not
-  it is open (D10), with the settings of the innermost workspace folder holding it, or outside the
-  folders of the nearest settings file an open document's walk up found (D83), unless
-  `diagnostics.workspace` is off (D74). Its URI is built from the path the editor knows its
-  scope by: a file reached through a linked workspace folder, or macOS's `/var`, keeps the
-  folder's path, not the resolved one (D82).
+  every workspace folder for the scan, folders added later too; an editor without relative patterns
+  gets one `**/*` watcher instead. Each reached file gets its diagnostics whether or not it is open
+  (D10), with the settings of the nearest settings file above it in the innermost workspace folder
+  holding it, or outside the folders of the nearest one an open document's walk up found (D83),
+  unless `diagnostics.workspace` is off (D74). Its URI is built from the path the editor knows its
+  scope by: a file reached through a linked workspace folder, or macOS's `/var`, keeps the folder's
+  path, not the resolved one (D82).
 
 ## Context of a file
 

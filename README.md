@@ -190,6 +190,12 @@ indent-width = 4
 line-width = 100
 ```
 
+A repository holding several configurations side by side, such as backups of several servers,
+gives each directory its own `.nginx-conf-lang.toml`. Every one is read: each covers the files
+below it, its `roots` or its own scan for `nginx.conf` with its `path-mappings` deciding where the
+roots there are, and a file takes its settings from the nearest one above it. `nginx-conf check`
+run at the top reads them all, as the editor does.
+
 That name is the only one read, and TOML the only format. The names v0.2.0 also read,
 `nginx-conf-lang.toml`, `.nginx-conf-lang.json` and `nginx-conf-lang.json`, are not read any
 more: rename the file, and convert a JSON one to TOML, with the keys in kebab-case

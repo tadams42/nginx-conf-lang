@@ -140,6 +140,9 @@ pub struct ProjectFile {
     pub settings: Option<Settings>,
     /// Errors and warnings, in text order.
     pub problems: Vec<Problem>,
+    /// The range of each entry of `roots`, in the order of [`Settings::roots`], so a warning
+    /// about one can be put on it.
+    pub roots_at: Vec<Range<usize>>,
 }
 
 /// An error or a warning about the file, at a byte range of its text.
@@ -170,12 +173,13 @@ impl ProjectFile {
 /// settings spelled in the editor's camelCase, get a warning and are dropped.
 #[must_use]
 pub fn read(text: &str, dir: &Path) -> ProjectFile {
-    let (mut settings, mut problems) = match toml::read(text) {
+    let (mut settings, mut problems, roots_at) = match toml::read(text) {
         Ok(read) => read,
         Err(error) => {
             return ProjectFile {
                 settings: None,
                 problems: vec![error],
+                roots_at: Vec::new(),
             };
         }
     };
@@ -198,6 +202,7 @@ pub fn read(text: &str, dir: &Path) -> ProjectFile {
     ProjectFile {
         settings: Some(settings),
         problems,
+        roots_at,
     }
 }
 
@@ -238,8 +243,7 @@ mod tests {
 
     #[test]
     fn reads_kebab_case_keys() {
-        let file = read(
-            r#"#:schema ./nginx-conf-lang.toml.schema.json
+        let text = r#"#:schema ./nginx-conf-lang.toml.schema.json
             roots = ["deploy/nginx.conf"]
             version = "1.26"
             modules = ["lua", "headers-more"]
@@ -260,10 +264,15 @@ mod tests {
             indent-style = "tab"
             indent-width = 8
             line-width = 120
-            "#,
-            &dir(),
-        );
+            "#;
+        let file = read(text, &dir());
         assert_eq!(file.problems, []);
+        // Where each `roots` entry is, for a warning about it.
+        let text_of = |range: &Range<usize>| &text[range.clone()];
+        assert_eq!(
+            file.roots_at.iter().map(text_of).collect::<Vec<_>>(),
+            ["\"deploy/nginx.conf\""]
+        );
         let settings = file.settings.unwrap();
         assert_eq!(settings.roots.clone().unwrap(), ["/srv/project/deploy/nginx.conf"]);
         assert_eq!(settings.version, Some(Version::new(1, 26, 0)));

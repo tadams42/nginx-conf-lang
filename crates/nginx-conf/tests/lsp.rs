@@ -447,7 +447,8 @@ fn the_project_settings_file_is_read_and_reloaded() {
     assert_eq!(codes(&published), [("syntax".to_owned(), 1)], "bom off");
     let status = session.wait_for("nginx/status", &document, |_| true);
     assert_eq!(status["settings"], json!({ "file": settings_uri, "health": "ok" }));
-    // The folder's file is watched, and every `nginx.conf` in it for the scan for roots.
+    // Every settings file in the folder is watched, and every `nginx.conf` in it for the scan for
+    // roots.
     let watchers: Vec<Value> = session
         .requests
         .iter()
@@ -459,7 +460,7 @@ fn the_project_settings_file_is_read_and_reloaded() {
     assert_eq!(
         watchers,
         [
-            json!({ "globPattern": { "baseUri": format!("{folder_uri}/"), "pattern": ".nginx-conf-lang.toml" } }),
+            json!({ "globPattern": { "baseUri": format!("{folder_uri}/"), "pattern": "**/.nginx-conf-lang.toml" } }),
             json!({ "globPattern": { "baseUri": format!("{folder_uri}/"), "pattern": "**/nginx.conf" } }),
         ]
     );
@@ -519,6 +520,81 @@ fn the_project_settings_file_is_read_and_reloaded() {
     let status = session.wait_for("nginx/status", &document, |_| true);
     assert_eq!(status["settings"], json!({ "file": null, "health": "ok" }));
 
+    assert_eq!(session.shut_down(), 0_i32);
+}
+
+/// A workspace folder backing up several servers' configurations side by side (A133): each
+/// server's settings file, one level below the folder, maps its own `/etc/nginx`, so its snippet is
+/// read inside the `http` its root includes it in, and a server whose file appears later gets it.
+#[cfg(unix)]
+#[test]
+fn nested_settings_files_are_scopes_of_their_own() {
+    use std::os::unix::fs::symlink;
+
+    let folder = tempfile::tempdir().unwrap();
+    let dir = folder.path();
+    let folder_uri = format!("file://{}", dir.display());
+    let write = |path: &str, text: &str| {
+        let path = dir.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    let settings =
+        "roots = [\"etc/nginx/nginx.conf\"]\n[path-mappings]\n\"/etc/nginx\" = \"etc/nginx\"\n";
+    let main = "events {}\nhttp {\n    include /etc/nginx/sites-enabled/*;\n}\n";
+    let snippet = "upstream app {\n    server 127.0.0.1:3000;\n}\nserver {\n    listen 80;\n    \
+                   location / { proxy_pass http://app; }\n}\n";
+    for server in ["forgejo", "npm"] {
+        write(&format!("{server}/etc/nginx/nginx.conf"), main);
+        write(&format!("{server}/home/{server}/nginx.conf"), snippet);
+        let nginx = dir.join(server).join("etc/nginx");
+        std::fs::create_dir_all(nginx.join("sites-enabled")).unwrap();
+        let home = format!("../../../home/{server}/nginx.conf");
+        symlink(home, nginx.join("sites-enabled/site.conf")).unwrap();
+    }
+    // Only forgejo has its settings file, for now.
+    write("forgejo/.nginx-conf-lang.toml", settings);
+    let forgejo = format!("{folder_uri}/forgejo/home/forgejo/nginx.conf");
+    let npm = format!("{folder_uri}/npm/home/npm/nginx.conf");
+
+    let capabilities = json!({ "workspace": { "didChangeWatchedFiles": {
+        "dynamicRegistration": true, "relativePatternSupport": true,
+    }}});
+    let (mut session, _) =
+        Session::start_in(&json!([folder_uri]), &capabilities, &Value::Null, Value::Null);
+    session.open_uri(&forgejo, snippet);
+    let published = session.diagnostics(&forgejo);
+    assert_eq!(codes(&published), [], "{published}");
+    let status = session.wait_for("nginx/status", &forgejo, |_| true);
+    assert_eq!(
+        status["settings"],
+        json!({ "file": format!("{folder_uri}/forgejo/.nginx-conf-lang.toml"), "health": "ok" })
+    );
+    assert_eq!(
+        status["roots"],
+        json!([format!("{folder_uri}/forgejo/etc/nginx/nginx.conf")])
+    );
+    assert_eq!(status["context"]["contexts"], json!(["http"]));
+
+    // Without a settings file of its own, npm's snippet is a root, found by the folder's scan.
+    session.open_uri(&npm, snippet);
+    session.wait_for("textDocument/publishDiagnostics", &npm, |p| {
+        codes(p).iter().any(|(code, _)| code == "wrong-context")
+    });
+    // Its file appears: the snippet is read inside `http` too.
+    write("npm/.nginx-conf-lang.toml", settings);
+    session.notify(
+        "workspace/didChangeWatchedFiles",
+        json!({ "changes": [{ "uri": format!("{folder_uri}/npm/.nginx-conf-lang.toml"), "type": 1_i32 }] }),
+    );
+    session.wait_for("textDocument/publishDiagnostics", &npm, |p| codes(p).is_empty());
+    let status = session.wait_for("nginx/status", &npm, |s| {
+        s["roots"].as_array().is_some_and(|r| r.len() == 1)
+    });
+    assert_eq!(
+        status["settings"]["file"],
+        json!(format!("{folder_uri}/npm/.nginx-conf-lang.toml"))
+    );
     assert_eq!(session.shut_down(), 0_i32);
 }
 

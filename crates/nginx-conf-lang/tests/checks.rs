@@ -14,7 +14,7 @@ use nginx_conf_lang::db::{ContextSet, database};
 use nginx_conf_lang::settings::{Settings, Severity};
 use nginx_conf_lang::syntax::parse;
 use nginx_conf_lang::workspace::fs::MemoryFs;
-use nginx_conf_lang::workspace::{Cache, PathMappings, Scope, Workspace};
+use nginx_conf_lang::workspace::{Cache, PathMappings, Scope, ScopeKind, Workspace};
 
 fn corpus_dir() -> PathBuf { Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus") }
 
@@ -52,7 +52,8 @@ fn check_dir(name: &str, roots: Option<Vec<PathBuf>>, deployed: Option<&str>) ->
         dir: PathBuf::from("/c"),
         roots,
         mappings: PathMappings::new(deployed.map(|d| (PathBuf::from(d), PathBuf::from("/c")))),
-        folder: true,
+        kind: ScopeKind::Folder,
+        settings: Settings::default(),
     };
     let mut cache = Cache::default();
     let db = database();

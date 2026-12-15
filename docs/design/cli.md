@@ -49,12 +49,14 @@ nginx-conf check [OPTIONS] [PATH]...
                        Without PATH, every file the roots reach is checked
   --root <FILE>        a main config file, whatever it holds; repeatable. Without --root,
                        roots are discovered from the current directory exactly as in the
-                       editor (workspace-model.md)
+                       editor (workspace-model.md), settings files below it included
   --nginx-version <V>  target nginx version (the `version` setting)
   --path-mapping <DEPLOYED=LOCAL>
-                       repeatable, the `pathMappings` setting
-  --config <FILE>      use this settings file (TOML, any name) instead of discovering one
-  --no-config          ignore any settings file
+                       repeatable, the `pathMappings` setting; no settings files below the
+                       current directory are looked for then
+  --config <FILE>      use this settings file (TOML, any name) for everything instead of
+                       discovering any
+  --no-config          ignore every settings file
   --format <human|json|github>
                        `github` prints GitHub Actions annotations
   --deny <SEVERITY>    lowest severity that fails the run (default: error)
@@ -65,8 +67,16 @@ error. In-file `# nginx-conf: allow(...)` comments apply as in the editor.
 
 Which roots: a `--root` is always one, its context `main`, even when it is a snippet such as
 `conf.d/site.conf` (A113), and nothing is discovered then. Without `--root` the roots come from
-the `roots` setting, else from the scan of the current directory for `nginx.conf` files and the
-walk up from each `PATH`, as the editor finds them. When there is neither `PATH` nor a root, or a
+the same scopes the editor builds (A139, [workspace-model.md](workspace-model.md#roots)): the
+current directory's, whose settings file is found walking up from it (D56), and that of each
+settings file below it, which the walk that scans for `nginx.conf` finds (respecting
+`.gitignore`). In each, the `roots` setting decides, else the scan of the scope for `nginx.conf`
+files, which doesn't enter a nested scope; and the walk up from each `PATH`, which stops at the top
+of its scope. So `check` run at the top of a repository holding several servers' configurations,
+each with its own settings file, checks each as it is checked from inside its directory.
+`--root` and `--path-mapping` describe one configuration, so they turn the settings files below
+off and the current directory's scope is the only one; `--config` uses one file for everything, as
+in `fmt`, and `--no-config` none. When there is neither `PATH` nor a root, or a
 `PATH` or root is no file, can't be read or isn't UTF-8, `check` exits with `2` (A65's
 `PATH: error: message`).
 
@@ -115,15 +125,22 @@ position, files shown relative to the current directory (D92):
   files are relative to `$GITHUB_WORKSPACE` when it is set, as GitHub resolves them there, so a
   step with another `working-directory` keeps its annotations.
 
-One settings object holds for the whole run (D93): the settings file's, with the flags over it.
-The local side of `--path-mapping` is relative to the current directory; the deployed side must
-be absolute, or `check` exits with `2`. A settings file with errors stops the run: its errors are
-printed at their positions, as `fmt` prints them, and `check` exits with `2`.
+Each scope has its settings (D113, which replaced D93's one object for the run): its settings
+file's, with `--nginx-version` over them. `--root`, `--path-mapping`, `--config` and `--no-config`
+leave the current directory's scope the only one, its settings file's with the flags over it. A root
+is checked under its scope's settings, and each file's diagnostics are filtered and graded under its
+own scope's (A137); a file outside every scope, included from above the current directory, takes the
+current directory's. The local side of `--path-mapping` is relative to the current directory; the
+deployed side must be absolute, or `check` exits with `2`. A settings file with errors, the current
+directory's or a nested one, stops the run: its errors are printed at their positions, as `fmt`
+prints them, and `check` exits with `2` (D114). A `roots` entry inside a nested scope is ignored
+without a word, as other warnings of a settings file are (D101, D115).
 
 `check` and `simulate` read the same settings file the editor uses (`.nginx-conf-lang.toml`, A38,
 A132, [language-server.md](language-server.md#project-settings-file-a38)), so CI and the editor
 agree without extra flags. Without `--config`, they look in the current directory and then walk up
-to the filesystem root or the enclosing git repository root, whichever comes first. `--config`
+to the filesystem root or the enclosing git repository root, whichever comes first, and `check`
+also reads every settings file below the current directory. `--config`
 reads any path as TOML (D109). Command-line flags override the file.
 
 ## `nginx-conf simulate`

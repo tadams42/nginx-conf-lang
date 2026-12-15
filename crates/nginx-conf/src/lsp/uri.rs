@@ -50,18 +50,36 @@ pub fn path_to_uri(path: &Path) -> Option<Uri> {
     } else {
         text.to_owned()
     };
-    let mut uri = String::from("file://");
+    format!("file://{}", encode(&text)).parse().ok()
+}
+
+/// The URI of `relative`, a relative path, in the directory whose URI is `dir` (ending in `/`):
+/// the editor's spelling of `dir` kept, the rest encoded as [`path_to_uri`] encodes it.
+pub fn join_uri(dir: &str, relative: &Path) -> Option<String> {
+    let text = relative.to_str()?;
+    let text = if cfg!(windows) {
+        text.replace('\\', "/")
+    } else {
+        text.to_owned()
+    };
+    Some(format!("{dir}{}", encode(&text)))
+}
+
+/// `text` with every byte but unreserved ones and `/` (and a drive's `:` on Windows)
+/// percent-encoded.
+fn encode(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
     for byte in text.bytes() {
         if byte.is_ascii_alphanumeric()
             || b"-._~/".contains(&byte)
             || (cfg!(windows) && byte == b':')
         {
-            uri.push(char::from(byte));
+            out.push(char::from(byte));
         } else {
-            let _ = write!(uri, "%{byte:02X}");
+            let _ = write!(out, "%{byte:02X}");
         }
     }
-    uri.parse().ok()
+    out
 }
 
 /// `%XX` escapes decoded; `None` for a broken one.

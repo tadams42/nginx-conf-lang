@@ -403,3 +403,95 @@ fn a_root_that_cant_be_read_is_an_error() {
     assert_eq!(code(&output), 2);
     assert_eq!(stderr(&output), "nginx.conf: error: can't read: not UTF-8\n");
 }
+
+/// One snippet of a server's backed-up configuration, under its home directory: a top-level
+/// `upstream` and `server`, so only `http` takes it. `sendfile maybe` is an error everywhere.
+#[cfg(unix)]
+const SNIPPET: &str = "upstream app {\n    server 127.0.0.1:3000;\n}\nserver {\n    listen 80;\n    \
+                       sendfile maybe;\n    location / { proxy_pass http://app; }\n}\n";
+
+/// A repository backing up several servers' configurations side by side, each with its own
+/// settings file mapping its own `/etc/nginx` (A133): `sites-enabled` links, through
+/// `sites-available`, to a snippet named `nginx.conf`.
+#[cfg(unix)]
+fn hosted() -> tempfile::TempDir {
+    use std::os::unix::fs::symlink;
+
+    let main = "events {}\nhttp {\n    include /etc/nginx/sites-enabled/*;\n}\n";
+    let settings = |extra: &str| {
+        format!(
+            "roots = [\"etc/nginx/nginx.conf\"]\n{extra}[path-mappings]\n\"/etc/nginx\" = \
+             \"etc/nginx\"\n"
+        )
+    };
+    let forgejo = settings("");
+    let npm = settings("[diagnostics]\ndisabled = [\"invalid-value\"]\n");
+    // npm's root also includes a snippet shared at the top, outside its scope.
+    let npm_main = "events {}\nhttp {\n    include ../../../shared/gzip.conf;\n    include \
+                    /etc/nginx/sites-enabled/*;\n}\n";
+    let dir = tree(&[
+        ("forgejo/.nginx-conf-lang.toml", &forgejo),
+        ("forgejo/etc/nginx/nginx.conf", main),
+        ("forgejo/home/tellus/forgejo/nginx.conf", SNIPPET),
+        ("npm/.nginx-conf-lang.toml", &npm),
+        ("npm/etc/nginx/nginx.conf", npm_main),
+        ("npm/home/tellus/npm/nginx.conf", SNIPPET),
+        ("shared/gzip.conf", "gzip on;\nsendfile maybe;\n"),
+    ]);
+    for server in ["forgejo", "npm"] {
+        let nginx = dir.path().join(server).join("etc/nginx");
+        fs::create_dir_all(nginx.join("sites-available")).unwrap();
+        fs::create_dir_all(nginx.join("sites-enabled")).unwrap();
+        let site = format!("{server}.conf");
+        let home = format!("../../../home/tellus/{server}/nginx.conf");
+        symlink(home, nginx.join("sites-available").join(&site)).unwrap();
+        let available = format!("../sites-available/{site}");
+        symlink(available, nginx.join("sites-enabled").join(&site)).unwrap();
+    }
+    dir
+}
+
+/// Each settings file below the current directory is a scope of its own (A133): its `roots` and
+/// `pathMappings` decide there, so the snippet is checked inside `http`, not as a root, and its
+/// diagnostics follow its own scope's settings: npm's turn `invalid-value` off in npm's files,
+/// not in the shared one its root includes (A137).
+#[cfg(unix)]
+#[test]
+fn nested_settings_files_are_scopes_of_their_own() {
+    let dir = hosted();
+    let output = run(dir.path(), &[]);
+    assert_eq!(code(&output), 1, "{}", stderr(&output));
+    expect_test::expect![[r#"
+        forgejo/home/tellus/forgejo/nginx.conf:6:14: error[invalid-value]: invalid value "maybe" in "sendfile" directive, it must be "on" or "off"
+        shared/gzip.conf:2:10: error[invalid-value]: invalid value "maybe" in "sendfile" directive, it must be "on" or "off"
+    "#]]
+    .assert_eq(&stdout(&output));
+    assert_eq!(stderr(&output), "2 errors\n");
+
+    // From inside one server's directory, as before: its file is found walking up.
+    let output = run(&dir.path().join("forgejo"), &[]);
+    expect_test::expect![[r#"
+        home/tellus/forgejo/nginx.conf:6:14: error[invalid-value]: invalid value "maybe" in "sendfile" directive, it must be "on" or "off"
+    "#]]
+    .assert_eq(&stdout(&output));
+
+    // `--root` describes one configuration: no nested file is looked for, and the snippet, as
+    // a root, is `main`.
+    let output = run(dir.path(), &["--root", "npm/home/tellus/npm/nginx.conf"]);
+    assert!(
+        stdout(&output).contains("error[wrong-context]"),
+        "{}",
+        stdout(&output)
+    );
+
+    // A nested file with an error stops the run, as the current directory's does.
+    fs::write(dir.path().join("npm/.nginx-conf-lang.toml"), "roots = 1\n").unwrap();
+    let output = run(dir.path(), &[]);
+    assert_eq!(code(&output), 2);
+    let npm = dir.path().join("npm/.nginx-conf-lang.toml");
+    assert!(
+        stderr(&output).starts_with(&format!("{}:1:9: error:", npm.display())),
+        "{}",
+        stderr(&output)
+    );
+}

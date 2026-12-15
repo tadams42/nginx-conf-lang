@@ -20,7 +20,9 @@ L6 was settled the same day: the server and the CLI read `nginx-conf.json` (A38)
 **L7. Per-root overrides in the project settings file.** A monorepo holding configs for nginx 1.24 servers
 and 1.27 servers can't set `version` per root yet. A possible shape is
 `"overrides": [{ "roots": ["legacy/nginx.conf"], "version": "1.24" }]`. Left out until someone
-needs it.
+needs it. Mostly answered since A133: configurations for different nginx versions in separate
+directories get a settings file, and so a `version`, each. Still open for roots sharing a
+directory.
 
 L8 was settled on 2026-12-11: a byte order mark is an error, since nginx rejects the file (A39).
 

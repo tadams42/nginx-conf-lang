@@ -270,7 +270,7 @@ mod tests {
         use crate::config::tree::ConfigTree;
         use crate::db::database;
         use crate::workspace::fs::MemoryFs;
-        use crate::workspace::{Cache, Scope, Workspace};
+        use crate::workspace::{Cache, Scope, ScopeKind, Workspace};
 
         let root =
             "events {}\nhttp {\n  # nginx-conf: allow(wrong-context)\n  include listen.conf;\n}\n";
@@ -280,7 +280,7 @@ mod tests {
         let mut cache = Cache::default();
         let scope = Scope {
             dir: PathBuf::from("/w"),
-            folder: true,
+            kind: ScopeKind::Folder,
             ..Scope::default()
         };
         let workspace = Workspace::build(&fs, &mut cache.sources(&fs), database(), &[scope], &[]);

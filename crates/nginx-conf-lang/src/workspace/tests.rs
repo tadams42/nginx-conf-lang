@@ -10,7 +10,7 @@ fn set(names: &[&str]) -> ContextSet { ContextSet::from_names(names).unwrap() }
 fn folder(dir: &str) -> Scope {
     Scope {
         dir: PathBuf::from(dir),
-        folder: true,
+        kind: ScopeKind::Folder,
         ..Scope::default()
     }
 }
@@ -321,6 +321,100 @@ fn discovery_order() {
     assert!(workspace.graphs().is_empty());
 }
 
+/// A scope nested in a folder owns its subtree (A133): the folder's scan leaves it alone, its own
+/// scan runs with its mappings, a `roots` entry the folder lists in it is ignored, and the walk up
+/// from a file in it stops at its top.
+#[test]
+fn nested_scopes_own_their_subtree() {
+    let mut fs = MemoryFs::new();
+    fs.file("/w/nginx.conf", "events {}\n")
+        .file(
+            "/w/a/etc/nginx/nginx.conf",
+            "events {}\nhttp { include /etc/nginx/sites/*; }\n",
+        )
+        .file("/w/a/etc/nginx/sites/site", "upstream u { server x; }\n")
+        .file("/w/a/home/nginx.conf", "upstream u { server x; }\n")
+        .file("/w/b/nginx.conf", "events {}\n")
+        .file("/w/b/sub/x.conf", "server {}\n")
+        .file("/w/c/nginx.conf", "upstream u { server x; }\n");
+    let mappings = |deployed: &str, local: &str| {
+        PathMappings::new([(PathBuf::from(deployed), PathBuf::from(local))])
+    };
+    let scopes = [
+        Scope {
+            roots: Some(vec![
+                PathBuf::from("/w/nginx.conf"),
+                PathBuf::from("/w/b/nginx.conf"),
+            ]),
+            ..folder("/w")
+        },
+        // A nested scope with `roots`: only those, with its mappings.
+        Scope {
+            dir: PathBuf::from("/w/a"),
+            roots: Some(vec![PathBuf::from("/w/a/etc/nginx/nginx.conf")]),
+            mappings: mappings("/etc/nginx", "/w/a/etc/nginx"),
+            kind: ScopeKind::Nested,
+            ..Scope::default()
+        },
+        // A nested scope without them: scanned, though its folder lists its roots.
+        Scope {
+            dir: PathBuf::from("/w/b"),
+            kind: ScopeKind::Nested,
+            ..Scope::default()
+        },
+    ];
+    let workspace = build(&fs, &scopes, &["/w/b/sub/x.conf"]);
+    let roots: Vec<(&str, Origin)> = workspace
+        .graphs()
+        .iter()
+        .map(|g| (g.root.path.to_str().unwrap(), g.root.origin))
+        .collect();
+    assert_eq!(
+        roots,
+        [
+            ("/w/a/etc/nginx/nginx.conf", Origin::Setting),
+            ("/w/b/nginx.conf", Origin::Scan),
+            ("/w/nginx.conf", Origin::Setting),
+        ]
+    );
+    assert_eq!(workspace.ignored_roots(), [PathBuf::from("/w/b/nginx.conf")]);
+    assert!(workspace.missing_roots().is_empty());
+    let site = context_of(&workspace, &fs, "/w/a/etc/nginx/sites/site");
+    assert_eq!(site.top, Place::Directives(set(&["http"])));
+    // Neither the folder's scan nor its own makes the snippet named `nginx.conf` a root.
+    let home = context_of(&workspace, &fs, "/w/a/home/nginx.conf");
+    assert!(home.roots.is_empty());
+    // `/w/b/sub/x.conf` walked up to `/w/b`, and found the root there already.
+    let x = context_of(&workspace, &fs, "/w/b/sub/x.conf");
+    assert!(x.roots.is_empty());
+
+    // The walk up stops at the top of a nested scope.
+    let scopes = [
+        folder("/w"),
+        Scope {
+            dir: PathBuf::from("/w/c/d"),
+            roots: None,
+            kind: ScopeKind::Nested,
+            ..Scope::default()
+        },
+    ];
+    let mut fs = MemoryFs::new();
+    fs.file("/w/c/nginx.conf", "events {}\nhttp {}\n")
+        .file("/w/c/d/e/x.conf", "server {}\n");
+    let workspace = build(&fs, &scopes, &["/w/c/d/e/x.conf"]);
+    let roots: Vec<&Path> = workspace
+        .graphs()
+        .iter()
+        .map(|g| g.root.path.as_path())
+        .collect();
+    assert_eq!(roots, [Path::new("/w/c/nginx.conf")], "scanned by the folder only");
+    assert!(
+        context_of(&workspace, &fs, "/w/c/d/e/x.conf")
+            .roots
+            .is_empty()
+    );
+}
+
 #[test]
 fn orphans_pragma_then_template_then_inference() {
     let mut fs = MemoryFs::new();
@@ -492,7 +586,7 @@ fn editor_paths_resolve_against_the_folder() {
         "pathMappings": { "/etc/nginx": "${workspaceFolder}/deploy" },
     }))
     .unwrap();
-    let found = Scope::new(Path::new("/w"), true, &settings);
+    let found = Scope::new(Path::new("/w"), ScopeKind::Folder, &settings);
     assert_eq!(
         found.roots.unwrap(),
         [
@@ -507,7 +601,11 @@ fn editor_paths_resolve_against_the_folder() {
     );
     // An empty list discovers, like an unset one.
     let empty: Settings = serde_json::from_value(serde_json::json!({ "roots": [] })).unwrap();
-    assert!(Scope::new(Path::new("/w"), true, &empty).roots.is_none());
+    assert!(
+        Scope::new(Path::new("/w"), ScopeKind::Folder, &empty)
+            .roots
+            .is_none()
+    );
 }
 
 #[test]

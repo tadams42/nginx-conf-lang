@@ -72,7 +72,7 @@ the linked document, and the ones most worth a second look are repeated in
 | A35  | completion with several contexts     | Directives valid in every context first, the rest after, labelled (L4)                                                                                                |
 | A36  | settings prefix                      | `nginx-conf-lang.*` (P2)                                                                                                                                              |
 | A37  | nginx forks                          | Data model keeps a `source` field and the `flavor` setting name is reserved. No fork data shipped (P3)                                                                |
-| A38  | project settings file                | Server and CLI read the project settings file (A132) from the workspace folder top. Editor settings override it where set (L6). Was: `nginx-conf.json`, then A127      |
+| A38  | project settings file                | Server and CLI read the project settings file (A132) from the workspace folder top. Editor settings override it where set (L6). Was `nginx-conf.json`. Since A133 all |
 | A39  | byte order mark                      | The `bom` diagnostic is an error, as nginx rejects the file. The formatter still keeps the BOM (rule 25) (L8, 2026-12-11)                                             |
 | A40  | byte order mark lexing               | A `BOM` token, then normal lexing even where nginx reads a word (`\uFEFF# x`). Documented, as the `bom` error covers it (2026-12-11)                                  |
 | A41  | `since` with backports               | First release of the newest unbroken run of releases that had it. Older sightings are reported (directive-db.md, 2026-12-11)                                          |
@@ -161,14 +161,19 @@ the linked document, and the ones most worth a second look are repeated in
 | A124 | hand-split quoted pieces             | a directive with two quoted arguments or more, split in the input, keeps rule 16's wrapped layout though it fits (formatter.md rule 15, 2026-12-14)                   |
 | A125 | files that aren't nginx              | an orphan whose first directive name can't be nginx's (`<`, `[`, `/`, uppercase) gets no diagnostics, formatting or tokens (workspace-model.md, 2026-12-14)           |
 | A126 | release notes                        | release notes in a hand-kept `CHANGELOG.md`, user-visible changes only; the release workflow publishes the tag's section (development_notes.md, 2026-12-14)           |
-| A127 | settings file name                   | `nginx-conf-lang.toml` or `nginx-conf-lang.json`, after the project, not the executable; v0.2.0. Was: `nginx-conf.json` (2026-12-14). Since A132 one name              |
-| A128 | hidden settings file                 | each name may start with a dot (`.nginx-conf-lang.toml`) (language-server.md, 2026-12-14). Since A132 the dot is part of the one name                                  |
-| A129 | several settings files in one dir    | the first of `.nginx-conf-lang.toml`, `nginx-conf-lang.toml`, `.nginx-conf-lang.json`, `nginx-conf-lang.json` wins (2026-12-14). Since A132 one name, no others read   |
+| A127 | settings file name                   | `nginx-conf-lang.toml` or `nginx-conf-lang.json`, after the project, not the executable; v0.2.0. Was: `nginx-conf.json` (2026-12-14). Since A132 one name             |
+| A128 | hidden settings file                 | each name may start with a dot (`.nginx-conf-lang.toml`) (language-server.md, 2026-12-14). Since A132 the dot is part of the one name                                 |
+| A129 | several settings files in one dir    | the first of `.nginx-conf-lang.toml`, `nginx-conf-lang.toml`, `.nginx-conf-lang.json`, `nginx-conf-lang.json` wins (2026-12-14). Since A132 one name, no others read  |
 | A130 | TOML key spelling                    | kebab-case (`check-paths`, `format.indent-style`); keys of `path-mappings`, `diagnostics.severity` are data, unchanged (2026-12-14)                                   |
-| A131 | JSON key spelling                    | camelCase, as before and as the editor's settings; two schemas, one per format (2026-12-14). Since A132 no JSON file: camelCase is the editor's only                   |
-| A132 | settings file: one name, TOML        | `.nginx-conf-lang.toml` only: no plain name, no JSON; the old names are neither read nor warned about. Supersedes A127 to A129, A131 (S23, 2026-12-15)                 |
+| A131 | JSON key spelling                    | camelCase, as before and as the editor's settings; two schemas, one per format (2026-12-14). Since A132 no JSON file: camelCase is the editor's only                  |
+| A132 | settings file: one name, TOML        | `.nginx-conf-lang.toml` only: no plain name, no JSON; the old names are neither read nor warned about. Supersedes A127 to A129, A131 (S23, 2026-12-15)                |
 | A133 | nested settings files                | each file read, its directory a scope owning its subtree; nearest file wins, unmerged; supersedes D64 in folders (S24, 2026-12-15)                                    |
-| A134 | schema of the editor's settings      | none: `nginx-conf-lang.schema.json` is no longer generated or released; only the file's TOML schema is. The extension's test moves to that one (S23, X3, 2026-12-15)   |
+| A134 | schema of the editor's settings      | none: `nginx-conf-lang.schema.json` is no longer generated or released; only the file's TOML schema is. The extension's test moves to that one (S23, X3, 2026-12-15)  |
+| A135 | nearest settings file wins           | a file's settings come from the nearest `.nginx-conf-lang.toml` above it; files further up add nothing, no merging (`extend` later if needed) (S24, 2026-12-15)       |
+| A136 | a scope owns its subtree             | no outer scan enters it; its `roots`, else its own scan with its `pathMappings`; walk up stops at its top; a root listed inside it warns, ignored (S24, 2026-12-15)   |
+| A137 | settings of a root and a file        | `version`, `modules`, `pathMappings`, `extraDirectives` from the root's scope; `format`, `diagnostics` from the file's own (language-server.md, S24, 2026-12-15)      |
+| A138 | editor `roots`, `pathMappings`       | apply to the workspace folder's scope only; the other editor settings to every scope, `format` keeping A77 (language-server.md, S24, 2026-12-15)                      |
+| A139 | `check` scopes                       | the editor's: the current directory's (D56) and one per settings file below it; `--root`, `--path-mapping`, `--config`, `--no-config` turn that off (S24, 2026-12-15) |
 
 ### Default (overrule freely)
 
@@ -232,12 +237,12 @@ the linked document, and the ones most worth a second look are repeated in
 | D61  | VS Code version floor        | `^1.91.0`, the floor of `vscode-languageclient` 12                                                         | [vscode-integration.md](vscode-integration.md)   |
 | D62  | settings file parsers        | TOML: `toml`'s spanned tree, keys renamed to camelCase in place; errors on token. Was: JSON too (A132)     | [language-server.md](language-server.md)         |
 | D63  | `nginx/status` shape         | one notification per open document, sent on change, `{ uri, settings: { file, health, message } }`         | [language-server.md](language-server.md)         |
-| D64  | which settings file, watched | innermost folder's, else walk up to `/`, stopping at any of the 4 names. Since A132 at the one name        | [language-server.md](language-server.md)         |
+| D64  | which settings file, watched | innermost folder's, else walk up to `/`, stopping at the first. Since A133 only outside folders            | [language-server.md](language-server.md)         |
 | D68  | `include` in a table block   | the included file holds that table's entries (`map`, `geo`, `types`), as nginx accepts                     | [workspace-model.md](workspace-model.md)         |
 | D69  | links in the include graph   | files known by their resolved path; the prefix from the root's path as nginx is given it                   | [workspace-model.md](workspace-model.md)         |
 | D70  | pragma context names         | the data files' names, and for http contexts the name without `http-` (`server`)                           | [workspace-model.md](workspace-model.md)         |
 | D71  | scan for roots               | `.gitignore` counts outside git too; hidden directories but `.git` scanned; disk code in the binary        | [workspace-model.md](workspace-model.md)         |
-| D72  | roots from the editor        | relative and `${workspaceFolder}` paths per folder; `[]` discovers; walk up stops at the folder            | [workspace-model.md](workspace-model.md)         |
+| D72  | roots from the editor        | relative and `${workspaceFolder}` paths per folder; `[]` discovers; walk up stops at the scope (A136)      | [workspace-model.md](workspace-model.md)         |
 | D73  | orphan inference             | rows in order; stream markers `proxy_pass` without scheme, `listen ... udp`; D44 last, http first          | [workspace-model.md](workspace-model.md)         |
 | D74  | files that aren't open       | reached files get `syntax` and include diagnostics with their folder's settings, and are watched           | [workspace-model.md](workspace-model.md)         |
 | D75  | glob order                   | byte order, as musl sorts; a wildcard doesn't match a leading `.`; wildcards in any component              | [workspace-model.md](workspace-model.md)         |
@@ -258,7 +263,7 @@ the linked document, and the ones most worth a second look are repeated in
 | D90  | what rename refuses          | embedded variables and placeholders, with why; a new name the kind can't take                              | [language-server.md](language-server.md)         |
 | D91  | upstream in a URL            | only a host without a port uses an upstream: nginx rejects `upstream:port`                                 | [language-server.md](language-server.md)         |
 | D92  | `check` output               | human lines, related folded in, a count on stderr; JSON from 1; GitHub notices, `GITHUB_WORKSPACE` paths   | [cli.md](cli.md)                                 |
-| D93  | `check` settings             | one object for the run, flags over the file; a mapping's local side relative to the current directory      | [cli.md](cli.md)                                 |
+| D93  | `check` settings             | one object for the run, flags over the file; a mapping's local side relative to the cwd. Since A139 D113   | [cli.md](cli.md)                                 |
 | D94  | which quick fixes            | `;`/`}` only where the parser knows the spot; the nearest value within 2 edits; a duplicate's whole line   | [language-server.md](language-server.md)         |
 | D95  | document links               | a non-glob `include`'s file; an absolute `Path` argument through the mappings, when the file exists        | [language-server.md](language-server.md)         |
 | D96  | signature parameters         | words of the syntax line, alternatives and bracket groups joined; the first line that fits is active       | [language-server.md](language-server.md)         |
@@ -276,3 +281,9 @@ the linked document, and the ones most worth a second look are repeated in
 | D108 | competing nginx extensions   | other extensions registering `nginx` in any case (`NGINX` too) are named in a warning, once per extension  | [vscode-integration.md](vscode-integration.md)   |
 | D109 | `--config` path              | read as TOML whatever its name; a JSON file fails to parse like any broken file                            | [language-server.md](language-server.md)         |
 | D110 | camelCase keys in the file   | D103 kept for TOML: a setting in camelCase warns, naming its kebab-case spelling, and is ignored           | [language-server.md](language-server.md)         |
+| D111 | broken nested settings file  | still bounds its scope, which then has the editor's settings alone, as a folder whose file has an error    | [language-server.md](language-server.md)         |
+| D112 | `checkPaths` of a file       | from the root's scope, as `version`: the checks run once per root; outside every root, the file's own      | [language-server.md](language-server.md)         |
+| D113 | `check` settings             | per scope, `--nginx-version` over all; a file outside the scopes takes the current directory's. Was D93    | [cli.md](cli.md)                                 |
+| D114 | `check`, broken nested file  | stops the run with exit 2, its errors printed, as a broken file of the current directory does              | [cli.md](cli.md)                                 |
+| D115 | a root in a nested scope     | in the editor a warning on the `roots` entry; `check` silent (D101); an editor setting's root logged       | [language-server.md](language-server.md)         |
+| D116 | watching nested files        | `**/.nginx-conf-lang.toml` per folder; looked for again when one appears or goes, or always if unwatched   | [language-server.md](language-server.md)         |

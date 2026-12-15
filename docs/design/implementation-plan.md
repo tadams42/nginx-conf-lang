@@ -152,7 +152,7 @@ Update the status column at the end of each session.
 | S13 | `check`, document links, signature help, quick fixes             | M5      | S12        | done   |
 | S21 | argument completion                                              | M5      | S13        | done   |
 | S23 | settings file: `.nginx-conf-lang.toml` only (A132)               | M4      | -          | done   |
-| S24 | nested settings files, one scope each (A133)                     | M4      | S23        | todo   |
+| S24 | nested settings files, one scope each (A133)                     | M4      | S23        | done   |
 | X3  | extension: one settings file name, pinned server bumped          | -       | S24        | todo   |
 | S22 | include refactorings, `willRenameFiles`                          | M6      | S21        | todo   |
 | S14 | versions, effective values, custom views, regex validation       | M7      | S22        | todo   |
@@ -445,7 +445,10 @@ the snippet checked inside `http`, no `wrong-context`) and in `tests/lsp.rs` (wo
 level above the nested file, same result for the opened snippet, and `nginx/status` naming the
 nested file). Then run the release build over the real tree,
 `~/projects/tellus-build-repositories/hosted-configs/`, from its top and from inside
-`forgejo.tellus.hr/`, and report the output. A `feat:` line in `CHANGELOG.md`.
+`forgejo.tellus.hr/`, and report the output. A `feat:` line in `CHANGELOG.md`. (Done: A135 to A139,
+D111 to D116; D93 replaced by D113. The `**/` glob covers nested files only for editors without
+relative patterns: with them the server now watches `**/.nginx-conf-lang.toml` in each folder,
+D116.)
 
 **X3. One settings file name in the extension** (run in the extension's own repository, after a
 server release with S23 and S24). Docs: its `CLAUDE.md`, `docs/design.md`,

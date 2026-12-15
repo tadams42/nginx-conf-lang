@@ -2,12 +2,13 @@
 //! "Project settings file"). The library reads the file's text; where the file is, and reading it
 //! from disk, is decided here.
 //!
-//! - The language server reads it at the top of each workspace folder, and for a file outside every
-//!   folder walks up from the file's directory to the filesystem root (`lsp::project`, which walks
-//!   the path and the URI together through [`walk_up`]).
-//! - The command line walks up from each file's directory to the enclosing git repository root or
-//!   the filesystem root, whichever comes first (D56), caching the answer per directory
-//!   ([`Lookup`]).
+//! - The language server reads every one in each workspace folder ([`find_all`]), each one's
+//!   directory a scope of its own (A133), and for a file outside every folder walks up from the
+//!   file's directory to the filesystem root (`lsp::project`, which walks the path and the URI
+//!   together through [`walk_up`]).
+//! - `fmt` walks up from each file's directory to the enclosing git repository root or the
+//!   filesystem root, whichever comes first (D56), caching the answer per directory ([`Lookup`]).
+//!   `check` does so from the current directory, and finds the files below it with [`find_all`].
 //!
 //! What the settings found make of a directory is the library's
 //! [`Scope::new`](nginx_conf_lang::workspace::Scope::new).
@@ -32,6 +33,16 @@ pub fn load(path: &Path) -> io::Result<Loaded> {
     let dir = path.parent().unwrap_or_else(|| Path::new(""));
     let file = project::read(&text, dir);
     Ok(Loaded { text, file })
+}
+
+/// Every settings file under directory `dir`, sorted, `dir`'s own too: the files the scan for
+/// roots would look at (`disk::files`), so `.gitignore` counts and `.git`, `node_modules` and
+/// `target` are skipped.
+pub fn find_all(dir: &Path) -> Vec<PathBuf> {
+    crate::disk::files(dir)
+        .into_iter()
+        .filter(|path| path.file_name().is_some_and(|name| name == FILE_NAME))
+        .collect()
 }
 
 /// How [`walk_up`] treats a directory before looking in it.

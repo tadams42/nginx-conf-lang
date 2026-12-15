@@ -17,7 +17,7 @@ use nginx_conf_lang::db::database;
 use nginx_conf_lang::settings::Settings;
 use nginx_conf_lang::syntax::parse;
 use nginx_conf_lang::workspace::fs::MemoryFs;
-use nginx_conf_lang::workspace::{Cache, Scope, Workspace};
+use nginx_conf_lang::workspace::{Cache, Scope, ScopeKind, Workspace};
 
 const RUNS: usize = 30;
 const SITES: usize = 40;
@@ -88,7 +88,7 @@ fn main() {
         sites.iter().map(|(_, t)| t.lines().count()).sum::<usize>() + root.lines().count();
     let scope = Scope {
         dir: PathBuf::from("/w"),
-        folder: true,
+        kind: ScopeKind::Folder,
         ..Scope::default()
     };
     let scopes = [scope];

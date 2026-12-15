@@ -2,7 +2,8 @@
 //!
 //! The roots are the `--root`s, each a main configuration whatever its name (A113), or else what
 //! the editor would find in the current directory: the `roots` setting, then the scan for
-//! `nginx.conf` files. Without `PATH`, every file the roots reach is checked, and nothing else
+//! `nginx.conf` files, in the current directory's scope and in that of each settings file below
+//! it (A133). Without `PATH`, every file the roots reach is checked, and nothing else
 //! (A112); a `PATH` is checked as the editor checks the file once opened (A122). The
 //! diagnostics are the library's ([`Checked::diagnostics`]), so they are the editor's. Errors and
 //! warnings are printed, info and hints only when `--deny` asks for them (A111), except what says
@@ -23,7 +24,8 @@ use nginx_conf_lang::settings::{Settings, Severity};
 use nginx_conf_lang::text::Lines;
 use nginx_conf_lang::workspace::fs::FileSystem as _;
 use nginx_conf_lang::workspace::{
-    Cache, ContextSource, Origin, ProblemKind, Root, Scope, Sources as _, Workspace, editor_claims,
+    Cache, ContextSource, Origin, ProblemKind, Root, Scope, ScopeKind, Sources as _, Workspace,
+    editor_claims, innermost,
 };
 use serde::Serialize;
 
@@ -157,15 +159,17 @@ pub fn run(args: &CheckArgs) -> u8 {
 fn check(args: &CheckArgs, reporter: &Reporter) -> Result<u8, Usage> {
     let cwd = std::env::current_dir()
         .map_err(|error| Usage("check".to_owned(), format!("no current directory: {error}")))?;
-    let Some(settings) = settings(args, &cwd, reporter)? else {
+    let Some(scopes) = scopes(args, &cwd, reporter)? else {
         return Ok(EXIT_USAGE);
     };
 
     let db = database();
     let disk = Disk::default();
     let mut cache = Cache::default();
-    let (workspace, files) = workspace(args, &cwd, &settings, &disk, &mut cache)?;
-    let checked = Checked::build(&workspace, &mut cache.sources(&disk), db, &|_| settings.clone());
+    let (workspace, files) = workspace(args, &cwd, &scopes, &disk, &mut cache)?;
+    // A root is checked under its scope's settings, a file's diagnostics under its own scope's.
+    let settings_for = |path: &Path| settings_of(&scopes, &disk.canonicalize(path)).clone();
+    let checked = Checked::build(&workspace, &mut cache.sources(&disk), db, &settings_for);
 
     // Files are known by their resolved paths, so they are shown relative to the resolved
     // current directory; GitHub's annotations relative to the workspace it checked out.
@@ -185,8 +189,9 @@ fn check(args: &CheckArgs, reporter: &Reporter) -> Result<u8, Usage> {
             report.skip(path, Reason::Foreign);
             continue;
         }
+        let settings = settings_of(&scopes, path);
         let found: Vec<Diagnostic> = checked
-            .diagnostics(&workspace, db, path, parse, &settings)
+            .diagnostics(&workspace, db, path, parse, settings)
             .into_iter()
             .filter(|d| *all || from_graph(d.code))
             .filter(|d| rank(d.severity) >= threshold || always_shown(d.code))
@@ -229,7 +234,7 @@ fn check(args: &CheckArgs, reporter: &Reporter) -> Result<u8, Usage> {
 /// `main`, has everything it reaches checked; one no root reaches is checked alone, in the context
 /// of its pragma, its template suffix or its contents.
 fn workspace(
-    args: &CheckArgs, cwd: &Path, settings: &Settings, disk: &Disk, cache: &mut Cache,
+    args: &CheckArgs, cwd: &Path, scopes: &[Scope], disk: &Disk, cache: &mut Cache,
 ) -> Result<(Workspace, Files), Usage> {
     let missing = |path: &Path| {
         let why = if path.is_dir() {
@@ -243,27 +248,9 @@ fn workspace(
     if let Some(path) = paths.iter().find(|p| !p.is_file()) {
         return Err(missing(path));
     }
-    let roots: Vec<PathBuf> = args.roots.iter().map(|p| cwd.join(p)).collect();
-    let scope = Scope::new(cwd, true, settings);
-    // `--root`s replace the `roots` setting; without any, the setting stands.
-    let scope = Scope {
-        roots: if roots.is_empty() {
-            scope.roots
-        } else {
-            Some(roots)
-        },
-        ..scope
-    };
-
     let db = database();
     let open: Vec<PathBuf> = paths.iter().map(|p| disk.canonicalize(p)).collect();
-    let mut workspace = Workspace::build(
-        disk,
-        &mut cache.sources(disk),
-        db,
-        std::slice::from_ref(&scope),
-        &open,
-    );
+    let mut workspace = Workspace::build(disk, &mut cache.sources(disk), db, scopes, &open);
     if let Some(path) = workspace.missing_roots().first() {
         return Err(missing(path));
     }
@@ -305,6 +292,7 @@ fn workspace(
         let context = workspace.file_context(db, canonical, &parse);
         let main = Place::Directives(ContextSet::EMPTY.with(Context::Main));
         if context.roots.is_empty() && context.top == main {
+            let scope = innermost(scopes, canonical).unwrap_or(&scopes[0]);
             let root = Root {
                 path:     path.clone(),
                 origin:   Origin::Given,
@@ -377,8 +365,65 @@ fn skipped(workspace: &Workspace, disk: &Disk, cache: &mut Cache, cwd: &Path) ->
         .collect()
 }
 
-/// The settings of the run: the settings file's, if one is used, with the flags over them. `None`
-/// when the settings file can't be used, after reporting why.
+/// The scopes of the run, their directories resolved, the current directory's first: its own,
+/// under [`settings`], with the `--root`s for its `roots` when there are any; then, unless a flag
+/// describes the one configuration (`--root`, `--path-mapping`) or names the settings
+/// (`--config`, `--no-config`), one for each settings file below it, under that file's settings
+/// with `--nginx-version` over them (A133). `None` when a settings file can't be used, after
+/// reporting why.
+fn scopes(args: &CheckArgs, cwd: &Path, reporter: &Reporter) -> Result<Option<Vec<Scope>>, Usage> {
+    let Some(settings) = settings(args, cwd, reporter)? else {
+        return Ok(None);
+    };
+    let resolved =
+        |dir: &Path| std::fs::canonicalize(dir).unwrap_or_else(|_gone| dir.to_path_buf());
+    let roots: Vec<PathBuf> = args.roots.iter().map(|p| cwd.join(p)).collect();
+    let scope = Scope::new(cwd, ScopeKind::Folder, &settings);
+    // `--root`s replace the `roots` setting; without any, the setting stands.
+    let scope = Scope {
+        dir: resolved(cwd),
+        roots: if roots.is_empty() {
+            scope.roots
+        } else {
+            Some(roots)
+        },
+        ..scope
+    };
+    let mut scopes = vec![scope];
+    let one_configuration = !args.roots.is_empty() || !args.path_mapping.is_empty();
+    if one_configuration || args.config.is_some() || args.no_config {
+        return Ok(Some(scopes));
+    }
+    let flags = Settings {
+        version: args.nginx_version,
+        ..Settings::default()
+    };
+    for path in project::find_all(cwd) {
+        let Some(dir) = path.parent().filter(|dir| *dir != cwd) else {
+            continue;
+        };
+        let loaded = project::load(&path).map_err(|error| format!("can't read: {error}"));
+        let Some(file) = loaded.as_ref().ok().and_then(|l| l.file.settings.clone()) else {
+            report_settings_file(&path, &loaded, reporter);
+            return Ok(None);
+        };
+        let scope = Scope::new(dir, ScopeKind::Nested, &file.merge(flags.clone()));
+        scopes.push(Scope {
+            dir: resolved(dir),
+            ..scope
+        });
+    }
+    Ok(Some(scopes))
+}
+
+/// The settings of the file or root at canonical path `path`: its innermost scope's, else the
+/// current directory's.
+fn settings_of<'a>(scopes: &'a [Scope], path: &Path) -> &'a Settings {
+    &innermost(scopes, path).unwrap_or(&scopes[0]).settings
+}
+
+/// The settings of the current directory: the settings file's, if one is used, with the flags
+/// over them. `None` when the settings file can't be used, after reporting why.
 fn settings(args: &CheckArgs, cwd: &Path, reporter: &Reporter) -> Result<Option<Settings>, Usage> {
     let mut lookup = Lookup::default();
     let loaded = if args.no_config {

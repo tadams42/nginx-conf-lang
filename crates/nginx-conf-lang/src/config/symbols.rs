@@ -255,7 +255,7 @@ mod tests {
     use super::*;
     use crate::db::database;
     use crate::workspace::fs::MemoryFs;
-    use crate::workspace::{Cache, Scope, Workspace};
+    use crate::workspace::{Cache, Scope, ScopeKind, Workspace};
 
     /// The tree and symbols of the root `/w/nginx.conf` with `files` next to it.
     fn build(files: &[(&str, &str)]) -> (ConfigTree, Symbols) {
@@ -266,7 +266,7 @@ mod tests {
         let mut cache = Cache::default();
         let scope = Scope {
             dir: PathBuf::from("/w"),
-            folder: true,
+            kind: ScopeKind::Folder,
             ..Scope::default()
         };
         let workspace = Workspace::build(&fs, &mut cache.sources(&fs), database(), &[scope], &[]);
