@@ -28,7 +28,7 @@ use nginx_conf_lang::analysis::context::Place;
 use nginx_conf_lang::config::check::Finding;
 use nginx_conf_lang::db::{ContextSet, Database, database};
 use nginx_conf_lang::settings::Settings;
-use nginx_conf_lang::settings::project::{self, FILE_PATTERN};
+use nginx_conf_lang::settings::project::FILE_NAME;
 use nginx_conf_lang::text::Encoding;
 use nginx_conf_lang::workspace::Problem;
 use serde::Serialize;
@@ -438,7 +438,7 @@ impl Server {
                 let mut settings_changed = false;
                 for change in &p.changes {
                     let name = change.uri.as_str().rsplit('/').next().unwrap_or_default();
-                    if project::is_file_name(name) {
+                    if name == FILE_NAME {
                         settings_changed = true;
                     } else {
                         self.ws.file_changed(&change.uri, change.typ);
@@ -684,7 +684,7 @@ impl Server {
                     FileSystemWatcher {
                         glob_pattern: GlobPattern::Relative(RelativePattern {
                             base_uri: OneOf::Right(base),
-                            pattern:  FILE_PATTERN.to_owned(),
+                            pattern:  FILE_NAME.to_owned(),
                         }),
                         kind:         None,
                     }
@@ -695,7 +695,7 @@ impl Server {
         } else {
             self.glob_watched = true;
             vec![FileSystemWatcher {
-                glob_pattern: GlobPattern::String(format!("**/{FILE_PATTERN}")),
+                glob_pattern: GlobPattern::String(format!("**/{FILE_NAME}")),
                 kind:         None,
             }]
         };

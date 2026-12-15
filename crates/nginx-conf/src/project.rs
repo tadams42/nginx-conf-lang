@@ -1,7 +1,6 @@
-//! Finding and loading the project settings file, `nginx-conf-lang.toml` or `nginx-conf-lang.json`
-//! (`language-server.md`, "Project settings file"). The library reads the file's text and says
-//! which of several in one directory wins; where the file is, and reading it from disk, is decided
-//! here.
+//! Finding and loading the project settings file, `.nginx-conf-lang.toml` (`language-server.md`,
+//! "Project settings file"). The library reads the file's text; where the file is, and reading it
+//! from disk, is decided here.
 //!
 //! - The language server reads it at the top of each workspace folder, and for a file outside every
 //!   folder walks up from the file's directory to the filesystem root (`lsp::project`, which walks
@@ -17,7 +16,7 @@ use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use nginx_conf_lang::settings::project::{self, FILE_NAMES, Format, ProjectFile};
+use nginx_conf_lang::settings::project::{self, FILE_NAME, ProjectFile};
 
 /// A settings file read from disk.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,19 +25,12 @@ pub struct Loaded {
     pub file: ProjectFile,
 }
 
-/// Reads and checks the settings file at `path`, in the format its extension names. A file that
-/// isn't UTF-8 is an I/O error of kind [`io::ErrorKind::InvalidData`], one whose name ends in
-/// neither `.toml` nor `.json` one of kind [`io::ErrorKind::InvalidInput`].
+/// Reads and checks the settings file at `path`, as TOML whatever its name. A file that isn't
+/// UTF-8 is an I/O error of kind [`io::ErrorKind::InvalidData`].
 pub fn load(path: &Path) -> io::Result<Loaded> {
-    let format = Format::of(path).ok_or_else(|| {
-        io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "a settings file's name ends in .toml or .json",
-        )
-    })?;
     let text = std::fs::read_to_string(path)?;
     let dir = path.parent().unwrap_or_else(|| Path::new(""));
-    let file = project::read(&text, dir, format);
+    let file = project::read(&text, dir);
     Ok(Loaded { text, file })
 }
 
@@ -52,19 +44,9 @@ pub enum Visit {
     Known(Option<PathBuf>),
 }
 
-/// The names of the settings files directory `dir` holds (files, not directories of that name),
-/// in the order of [`FILE_NAMES`]: the first is used, every other one is ignored with a warning.
-pub fn in_dir(dir: &Path) -> Vec<&'static str> {
-    FILE_NAMES
-        .into_iter()
-        .filter(|name| dir.join(name).is_file())
-        .collect()
-}
-
-/// The settings file nearest directory `dir`: walking up its ancestors, nearest first, the one
-/// used in the first that holds any ([`in_dir`]). `visit` is told of each
-/// directory before it is looked in, and says how to go on. Both the command line and the
-/// server's walk for files outside every folder go this way.
+/// The settings file nearest directory `dir`: walking up its ancestors, nearest first, the first
+/// [`FILE_NAME`] found. `visit` is told of each directory before it is looked in, and says how to
+/// go on. Both the command line and the server's walk for files outside every folder go this way.
 pub fn walk_up(dir: &Path, mut visit: impl FnMut(&Path) -> Visit) -> Option<PathBuf> {
     for ancestor in dir.ancestors() {
         let last = match visit(ancestor) {
@@ -72,8 +54,9 @@ pub fn walk_up(dir: &Path, mut visit: impl FnMut(&Path) -> Visit) -> Option<Path
             Visit::Look => false,
             Visit::LookLast => true,
         };
-        if let Some(name) = in_dir(ancestor).first() {
-            return Some(ancestor.join(name));
+        let path = ancestor.join(FILE_NAME);
+        if path.is_file() {
+            return Some(path);
         }
         if last {
             break;
@@ -157,30 +140,33 @@ mod tests {
     fn the_nearest_file_is_found() {
         let root = tree(&[
             (".git/HEAD", ""),
-            ("nginx-conf-lang.json", "{}"),
-            ("a/nginx-conf-lang.json", "{}"),
+            (".nginx-conf-lang.toml", ""),
+            ("a/.nginx-conf-lang.toml", ""),
             ("a/b/c/site.conf", ""),
             ("d/e/site.conf", ""),
             // A directory named like the file is not it.
-            ("f/nginx-conf-lang.json/x", ""),
+            ("f/.nginx-conf-lang.toml/x", ""),
         ]);
         let at = |p: &str| Some(root.path().join(p));
         let mut lookup = Lookup::default();
-        assert_eq!(found(&mut lookup, root.path(), "a/b/c"), at("a/nginx-conf-lang.json"));
-        assert_eq!(found(&mut lookup, root.path(), "a"), at("a/nginx-conf-lang.json"));
-        assert_eq!(found(&mut lookup, root.path(), "d/e"), at("nginx-conf-lang.json"));
-        assert_eq!(found(&mut lookup, root.path(), "f"), at("nginx-conf-lang.json"));
+        assert_eq!(
+            found(&mut lookup, root.path(), "a/b/c"),
+            at("a/.nginx-conf-lang.toml")
+        );
+        assert_eq!(found(&mut lookup, root.path(), "a"), at("a/.nginx-conf-lang.toml"));
+        assert_eq!(found(&mut lookup, root.path(), "d/e"), at(".nginx-conf-lang.toml"));
+        assert_eq!(found(&mut lookup, root.path(), "f"), at(".nginx-conf-lang.toml"));
     }
 
     #[test]
     fn the_walk_stops_at_the_git_root() {
         // A file above the repository is not used; one in the repository's root is.
         let root = tree(&[
-            ("nginx-conf-lang.json", "{}"),
+            (".nginx-conf-lang.toml", ""),
             ("repo/.git/HEAD", ""),
             ("repo/conf/site.conf", ""),
             ("repo2/.git/HEAD", ""),
-            ("repo2/nginx-conf-lang.json", "{}"),
+            ("repo2/.nginx-conf-lang.toml", ""),
             ("repo2/conf/site.conf", ""),
             // A worktree: `.git` is a file.
             ("worktree/.git", "gitdir: elsewhere"),
@@ -191,7 +177,7 @@ mod tests {
         assert_eq!(found(&mut lookup, root.path(), "worktree/conf"), None);
         assert_eq!(
             found(&mut lookup, root.path(), "repo2/conf"),
-            Some(root.path().join("repo2/nginx-conf-lang.json"))
+            Some(root.path().join("repo2/.nginx-conf-lang.toml"))
         );
     }
 
@@ -200,8 +186,8 @@ mod tests {
         let root = tree(&[
             (".git/HEAD", ""),
             (
-                "nginx-conf-lang.json",
-                r#"{ "version": "1.26", "roots": ["nginx.conf"] }"#,
+                ".nginx-conf-lang.toml",
+                "version = \"1.26\"\nroots = [\"nginx.conf\"]\n",
             ),
             ("sites/a/x.conf", ""),
             ("sites/b/y.conf", ""),
@@ -209,7 +195,7 @@ mod tests {
         let at = |p: &str| root.path().join(p);
         let mut lookup = Lookup::default();
         let (path, loaded) = lookup.settings_for(&at("sites/a")).unwrap();
-        assert_eq!(path, at("nginx-conf-lang.json"));
+        assert_eq!(path, at(".nginx-conf-lang.toml"));
         let settings = loaded.as_ref().unwrap().file.settings.clone().unwrap();
         assert_eq!(settings.version, Some(Version::new(1, 26, 0)));
         // Relative paths resolve against the file's directory.
@@ -219,10 +205,10 @@ mod tests {
         // Every directory on the way up is cached, so a change on disk is not seen again.
         assert!(lookup.dirs.contains_key(&at("sites")));
         assert!(lookup.dirs.contains_key(root.path()));
-        fs::write(at("sites/nginx-conf-lang.json"), "{}").unwrap();
-        fs::write(at("nginx-conf-lang.json"), "not json").unwrap();
+        fs::write(at("sites/.nginx-conf-lang.toml"), "").unwrap();
+        fs::write(at(".nginx-conf-lang.toml"), "not toml").unwrap();
         let (path, loaded) = lookup.settings_for(&at("sites/b")).unwrap();
-        assert_eq!(path, at("nginx-conf-lang.json"));
+        assert_eq!(path, at(".nginx-conf-lang.toml"));
         assert!(loaded.as_ref().unwrap().file.settings.is_some());
     }
 
@@ -230,11 +216,11 @@ mod tests {
     fn lookup_reports_invalid_and_unreadable_files() {
         let root = tree(&[
             ("bad/.git/HEAD", ""),
-            ("bad/nginx-conf-lang.json", r#"{ "roots": "nginx.conf" }"#),
+            ("bad/.nginx-conf-lang.toml", "roots = \"nginx.conf\"\n"),
             ("binary/.git/HEAD", ""),
-            ("binary/nginx-conf-lang.json", ""),
+            ("binary/.nginx-conf-lang.toml", ""),
         ]);
-        fs::write(root.path().join("binary/nginx-conf-lang.json"), [0xff_u8, 0xfe]).unwrap();
+        fs::write(root.path().join("binary/.nginx-conf-lang.toml"), [0xff_u8, 0xfe]).unwrap();
         let mut lookup = Lookup::default();
         let (_, bad) = lookup.settings_for(&root.path().join("bad")).unwrap();
         let bad = bad.as_ref().unwrap();
@@ -244,39 +230,24 @@ mod tests {
         assert!(binary.as_ref().unwrap_err().contains("can't read"));
     }
 
-    /// In one directory TOML wins over JSON, and the hidden name over the plain one.
+    /// `.nginx-conf-lang.toml` is the only name read: a plain `nginx-conf-lang.toml` is not.
     #[test]
-    fn the_first_name_in_order_wins() {
+    fn only_the_one_name_is_read() {
         let root = tree(&[
             (".git/HEAD", ""),
-            ("nginx-conf-lang.json", r#"{ "version": "1.20" }"#),
-            ("nginx-conf-lang.toml", "version = \"1.22\""),
+            (".nginx-conf-lang.toml", "version = \"1.22\""),
             ("a/nginx-conf-lang.toml", "version = \"1.24\""),
-            ("a/.nginx-conf-lang.toml", "version = \"1.26\""),
-            ("a/.nginx-conf-lang.json", "{}"),
         ]);
-        assert_eq!(in_dir(root.path()), ["nginx-conf-lang.toml", "nginx-conf-lang.json"]);
-        assert_eq!(
-            in_dir(&root.path().join("a")),
-            [
-                ".nginx-conf-lang.toml",
-                "nginx-conf-lang.toml",
-                ".nginx-conf-lang.json"
-            ]
-        );
         let mut lookup = Lookup::default();
-        let (path, loaded) = lookup.settings_for(root.path()).unwrap();
-        assert_eq!(path, root.path().join("nginx-conf-lang.toml"));
-        let settings = loaded.as_ref().unwrap().file.settings.as_ref().unwrap();
-        assert_eq!(settings.version, Some(Version::new(1, 22, 0)));
         let (path, _) = lookup.settings_for(&root.path().join("a")).unwrap();
-        assert_eq!(path, root.path().join("a/.nginx-conf-lang.toml"));
+        assert_eq!(path, root.path().join(".nginx-conf-lang.toml"));
     }
 
     #[test]
-    fn load_needs_a_known_extension() {
-        let root = tree(&[("settings.yaml", "")]);
-        let error = load(&root.path().join("settings.yaml")).unwrap_err();
-        assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+    fn load_reads_any_name_as_toml() {
+        let root = tree(&[("settings.conf", "version = \"1.26\"\n")]);
+        let loaded = load(&root.path().join("settings.conf")).unwrap();
+        let settings = loaded.file.settings.unwrap();
+        assert_eq!(settings.version, Some(Version::new(1, 26, 0)));
     }
 }

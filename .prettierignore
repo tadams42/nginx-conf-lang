@@ -1,5 +1,4 @@
 # Written by a test (`UPDATE_EXPECT=1 cargo tests settings`), not by hand.
-nginx-conf-lang.schema.json
 nginx-conf-lang.toml.schema.json
 # Written by `cargo about` (docs/development_notes.md, "Releasing"), not by hand.
 THIRD_PARTY_CRATES.md

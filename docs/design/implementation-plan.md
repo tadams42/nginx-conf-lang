@@ -151,7 +151,7 @@ Update the status column at the end of each session.
 | S12 | symbol tables, goto, references, rename                          | M5      | S11        | done   |
 | S13 | `check`, document links, signature help, quick fixes             | M5      | S12        | done   |
 | S21 | argument completion                                              | M5      | S13        | done   |
-| S23 | settings file: `.nginx-conf-lang.toml` only (A132)               | M4      | -          | todo   |
+| S23 | settings file: `.nginx-conf-lang.toml` only (A132)               | M4      | -          | done   |
 | S24 | nested settings files, one scope each (A133)                     | M4      | S23        | todo   |
 | X3  | extension: one settings file name, pinned server bumped          | -       | S24        | todo   |
 | S22 | include refactorings, `willRenameFiles`                          | M6      | S21        | todo   |
@@ -352,36 +352,33 @@ arguments (the slot handlers through `handler-args.toml`, and the `args.toml` ov
 list which rows the data supports, and bring the gaps (more `Path`, `Enum` or `Ref` kinds) to the
 user before adding overlays. (Done: A114 to A117.)
 
-**S23. One settings file: `.nginx-conf-lang.toml`** (A132). Docs: `language-server.md`
+**S23. One settings file: `.nginx-conf-lang.toml`** (A132, A134). Docs: `language-server.md`
 ("Project settings file", "Precedence"), `cli.md`, `formatter.md` (D56), `vscode-integration.md`,
 `README.md`, `docs/development_notes.md`.
 The project settings file is `.nginx-conf-lang.toml` and nothing else: no plain
 `nginx-conf-lang.toml`, no JSON. This removes A128, A129 (several files in one directory, which one
 wins), A131 (the JSON spelling of the file), D102 (`--config` by extension) and A127's name list.
-Decided with it, as defaults to log under Default:
+Decided with it:
 
-- A leftover `nginx-conf-lang.toml`, `nginx-conf-lang.json` or `.nginx-conf-lang.json` is not read
-  but not silent either: v0.2.0 told people to use those names a day ago. Where the server looks
-  for the settings file, such a file gets a warning on itself ("no longer read: rename it to
-  `.nginx-conf-lang.toml`", converting from JSON for the JSON ones); reuse what A129's shadowed
-  files get today. The CLI prints the same as one line on stderr, once per file, and carries on.
-- `--config PATH` reads any path as TOML; the explicit path is the user's choice. A path ending in
-  `.json` is a usage error (exit 2) saying JSON is no longer read.
-- The JSON project-file reader goes (`settings/project/json.rs`, `jsonc-parser` if nothing else
-  needs it). Trace every use before deleting: D62 renames TOML keys into the JSON spelling in
-  place and reads settings from that tree, and editor settings still arrive in camelCase.
-- `nginx-conf-lang.schema.json` stays and is released as before: it is the schema of the editor's
-  settings now. The extension's `src/manifest.test.ts` checks its declared settings against it, and
-  `.github/workflows/release.yml` and the extension's `scripts/targets.mjs` (`SCHEMA_ASSETS`) name
-  the asset. Its description stops mentioning a project file. `nginx-conf-lang.toml.schema.json`
-  stays the TOML file's schema.
+- The old names are not settings files any more: `nginx-conf-lang.toml`, `nginx-conf-lang.json`
+  and `.nginx-conf-lang.json` are neither looked for nor warned about, in the server or the CLI.
+  A clean, hard split, since v0.2.0 was released a day earlier (the user's call).
+- `--config PATH` reads any path as TOML; the explicit path is the user's choice. A JSON file just
+  fails to parse, as any broken file does.
+- The JSON project-file reader goes (`settings/project/json.rs`, `jsonc-parser`). Trace every use
+  before deleting: D62 renames TOML keys into camelCase in place and reads settings from that tree,
+  and editor settings still arrive in camelCase.
+- `nginx-conf-lang.schema.json` is no longer generated, committed or released (A134, the user's
+  call): its generation, the file, the asset in `.github/workflows/release.yml` and every doc
+  mention go. `nginx-conf-lang.toml.schema.json` stays, and is the one schema the extension's
+  test reads after X3.
 - D103 (a key in the other spelling warns) stays for TOML: people paste camelCase keys from their
   VS Code settings.
 
 Tests use `nginx-conf-lang.json` and the plain TOML name in many places (`tests/check.rs`,
-`tests/fmt.rs`, `tests/lsp.rs`, `settings/project.rs`); move them to `.nginx-conf-lang.toml`, and
-test the warning for each leftover name in the server and the CLI. A `breaking:` line in
-`CHANGELOG.md`.
+`tests/fmt.rs`, `tests/lsp.rs`, `settings/project.rs`); move them to `.nginx-conf-lang.toml`, with
+at most one test that a plain `nginx-conf-lang.toml` is not read. A `breaking:` line in
+`CHANGELOG.md`. (Done: D109, D110.)
 
 **S24. Nested settings files** (A133). Docs: `language-server.md` ("Where it is found",
 "Precedence"), `workspace-model.md` ("Roots"), `cli.md` (`check`: which roots, the flags),
@@ -451,13 +448,20 @@ nested file). Then run the release build over the real tree,
 `forgejo.tellus.hr/`, and report the output. A `feat:` line in `CHANGELOG.md`.
 
 **X3. One settings file name in the extension** (run in the extension's own repository, after a
-server release with S23 and S24). Docs: its `docs/design.md`, `README.md`, and this repository's
-`language-server.md` ("Project settings file").
+server release with S23 and S24). Docs: its `CLAUDE.md`, `docs/design.md`,
+`docs/development_notes.md`, `README.md`, and this repository's `language-server.md` ("Project
+settings file").
 Drop the `jsonc` language entry for the settings file and `jsonValidation`; cut `tomlValidation`'s
-`fileMatch` down to `.nginx-conf-lang.toml` (and `src/manifest.test.ts` with it); keep the bundled
-`nginx-conf-lang.schema.json`, now the editor settings' schema. Bump `serverVersion` and the pinned
-`tomlValidation` URL together, to a server release that exists. A `breaking:` line in its
-`CHANGELOG.md`.
+`fileMatch` down to `.nginx-conf-lang.toml`. The server no longer releases
+`nginx-conf-lang.schema.json` (A134): remove it from `SCHEMA_ASSETS` in `scripts/targets.mjs` and
+its test, and switch `src/manifest.test.ts` to the bundled `server/nginx-conf-lang.toml.schema.json`,
+converting its kebab-case keys to camelCase before comparing them with the declared settings. That
+schema has the same `definitions`, `$ref`s, `enum`/`oneOf` `const` values and `minimum`/`maximum`
+as the JSON one had, but no `null` in any `type` (a single string, not an array, where the JSON
+one had `["boolean", "null"]`), and a nested object's reference is `allOf: [{ "$ref": ... }]`
+instead of `anyOf: [{ "$ref": ... }, { "type": "null" }]`, so the test's `definition()` must look in
+`allOf` too. Bump `serverVersion` and the pinned `tomlValidation` URL together, to a server release
+that exists. A `breaking:` line in its `CHANGELOG.md`.
 
 **S22. Include refactorings.** Docs: `roadmap.md` (M6), `language-server.md` ("Refactorings"), `workspace-model.md`
 (roots, path mappings).

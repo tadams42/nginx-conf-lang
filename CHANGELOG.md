@@ -1,5 +1,10 @@
 ## unreleased
 
+- breaking: the project settings file is `.nginx-conf-lang.toml` only. `nginx-conf-lang.toml`,
+  `.nginx-conf-lang.json` and `nginx-conf-lang.json` are no longer read: rename the file, and
+  convert a JSON one to TOML, with the keys in kebab-case. `--config` reads any path as TOML.
+  `nginx-conf-lang.schema.json` is no longer released; `nginx-conf-lang.toml.schema.json` is the
+  settings file's schema
 - fix: `nginx-conf check` without `--root` ignored the `roots` setting of the project settings
   file and discovered roots by scanning instead, so a snippet named `nginx.conf` was checked as a
   root

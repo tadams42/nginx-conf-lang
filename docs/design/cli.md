@@ -53,7 +53,7 @@ nginx-conf check [OPTIONS] [PATH]...
   --nginx-version <V>  target nginx version (the `version` setting)
   --path-mapping <DEPLOYED=LOCAL>
                        repeatable, the `pathMappings` setting
-  --config <FILE>      use this settings file (.toml or .json) instead of discovering one
+  --config <FILE>      use this settings file (TOML, any name) instead of discovering one
   --no-config          ignore any settings file
   --format <human|json|github>
                        `github` prints GitHub Actions annotations
@@ -120,12 +120,11 @@ The local side of `--path-mapping` is relative to the current directory; the dep
 be absolute, or `check` exits with `2`. A settings file with errors stops the run: its errors are
 printed at their positions, as `fmt` prints them, and `check` exits with `2`.
 
-`check` and `simulate` read the same settings file the editor uses (`nginx-conf-lang.toml` or
-`nginx-conf-lang.json`, A38, A127,
-[language-server.md](language-server.md#project-settings-file-a38)), so CI and the editor agree
-without extra flags. Without `--config`, they look in the current directory and then walk up to the
-filesystem root or the enclosing git repository root, whichever comes first. Command-line flags
-override the file.
+`check` and `simulate` read the same settings file the editor uses (`.nginx-conf-lang.toml`, A38,
+A132, [language-server.md](language-server.md#project-settings-file-a38)), so CI and the editor
+agree without extra flags. Without `--config`, they look in the current directory and then walk up
+to the filesystem root or the enclosing git repository root, whichever comes first. `--config`
+reads any path as TOML (D109). Command-line flags override the file.
 
 ## `nginx-conf simulate`
 

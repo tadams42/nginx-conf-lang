@@ -426,12 +426,12 @@ fn codes(published: &Value) -> Vec<(String, i64)> {
 fn the_project_settings_file_is_read_and_reloaded() {
     let folder = tempfile::tempdir().unwrap();
     let folder_uri = format!("file://{}", folder.path().display());
-    let settings_path = folder.path().join("nginx-conf-lang.json");
-    let settings_uri = format!("{folder_uri}/nginx-conf-lang.json");
+    let settings_path = folder.path().join(".nginx-conf-lang.toml");
+    let settings_uri = format!("{folder_uri}/.nginx-conf-lang.toml");
     let document = format!("{folder_uri}/conf/nginx.conf");
     std::fs::write(
         &settings_path,
-        "{\n  // the BOM is fine here\n  \"diagnostics\": { \"disabled\": [\"bom\"] },\n}\n",
+        "[diagnostics]\n# the BOM is fine here\ndisabled = [\"bom\"]\n",
     )
     .unwrap();
 
@@ -459,7 +459,7 @@ fn the_project_settings_file_is_read_and_reloaded() {
     assert_eq!(
         watchers,
         [
-            json!({ "globPattern": { "baseUri": format!("{folder_uri}/"), "pattern": "{.nginx-conf-lang,nginx-conf-lang}.{toml,json}" } }),
+            json!({ "globPattern": { "baseUri": format!("{folder_uri}/"), "pattern": ".nginx-conf-lang.toml" } }),
             json!({ "globPattern": { "baseUri": format!("{folder_uri}/"), "pattern": "**/nginx.conf" } }),
         ]
     );
@@ -472,7 +472,7 @@ fn the_project_settings_file_is_read_and_reloaded() {
     };
 
     // An invalid file: an error on the file, and the document as if there were no file.
-    let invalid = r#"{ "diagnostics": { "disabled": "bom" } }"#;
+    let invalid = r#"diagnostics = { disabled = "bom" }"#;
     std::fs::write(&settings_path, invalid).unwrap();
     changed(&mut session, 2_i32);
     let on_file = session.diagnostics(&settings_uri);
@@ -495,7 +495,7 @@ fn the_project_settings_file_is_read_and_reloaded() {
     // Valid, with an editor-only key: a warning, and the rest applies.
     std::fs::write(
         &settings_path,
-        r#"{ "inlayHints": {}, "diagnostics": { "severity": { "syntax": "hint" } } }"#,
+        "inlay-hints = {}\n[diagnostics.severity]\nsyntax = \"hint\"\n",
     )
     .unwrap();
     changed(&mut session, 2_i32);
@@ -526,8 +526,8 @@ fn the_project_settings_file_is_read_and_reloaded() {
 fn a_settings_file_created_later_or_changed_unannounced_is_read() {
     let folder = tempfile::tempdir().unwrap();
     let folder_uri = format!("file://{}", folder.path().display());
-    let settings_path = folder.path().join("nginx-conf-lang.json");
-    let settings_uri = format!("{folder_uri}/nginx-conf-lang.json");
+    let settings_path = folder.path().join(".nginx-conf-lang.toml");
+    let settings_uri = format!("{folder_uri}/.nginx-conf-lang.toml");
     let document = format!("{folder_uri}/conf/nginx.conf");
     let capabilities = json!({ "workspace": { "didChangeWatchedFiles": {
         "dynamicRegistration": true, "relativePatternSupport": true,
@@ -546,7 +546,7 @@ fn a_settings_file_created_later_or_changed_unannounced_is_read() {
     };
 
     // Created after startup: read when the watcher reports it.
-    std::fs::write(&settings_path, r#"{ "diagnostics": { "disabled": ["bom"] } }"#).unwrap();
+    std::fs::write(&settings_path, "diagnostics = { disabled = [\"bom\"] }\n").unwrap();
     changed(&mut session, 1_i32);
     session.wait_for("textDocument/publishDiagnostics", &document, |p| {
         codes(p) == [("syntax".to_owned(), 1)]
@@ -558,7 +558,7 @@ fn a_settings_file_created_later_or_changed_unannounced_is_read() {
     // Changed with no event (a client that missed it): `nginx/reloadWorkspace` reads it again.
     std::fs::write(
         &settings_path,
-        r#"{ "diagnostics": { "disabled": ["bom"], "severity": { "syntax": "hint" } } }"#,
+        "[diagnostics]\ndisabled = [\"bom\"]\nseverity = { syntax = \"hint\" }\n",
     )
     .unwrap();
     assert_eq!(session.request("nginx/reloadWorkspace", Value::Null), Value::Null);
@@ -576,11 +576,11 @@ fn a_settings_file_found_walking_up_outside_the_folders_is_reloaded() {
     std::fs::create_dir_all(at("folder")).unwrap();
     std::fs::create_dir_all(at("outside/a/b")).unwrap();
     std::fs::write(
-        at("outside/nginx-conf-lang.json"),
-        r#"{ "diagnostics": { "disabled": ["bom"] } }"#,
+        at("outside/.nginx-conf-lang.toml"),
+        "diagnostics = { disabled = [\"bom\"] }\n",
     )
     .unwrap();
-    let settings_uri = uri("outside/nginx-conf-lang.json");
+    let settings_uri = uri("outside/.nginx-conf-lang.toml");
     let document = uri("outside/a/b/site.conf");
 
     let capabilities = json!({ "workspace": { "didChangeWatchedFiles": {
@@ -597,7 +597,7 @@ fn a_settings_file_found_walking_up_outside_the_folders_is_reloaded() {
     });
 
     // Changed: the walk-up's file is watched like a folder's, and read again.
-    std::fs::write(at("outside/nginx-conf-lang.json"), r#"{ "version": "1.26" }"#).unwrap();
+    std::fs::write(at("outside/.nginx-conf-lang.toml"), "version = \"1.26\"\n").unwrap();
     session.notify(
         "workspace/didChangeWatchedFiles",
         json!({ "changes": [{ "uri": settings_uri, "type": 2_i32 }] }),
@@ -615,8 +615,8 @@ fn editor_settings_win_over_the_project_file() {
     let folder = tempfile::tempdir().unwrap();
     let folder_uri = format!("file://{}", folder.path().display());
     std::fs::write(
-        folder.path().join("nginx-conf-lang.json"),
-        r#"{ "diagnostics": { "disabled": ["bom"], "severity": { "syntax": "hint" } } }"#,
+        folder.path().join(".nginx-conf-lang.toml"),
+        "[diagnostics]\ndisabled = [\"bom\"]\nseverity = { syntax = \"hint\" }\n",
     )
     .unwrap();
     let document = format!("{folder_uri}/nginx.conf");
@@ -640,8 +640,8 @@ fn formatting_takes_the_project_files_format_keys_over_the_editors() {
     let folder = tempfile::tempdir().unwrap();
     let folder_uri = format!("file://{}", folder.path().display());
     std::fs::write(
-        folder.path().join("nginx-conf-lang.json"),
-        r#"{ "format": { "indentWidth": 4, "lineWidth": 40 } }"#,
+        folder.path().join(".nginx-conf-lang.toml"),
+        "[format]\nindent-width = 4\nline-width = 40\n",
     )
     .unwrap();
     let document = format!("{folder_uri}/nginx.conf");

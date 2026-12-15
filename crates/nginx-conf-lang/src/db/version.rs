@@ -64,7 +64,7 @@ impl<'de> serde::Deserialize<'de> for Version {
     }
 }
 
-/// Parses inside `visit_str`, so a deserializer that tracks positions (`jsonc-parser`) puts the
+/// Parses inside `visit_str`, so a deserializer that tracks positions (`toml`'s) puts the
 /// error on the string itself.
 struct VersionVisitor;
 

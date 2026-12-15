@@ -1,18 +1,13 @@
-//! The project settings file, `nginx-conf-lang.toml` or `nginx-conf-lang.json`
-//! (`language-server.md`, "Project settings file").
+//! The project settings file, `.nginx-conf-lang.toml` (`language-server.md`, "Project settings
+//! file").
 //!
-//! This module reads its text, in either format, and says which of several files in one
-//! directory is used. Finding the file, and reading it from disk, is the binary's job.
+//! This module reads its text. Finding the file, and reading it from disk, is the binary's job.
 //!
-//! - TOML spells every key in kebab-case (`check-paths`, `format.indent-style`). The keys are
-//!   renamed to the JSON spelling before the settings are read from the parsed tree, which keeps
-//!   the position of every value for the errors.
-//! - JSON spells them in camelCase, as the editor's settings do. It allows comments and trailing
-//!   commas, as VS Code's `jsonc`, and nothing more: `jsonc-parser`'s JSON5 extensions (single
-//!   quotes, hex numbers, missing commas, unquoted keys) are turned off, so the server accepts
-//!   exactly the files the editor's schema check accepts.
+//! The file spells every key in kebab-case (`check-paths`, `format.indent-style`). The keys are
+//! renamed to the editor's camelCase spelling, which the settings are deserialized in, before the
+//! settings are read from the parsed tree, which keeps the position of every value for the
+//! errors.
 
-mod json;
 mod toml;
 
 use std::ops::Range;
@@ -20,60 +15,8 @@ use std::path::{Path, PathBuf};
 
 use super::Settings;
 
-/// The names of the project settings file, in the order they win when one directory holds more
-/// than one: TOML before JSON, the hidden name before the plain one.
-pub const FILE_NAMES: [&str; 4] = [
-    ".nginx-conf-lang.toml",
-    "nginx-conf-lang.toml",
-    ".nginx-conf-lang.json",
-    "nginx-conf-lang.json",
-];
-
-/// A glob matching every one of [`FILE_NAMES`], for file watchers.
-pub const FILE_PATTERN: &str = "{.nginx-conf-lang,nginx-conf-lang}.{toml,json}";
-
-/// Whether `name` (a file name, not a path) is one of [`FILE_NAMES`].
-#[must_use]
-pub fn is_file_name(name: &str) -> bool { FILE_NAMES.contains(&name) }
-
-/// The warning on a settings file that `used`, a settings file in the same directory, wins over.
-/// The file itself is not read.
-#[must_use]
-pub fn shadowed(used: &str) -> Problem {
-    Problem {
-        range:   0..0,
-        level:   Level::Warning,
-        message: format!("ignored: {used} in the same directory is used instead"),
-    }
-}
-
-/// The format of a settings file.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Format {
-    Toml,
-    Json,
-}
-
-impl Format {
-    /// The format a path's extension names, `.toml` or `.json`.
-    #[must_use]
-    pub fn of(path: &Path) -> Option<Self> {
-        match path.extension()?.to_str()? {
-            "toml" => Some(Self::Toml),
-            "json" => Some(Self::Json),
-            _ => None,
-        }
-    }
-
-    /// `name`, a key in the JSON spelling, as this format spells it.
-    #[must_use]
-    pub fn spell(self, name: &str) -> String {
-        match self {
-            Self::Json => name.to_owned(),
-            Self::Toml => kebab(name),
-        }
-    }
-}
+/// The name of the project settings file (A132). No other name is read.
+pub const FILE_NAME: &str = ".nginx-conf-lang.toml";
 
 /// `camelCase` as `kebab-case`.
 #[must_use]
@@ -90,9 +33,9 @@ pub fn kebab(name: &str) -> String {
     out
 }
 
-/// The keys of the settings object and of each object in it, in the JSON spelling. The keys of
-/// `pathMappings` and `diagnostics.severity` are data (paths, diagnostic codes), not settings,
-/// and are never renamed.
+/// The keys of the settings object and of each object in it, in the editor's camelCase spelling.
+/// The keys of `pathMappings` and `diagnostics.severity` are data (paths, diagnostic codes), not
+/// settings, and are never renamed.
 const OBJECTS: [(&str, &[&str]); 5] = [
     (
         "",
@@ -115,41 +58,38 @@ const OBJECTS: [(&str, &[&str]); 5] = [
     ("format", &["indentStyle", "indentWidth", "lineWidth"]),
 ];
 
-/// Whether `setting` (top-level, in the JSON spelling) holds settings of its own, whose keys are
-/// spelled as the format spells keys. `pathMappings` doesn't: its keys are data.
+/// Whether `setting` (top-level, in camelCase) holds settings of its own, whose keys are spelled
+/// in kebab-case. `pathMappings` doesn't: its keys are data.
 fn holds_settings(setting: &str) -> bool {
     OBJECTS
         .iter()
         .any(|(at, _)| !at.is_empty() && *at == setting)
 }
 
-/// The editor's keys, which the file ignores, by path in the JSON spelling.
+/// The editor's keys, which the file ignores, by path in camelCase.
 const EDITOR_ONLY: [&str; 2] = ["inlayHints", "diagnostics.workspace"];
 
-/// What a key of a settings object (`object`, a path in the JSON spelling, `""` for the top) is.
+/// What a key of a settings object (`object`, a path in camelCase, `""` for the top) is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Key {
-    /// A setting, by its name in the JSON spelling.
+    /// A setting, by its name in camelCase.
     Setting(&'static str),
-    /// A setting in the other format's spelling. It is ignored, with a warning.
+    /// A setting in the editor's camelCase spelling, pasted from its settings. It is ignored,
+    /// with a warning (D103).
     Misspelled(&'static str),
     /// Anything else: ignored, as in the editor's settings, so an older server reads a newer file.
     Unknown,
 }
 
-fn key(format: Format, object: &str, name: &str) -> Key {
+fn key(object: &str, name: &str) -> Key {
     let Some((_, keys)) = OBJECTS.iter().find(|(at, _)| *at == object) else {
         return Key::Unknown;
     };
-    let other = match format {
-        Format::Json => Format::Toml,
-        Format::Toml => Format::Json,
-    };
     for &setting in *keys {
-        if format.spell(setting) == name {
+        if kebab(setting) == name {
             return Key::Setting(setting);
         }
-        if other.spell(setting) == name {
+        if setting == name {
             return Key::Misspelled(setting);
         }
     }
@@ -157,11 +97,11 @@ fn key(format: Format, object: &str, name: &str) -> Key {
 }
 
 /// Checks one key of a settings object at `range` of the text, adding the warnings it earns.
-/// Returns the setting's name in the JSON spelling when it is one to read.
+/// Returns the setting's name in camelCase when it is one to read.
 fn check_key(
-    format: Format, object: &str, name: &str, range: Range<usize>, problems: &mut Vec<Problem>,
+    object: &str, name: &str, range: Range<usize>, problems: &mut Vec<Problem>,
 ) -> Option<&'static str> {
-    match key(format, object, name) {
+    match key(object, name) {
         Key::Setting(setting) => {
             let path = if object.is_empty() {
                 setting.to_owned()
@@ -178,14 +118,13 @@ fn check_key(
             Some(setting)
         }
         Key::Misspelled(setting) => {
-            let (spelled, language) = match format {
-                Format::Toml => (kebab(setting), "TOML"),
-                Format::Json => (setting.to_owned(), "JSON"),
-            };
             problems.push(Problem {
                 range,
                 level: Level::Warning,
-                message: format!("unknown key `{name}`, ignored: {language} spells it `{spelled}`"),
+                message: format!(
+                    "unknown key `{name}`, ignored: TOML spells it `{}`",
+                    kebab(setting)
+                ),
             });
             None
         }
@@ -223,19 +162,15 @@ impl ProjectFile {
     pub fn level(&self) -> Option<Level> { self.problems.iter().map(|p| p.level).max() }
 }
 
-/// Reads the text of a settings file held in directory `dir`.
+/// Reads the TOML text of a settings file held in directory `dir`.
 ///
 /// A file with no value at all (empty, or only comments) sets nothing. Relative paths in
 /// `roots`, `extraDirectives` and the values of `pathMappings` are resolved against `dir`. The
 /// keys of `pathMappings` are deployed prefixes and stay as written. Editor-only keys, and
-/// settings spelled as the other format spells them, get a warning and are dropped.
+/// settings spelled in the editor's camelCase, get a warning and are dropped.
 #[must_use]
-pub fn read(text: &str, dir: &Path, format: Format) -> ProjectFile {
-    let read = match format {
-        Format::Json => json::read(text),
-        Format::Toml => toml::read(text),
-    };
-    let (mut settings, mut problems) = match read {
+pub fn read(text: &str, dir: &Path) -> ProjectFile {
+    let (mut settings, mut problems) = match toml::read(text) {
         Ok(read) => read,
         Err(error) => {
             return ProjectFile {
@@ -294,7 +229,7 @@ mod tests {
     fn dir() -> PathBuf { Path::new("/srv/project").to_path_buf() }
 
     fn problems(text: &str) -> Vec<(String, Level, String)> {
-        read(text, &dir(), Format::Json)
+        read(text, &dir())
             .problems
             .into_iter()
             .map(|p| (text[p.range].to_owned(), p.level, p.message))
@@ -302,173 +237,7 @@ mod tests {
     }
 
     #[test]
-    fn comments_and_trailing_commas_are_allowed() {
-        let file = read(
-            r#"{
-              // why
-              "version": "1.26", /* the server */
-              "modules": ["lua",],
-            }"#,
-            &dir(),
-            Format::Json,
-        );
-        assert_eq!(file.problems, []);
-        let settings = file.settings.unwrap();
-        assert_eq!(settings.version, Some(Version::new(1, 26, 0)));
-        assert_eq!(settings.modules, Some(vec!["lua".to_owned()]));
-    }
-
-    #[test]
-    fn json5_extensions_are_errors() {
-        for text in [
-            r#"{ 'version': "1.26" }"#,
-            r#"{ version: "1.26" }"#,
-            r#"{ "roots": ["a" "b"] }"#,
-            r#"{ "checkPaths": true "version": "1.26" }"#,
-        ] {
-            let file = read(text, &dir(), Format::Json);
-            assert_eq!(file.settings, None, "{text}");
-            assert_eq!(file.level(), Some(Level::Error), "{text}");
-        }
-    }
-
-    #[test]
-    fn empty_file_sets_nothing() {
-        for text in ["", "  \n", "// nothing yet\n"] {
-            let file = read(text, &dir(), Format::Json);
-            assert_eq!(file.settings, Some(Settings::default()), "{text:?}");
-            assert_eq!(file.problems, [], "{text:?}");
-        }
-    }
-
-    #[test]
-    fn syntax_errors_are_placed() {
-        // A missing comma is reported where it is missing, after the value.
-        let text = "{\n  \"version\": \"1.26\"\n  \"roots\": []\n}";
-        let file = read(text, &dir(), Format::Json);
-        assert_eq!(file.settings, None);
-        let after = text.find("\"1.26\"").unwrap() + "\"1.26\"".len();
-        assert_eq!(file.problems.len(), 1, "{:?}", file.problems);
-        assert_eq!(file.problems[0].range, after..after);
-        assert_eq!(file.problems[0].level, Level::Error);
-        assert_eq!(file.problems[0].message, "Expected comma");
-    }
-
-    #[test]
-    fn type_errors_are_placed_on_the_value() {
-        let found = problems(r#"{ "version": "1.26", "roots": "nginx.conf" }"#);
-        assert_eq!(found.len(), 1, "{found:?}");
-        assert_eq!(found[0].0, "\"nginx.conf\"");
-        assert!(found[0].2.contains("invalid type"), "{}", found[0].2);
-
-        let found = problems(r#"{ "diagnostics": { "severity": { "bom": "fatal" } } }"#);
-        assert_eq!(found[0].0, "\"fatal\"");
-        assert!(found[0].2.contains("unknown variant"), "{}", found[0].2);
-
-        let found = problems(r#"{ "version": "one" }"#);
-        assert_eq!(found[0].0, "\"one\"");
-
-        let found = problems(r#"{ "format": { "indentStyle": "tab", "lineWidth": 400 } }"#);
-        assert_eq!(found.len(), 1, "{found:?}");
-        assert_eq!(found[0].0, "400");
-        assert_eq!(found[0].2, "400 is out of range, expected 40 to 320");
-
-        let found = problems("[]");
-        assert_eq!(found.len(), 1, "{found:?}");
-        assert_eq!(found[0].1, Level::Error);
-    }
-
-    #[test]
-    fn editor_only_keys_warn_and_are_dropped() {
-        let text = r#"{
-            "inlayHints": { "closingBrace": false },
-            "diagnostics": { "workspace": false, "disabled": ["bom"] },
-            "version": "1.26",
-        }"#;
-        let file = read(text, &dir(), Format::Json);
-        let warned: Vec<_> = file
-            .problems
-            .iter()
-            .map(|p| &text[p.range.clone()])
-            .collect();
-        assert_eq!(warned, ["\"inlayHints\"", "\"workspace\""]);
-        assert_eq!(file.level(), Some(Level::Warning));
-        let settings = file.settings.unwrap();
-        assert_eq!(settings.inlay_hints, super::super::InlayHintSettings::default());
-        assert_eq!(settings.diagnostics.workspace, None);
-        assert!(!settings.is_enabled("bom"));
-        assert_eq!(settings.version, Some(Version::new(1, 26, 0)));
-        // `null` sets nothing: no warning.
-        let nulls = read(
-            r#"{ "inlayHints": null, "diagnostics": { "workspace": null } }"#,
-            &dir(),
-            Format::Json,
-        );
-        assert_eq!(nulls.problems, []);
-    }
-
-    /// The schema's `integer` accepts `4.0`, so the file does too (D62).
-    #[test]
-    fn whole_numbers_written_with_a_fraction_are_read() {
-        let file = read(
-            r#"{ "format": { "indentWidth": 4.0, "lineWidth": 80.0 } }"#,
-            &dir(),
-            Format::Json,
-        );
-        assert_eq!(file.problems, []);
-        let options = file.settings.unwrap().format.options();
-        assert_eq!((options.indent_width, options.line_width), (4, 80));
-        let half = read(r#"{ "format": { "indentWidth": 4.5 } }"#, &dir(), Format::Json);
-        assert_eq!(half.level(), Some(Level::Error));
-    }
-
-    #[test]
-    fn unknown_keys_are_ignored() {
-        let file = read(r#"{ "$schema": "x", "somethingNew": 1 }"#, &dir(), Format::Json);
-        assert_eq!(file.problems, []);
-        assert_eq!(file.settings, Some(Settings::default()));
-    }
-
-    #[test]
-    fn relative_paths_resolve_against_the_directory() {
-        let file = read(
-            r#"{
-              "roots": ["deploy/nginx.conf", "./b.conf", "../c.conf", "/etc/nginx/nginx.conf"],
-              "pathMappings": { "/etc/nginx": "deploy/nginx", "srv": "/srv/www" },
-              "extraDirectives": ["modules/x.toml"],
-            }"#,
-            &dir(),
-            Format::Json,
-        );
-        let settings = file.settings.unwrap();
-        assert_eq!(
-            settings.roots.unwrap(),
-            [
-                "/srv/project/deploy/nginx.conf",
-                "/srv/project/b.conf",
-                "/srv/project/../c.conf",
-                "/etc/nginx/nginx.conf",
-            ]
-        );
-        let mappings: BTreeMap<_, _> = [
-            ("/etc/nginx".to_owned(), "/srv/project/deploy/nginx".to_owned()),
-            ("srv".to_owned(), "/srv/www".to_owned()),
-        ]
-        .into();
-        assert_eq!(settings.path_mappings.unwrap(), mappings);
-        assert_eq!(settings.extra_directives.unwrap(), ["/srv/project/modules/x.toml"]);
-    }
-
-    fn toml_problems(text: &str) -> Vec<(String, Level, String)> {
-        read(text, &dir(), Format::Toml)
-            .problems
-            .into_iter()
-            .map(|p| (text[p.range].to_owned(), p.level, p.message))
-            .collect()
-    }
-
-    #[test]
-    fn toml_reads_kebab_case_keys() {
+    fn reads_kebab_case_keys() {
         let file = read(
             r#"#:schema ./nginx-conf-lang.toml.schema.json
             roots = ["deploy/nginx.conf"]
@@ -493,7 +262,6 @@ mod tests {
             line-width = 120
             "#,
             &dir(),
-            Format::Toml,
         );
         assert_eq!(file.problems, []);
         let settings = file.settings.unwrap();
@@ -523,42 +291,45 @@ mod tests {
     }
 
     #[test]
-    fn toml_empty_file_sets_nothing() {
+    fn empty_file_sets_nothing() {
         for text in ["", "\n", "# nothing yet\n"] {
-            let file = read(text, &dir(), Format::Toml);
+            let file = read(text, &dir());
             assert_eq!(file.settings, Some(Settings::default()), "{text:?}");
             assert_eq!(file.problems, [], "{text:?}");
         }
     }
 
     #[test]
-    fn toml_errors_are_placed() {
+    fn errors_are_placed() {
         let text = "version = \"1.26\"\nroots = [\n";
-        let file = read(text, &dir(), Format::Toml);
+        let file = read(text, &dir());
         assert_eq!(file.settings, None);
         assert_eq!(file.level(), Some(Level::Error));
 
-        let found = toml_problems("version = \"1.26\"\nroots = \"nginx.conf\"\n");
+        let found = problems("version = \"1.26\"\nroots = \"nginx.conf\"\n");
         assert_eq!(found.len(), 1, "{found:?}");
         assert_eq!(found[0].0, "\"nginx.conf\"");
         assert_eq!(found[0].1, Level::Error);
 
-        let found = toml_problems("[diagnostics.severity]\nbom = \"fatal\"\n");
+        let found = problems("[diagnostics.severity]\nbom = \"fatal\"\n");
         assert_eq!(found[0].0, "\"fatal\"");
         assert!(found[0].2.contains("unknown variant"), "{}", found[0].2);
 
-        let found = toml_problems("[format]\nindent-style = \"tab\"\nline-width = 400\n");
+        let found = problems("version = \"one\"\n");
+        assert_eq!(found[0].0, "\"one\"");
+
+        let found = problems("[format]\nindent-style = \"tab\"\nline-width = 400\n");
         assert_eq!(found.len(), 1, "{found:?}");
         assert_eq!(found[0].0, "400");
         assert_eq!(found[0].2, "400 is out of range, expected 40 to 320");
     }
 
     #[test]
-    fn toml_editor_only_keys_warn_and_are_dropped() {
+    fn editor_only_keys_warn_and_are_dropped() {
         let text = "version = \"1.26\"\n\
                     inlay-hints = { closing-brace = false }\n\
                     [diagnostics]\nworkspace = false\ndisabled = [\"bom\"]\n";
-        let found = toml_problems(text);
+        let found = problems(text);
         let warned: Vec<_> = found.iter().map(|p| (p.0.as_str(), p.1)).collect();
         assert_eq!(
             warned,
@@ -567,18 +338,30 @@ mod tests {
                 ("workspace", Level::Warning)
             ]
         );
-        let settings = read(text, &dir(), Format::Toml).settings.unwrap();
+        let settings = read(text, &dir()).settings.unwrap();
         assert_eq!(settings.inlay_hints, super::super::InlayHintSettings::default());
         assert_eq!(settings.diagnostics.workspace, None);
         assert!(!settings.is_enabled("bom"));
+        assert_eq!(settings.version, Some(Version::new(1, 26, 0)));
     }
 
-    /// Each format reads only its own spelling. The other one warns, instead of being silently
-    /// ignored as an unknown key is.
+    /// The schema's `integer` accepts `4.0`, so the file does too (D62).
     #[test]
-    fn the_other_spelling_warns_and_is_ignored() {
+    fn whole_numbers_written_with_a_fraction_are_read() {
+        let file = read("[format]\nindent-width = 4.0\nline-width = 80.0\n", &dir());
+        assert_eq!(file.problems, []);
+        let options = file.settings.unwrap().format.options();
+        assert_eq!((options.indent_width, options.line_width), (4, 80));
+        let half = read("[format]\nindent-width = 4.5\n", &dir());
+        assert_eq!(half.level(), Some(Level::Error));
+    }
+
+    /// A setting in the editor's camelCase, pasted from its settings, warns instead of being
+    /// silently ignored as an unknown key is (D103).
+    #[test]
+    fn camel_case_warns_and_is_ignored() {
         let text = "checkPaths = true\n[format]\nindentWidth = 2\n";
-        let file = read(text, &dir(), Format::Toml);
+        let file = read(text, &dir());
         let warned: Vec<_> = file
             .problems
             .iter()
@@ -590,33 +373,48 @@ mod tests {
             "unknown key `checkPaths`, ignored: TOML spells it `check-paths`"
         );
         assert_eq!(file.settings, Some(Settings::default()));
+    }
 
-        let text = r#"{ "check-paths": true, "format": { "indent-width": 2 } }"#;
-        let file = read(text, &dir(), Format::Json);
-        let warned: Vec<_> = file
-            .problems
-            .iter()
-            .map(|p| &text[p.range.clone()])
-            .collect();
-        assert_eq!(warned, ["\"check-paths\"", "\"indent-width\""]);
-        assert_eq!(
-            file.problems[0].message,
-            "unknown key `check-paths`, ignored: JSON spells it `checkPaths`"
-        );
+    #[test]
+    fn unknown_keys_are_ignored() {
+        let file = read("\"$schema\" = \"x\"\nsomething-new = 1\n", &dir());
+        assert_eq!(file.problems, []);
         assert_eq!(file.settings, Some(Settings::default()));
     }
 
     #[test]
-    fn toml_unknown_keys_are_ignored() {
-        let file = read("\"$schema\" = \"x\"\nsomething-new = 1\n", &dir(), Format::Toml);
-        assert_eq!(file.problems, []);
-        assert_eq!(file.settings, Some(Settings::default()));
+    fn relative_paths_resolve_against_the_directory() {
+        let file = read(
+            r#"
+            roots = ["deploy/nginx.conf", "./b.conf", "../c.conf", "/etc/nginx/nginx.conf"]
+            extra-directives = ["modules/x.toml"]
+            path-mappings = { "/etc/nginx" = "deploy/nginx", srv = "/srv/www" }
+            "#,
+            &dir(),
+        );
+        let settings = file.settings.unwrap();
+        assert_eq!(
+            settings.roots.unwrap(),
+            [
+                "/srv/project/deploy/nginx.conf",
+                "/srv/project/b.conf",
+                "/srv/project/../c.conf",
+                "/etc/nginx/nginx.conf",
+            ]
+        );
+        let mappings: BTreeMap<_, _> = [
+            ("/etc/nginx".to_owned(), "/srv/project/deploy/nginx".to_owned()),
+            ("srv".to_owned(), "/srv/www".to_owned()),
+        ]
+        .into();
+        assert_eq!(settings.path_mappings.unwrap(), mappings);
+        assert_eq!(settings.extra_directives.unwrap(), ["/srv/project/modules/x.toml"]);
     }
 
     /// `OBJECTS` lists every key the schema has, so no setting is dropped as unknown.
     #[test]
     fn every_key_of_the_schema_is_known() {
-        let schema = super::super::schema(Format::Json);
+        let schema = super::super::schema();
         let mut objects = vec![("", &schema["properties"])];
         for (name, definition) in [
             ("diagnostics", "DiagnosticsSettings"),
@@ -630,21 +428,14 @@ mod tests {
                 if name == "$schema" {
                     continue;
                 }
-                assert!(
-                    matches!(key(Format::Json, object, name), Key::Setting(_)),
-                    "{object}.{name}"
-                );
+                assert!(matches!(key(object, name), Key::Setting(_)), "{object}.{name}");
             }
         }
     }
 
     #[test]
-    fn file_names_and_formats() {
-        assert!(FILE_NAMES.iter().all(|name| is_file_name(name)));
-        assert!(!is_file_name("nginx-conf.json"));
-        assert_eq!(Format::of(Path::new("a/.nginx-conf-lang.toml")), Some(Format::Toml));
-        assert_eq!(Format::of(Path::new("nginx-conf-lang.json")), Some(Format::Json));
-        assert_eq!(Format::of(Path::new("settings.yaml")), None);
+    fn kebab_case() {
         assert_eq!(kebab("extraDirectives"), "extra-directives");
+        assert_eq!(kebab("roots"), "roots");
     }
 }

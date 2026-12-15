@@ -295,20 +295,20 @@ fn option_flags_and_settings_files() {
         &["--line-width", "39"][..],
         &["--line-width", "321"][..],
         &["--indent-style", "tabs"][..],
-        &["--config", "x.json", "--no-config"][..],
+        &["--config", "x.toml", "--no-config"][..],
     ] {
         assert_eq!(code(&run(dir.path(), bad, "")), 2, "{bad:?}");
     }
 
-    // The nearest `nginx-conf-lang.json` walking up from each file, up to the git root (D56).
+    // The nearest `.nginx-conf-lang.toml` walking up from each file, up to the git root (D56).
     write(dir.path(), ".git/HEAD", "");
     write(
         dir.path(),
-        "nginx-conf-lang.json",
-        r#"{ "format": { "indentStyle": "tab" } }"#,
+        ".nginx-conf-lang.toml",
+        "[format]\nindent-style = \"tab\"\n",
     );
     write(dir.path(), "a/site.conf", UGLY);
-    write(dir.path(), "b/nginx-conf-lang.json", "// no format keys\n{}");
+    write(dir.path(), "b/.nginx-conf-lang.toml", "# no format keys\n");
     write(dir.path(), "b/site.conf", UGLY);
     let output = run(dir.path(), &["--check", "a/site.conf", "b/site.conf"], "");
     assert_eq!(stdout(&output), "a/site.conf\nb/site.conf\n");
@@ -325,7 +325,7 @@ fn option_flags_and_settings_files() {
     );
     let output = run(dir.path(), &["--no-config", "-"], tabs);
     assert_eq!(stdout(&output), PRETTY);
-    let output = run(dir.path(), &["--config", "nginx-conf-lang.json", "b/site.conf"], "");
+    let output = run(dir.path(), &["--config", ".nginx-conf-lang.toml", "b/site.conf"], "");
     assert_eq!((code(&output), read(dir.path(), "b/site.conf")), (0, tabs.to_owned()));
     // Stdin is looked up from `--stdin-filepath`, or the current directory.
     let output = run(dir.path(), &["--stdin-filepath", "b/x.conf"], tabs);
@@ -343,8 +343,8 @@ fn stdin_named_through_a_link_gets_the_settings_of_where_it_leads() {
     write(root, ".git/HEAD", "");
     write(
         root,
-        "real/nginx-conf-lang.json",
-        r#"{ "format": { "indentStyle": "tab" } }"#,
+        "real/.nginx-conf-lang.toml",
+        "[format]\nindent-style = \"tab\"\n",
     );
     write(root, "real/sub/site.conf", UGLY);
     fs::create_dir_all(root.join("enabled")).unwrap();
@@ -367,21 +367,21 @@ fn an_invalid_settings_file_fails_the_files_it_covers() {
     write(dir.path(), ".git/HEAD", "");
     write(
         dir.path(),
-        "bad/nginx-conf-lang.json",
-        "{\n  \"format\": { \"lineWidth\": 400 }\n}\n",
+        "bad/.nginx-conf-lang.toml",
+        "[format]\nline-width = 400\n",
     );
     write(dir.path(), "bad/a.conf", UGLY);
     write(dir.path(), "bad/b.conf", UGLY);
     write(dir.path(), "good/a.conf", UGLY);
     let output = run(dir.path(), &["bad", "good"], "");
     assert_eq!(code(&output), 2);
-    let settings = dir.path().join("bad/nginx-conf-lang.json");
+    let settings = dir.path().join("bad/.nginx-conf-lang.toml");
     let settings = settings.display();
     // The file's errors once, then each file it covers.
     assert_eq!(
         stderr(&output),
         format!(
-            "{settings}:2:28: error: 400 is out of range, expected 40 to 320\n\
+            "{settings}:2:14: error: 400 is out of range, expected 40 to 320\n\
              bad/a.conf: error: not formatted, {settings} has errors\n\
              bad/b.conf: error: not formatted, {settings} has errors\n\
              formatted good/a.conf\n"
@@ -391,10 +391,10 @@ fn an_invalid_settings_file_fails_the_files_it_covers() {
     assert_eq!(read(dir.path(), "good/a.conf"), PRETTY);
     // `--no-config` doesn't read it; an unreadable `--config` fails every input.
     assert_eq!(code(&run(dir.path(), &["--no-config", "--check", "bad"], "")), 1);
-    let output = run(dir.path(), &["--config", "missing.json", "good"], "");
+    let output = run(dir.path(), &["--config", "missing.toml", "good"], "");
     assert_eq!(code(&output), 2);
     assert!(
-        stderr(&output).starts_with("missing.json: error: can't read: "),
+        stderr(&output).starts_with("missing.toml: error: can't read: "),
         "{}",
         stderr(&output)
     );
@@ -407,11 +407,11 @@ fn a_link_gets_the_settings_of_the_file_it_leads_to() {
     write(dir.path(), ".git/HEAD", "");
     write(
         dir.path(),
-        "nginx-conf-lang.json",
-        r#"{ "format": { "indentStyle": "tab" } }"#,
+        ".nginx-conf-lang.toml",
+        "[format]\nindent-style = \"tab\"\n",
     );
     write(dir.path(), "sites-available/x", UGLY);
-    write(dir.path(), "sites-enabled/nginx-conf-lang.json", "{}");
+    write(dir.path(), "sites-enabled/.nginx-conf-lang.toml", "");
     std::os::unix::fs::symlink("../sites-available/x", dir.path().join("sites-enabled/x")).unwrap();
     let output = run(dir.path(), &["sites-enabled/x"], "");
     assert_eq!(code(&output), 0, "{}", stderr(&output));

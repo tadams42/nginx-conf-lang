@@ -212,8 +212,8 @@ fn deny_sets_what_fails_and_what_is_printed() {
 fn the_settings_file_is_read_and_flags_override_it() {
     let dir = tree(&[
         (
-            "nginx-conf-lang.json",
-            r#"{ "diagnostics": { "disabled": ["unknown-directive"] } }"#,
+            ".nginx-conf-lang.toml",
+            "[diagnostics]\ndisabled = [\"unknown-directive\"]\n",
         ),
         ("nginx.conf", BROKEN),
         ("sub/x.txt", ""),
@@ -222,45 +222,49 @@ fn the_settings_file_is_read_and_flags_override_it() {
     assert_eq!(code(&run(dir.path(), &["--no-config"])), 1);
     // Found walking up from the current directory, so roots named from a subdirectory see it.
     assert_eq!(code(&run(&dir.path().join("sub"), &["../nginx.conf"])), 0);
-    // `--config` names another file.
-    fs::write(dir.path().join("strict.json"), "{}").unwrap();
-    assert_eq!(code(&run(dir.path(), &["--config", "strict.json"])), 1);
+    // `--config` names another file, read as TOML whatever its name.
+    fs::write(dir.path().join("strict.toml"), "").unwrap();
+    assert_eq!(code(&run(dir.path(), &["--config", "strict.toml"])), 1);
+    fs::write(
+        dir.path().join("lenient.conf"),
+        "[diagnostics]\ndisabled = [\"unknown-directive\"]\n",
+    )
+    .unwrap();
+    assert_eq!(code(&run(dir.path(), &["--config", "lenient.conf"])), 0);
 }
 
-/// TOML wins over JSON in one directory, its keys in kebab-case, and `--config` takes either.
+/// `.nginx-conf-lang.toml` is the only name read, and `--config` reads any path as TOML, so a
+/// JSON file fails to parse like any broken file.
 #[test]
-fn the_toml_settings_file_is_read() {
+fn only_the_one_name_is_read() {
     let dir = tree(&[
         (
             "nginx-conf-lang.toml",
             "[diagnostics]\ndisabled = [\"unknown-directive\"]\n",
         ),
-        ("nginx-conf-lang.json", "{}"),
+        ("strict.json", "{}"),
         ("nginx.conf", BROKEN),
     ]);
-    assert_eq!(code(&run(dir.path(), &[])), 0);
-    fs::write(dir.path().join("strict.toml"), "").unwrap();
-    assert_eq!(code(&run(dir.path(), &["--config", "strict.toml"])), 1);
-    assert_eq!(code(&run(dir.path(), &["--config", "nginx-conf-lang.toml"])), 0);
-    let output = run(dir.path(), &["--config", "nginx.conf"]);
+    assert_eq!(code(&run(dir.path(), &[])), 1);
+    let output = run(dir.path(), &["--config", "strict.json"]);
     assert_eq!(code(&output), 2);
-    assert!(stderr(&output).contains(".toml or .json"), "{}", stderr(&output));
+    assert!(stderr(&output).contains("strict.json:1:"), "{}", stderr(&output));
 }
 
 #[test]
 fn a_broken_settings_file_stops_the_run() {
     let dir = tree(&[
-        ("nginx-conf-lang.json", "{ \"roots\": 1 }"),
+        (".nginx-conf-lang.toml", "roots = 1\n"),
         ("nginx.conf", "events {}\n"),
     ]);
     let output = run(dir.path(), &[]);
     assert_eq!(code(&output), 2);
     assert!(
-        stderr(&output).contains("nginx-conf-lang.json:1:"),
+        stderr(&output).contains(".nginx-conf-lang.toml:1:"),
         "{}",
         stderr(&output)
     );
-    let output = run(dir.path(), &["--config", "none.json"]);
+    let output = run(dir.path(), &["--config", "none.toml"]);
     assert_eq!(code(&output), 2);
     assert!(stderr(&output).contains("can't read"), "{}", stderr(&output));
 }
@@ -270,7 +274,7 @@ fn a_broken_settings_file_stops_the_run() {
 #[test]
 fn the_roots_setting_replaces_the_scan() {
     let dir = tree(&[
-        ("nginx-conf-lang.toml", "roots = [\"etc/nginx.conf\"]\n"),
+        (".nginx-conf-lang.toml", "roots = [\"etc/nginx.conf\"]\n"),
         (
             "etc/nginx.conf",
             "events {}\nhttp {\n  include ../site/nginx.conf;\n}\n",

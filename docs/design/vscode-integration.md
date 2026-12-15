@@ -16,12 +16,13 @@ repository, and the decisions on this side that the extension depends on.
   the extension can grey out what an older server lacks.
 - The server settings from [language-server.md](language-server.md). The extension passes them
   through unchanged and declares every project key with a `null` default (A38).
-- `nginx-conf-lang.schema.json` and `nginx-conf-lang.toml.schema.json`, committed at the
-  repository root and attached to releases, which the extension contributes through
-  `jsonValidation` and `tomlValidation` (D104). It bundles the pinned release's JSON schema in the
-  VSIX rather than fetching the URL (D60). Even Better TOML takes only an absolute URL, so
-  `tomlValidation` names the pinned release's TOML schema asset. A test there fails when a key of
-  the JSON one isn't declared.
+- `nginx-conf-lang.toml.schema.json`, the settings file's schema, committed at the repository
+  root and attached to releases, which the extension contributes through `tomlValidation`
+  (D104). Even Better TOML takes only an absolute URL, so it names the pinned release's asset. The
+  extension also bundles the pinned release's copy in the VSIX (D60), and a test there fails when
+  one of its keys, converted to camelCase, isn't declared. No schema of the editor's settings is
+  released any more (A134); until X3 the extension still fetches and uses the old
+  `nginx-conf-lang.schema.json`.
 
 The extension's id is `tadams42.nginx-conf-lang` (D59) and it needs VS Code 1.91 or newer (D61).
 It is published to the VS Code Marketplace and Open VSX from v0.2.0, and its GitHub releases carry
@@ -60,7 +61,6 @@ Linux rows and their Alpine twins share one archive (D52):
 nginx-conf-0.1.0-x86_64-unknown-linux-musl.tar.gz         .tar.gz on Linux and macOS
 nginx-conf-0.1.0-x86_64-unknown-linux-musl.tar.gz.sha256  sha256sum output
 nginx-conf-0.1.0-x86_64-pc-windows-msvc.zip               .zip on Windows
-nginx-conf-lang.schema.json
 nginx-conf-lang.toml.schema.json
 ```
 

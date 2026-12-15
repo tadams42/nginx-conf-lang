@@ -208,8 +208,8 @@ such a change. Refactorings, tests and internal fixes get none; `git log` has th
 
 3. The tag starts `.github/workflows/release.yml`. It checks that the tag is `v` plus the Cargo
    version and that `CHANGELOG.md` has a section for it, builds every target, and publishes the
-   GitHub release with the archives, a `.sha256` file for each, and the two settings
-   schemas (`nginx-conf-lang.schema.json`, `nginx-conf-lang.toml.schema.json`).
+   GitHub release with the archives, a `.sha256` file for each, and the settings file's
+   schema (`nginx-conf-lang.toml.schema.json`).
    The release notes are the version's section of `CHANGELOG.md`. A tag with a `-`
    (`v0.2.0-rc.1`) makes a prerelease, whose notes are the `## unreleased` section. Follow it with `gh run watch`, then check what was published:
 

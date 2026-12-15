@@ -45,8 +45,8 @@ pub struct FmtArgs {
     /// the settings file.
     #[arg(long, value_name = "N", value_parser = width_parser(&Options::LINE_WIDTHS))]
     line_width:     Option<u64>,
-    /// Use this settings file (.toml or .json) for every input instead of looking for
-    /// nginx-conf-lang.toml or nginx-conf-lang.json.
+    /// Use this settings file (TOML) for every input instead of looking for
+    /// .nginx-conf-lang.toml.
     #[arg(long, value_name = "FILE", conflicts_with = "no_config")]
     config:         Option<PathBuf>,
     /// Ignore every settings file.

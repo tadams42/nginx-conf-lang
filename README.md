@@ -162,10 +162,10 @@ An `allow` that no longer suppresses anything is reported, so stale ones don't p
 The project settings file can turn diagnostics off for the whole project, or change their
 severity.
 
-## Project settings: `nginx-conf-lang.toml`
+## Project settings: `.nginx-conf-lang.toml`
 
 Facts about a configuration belong in its repository, where the editor, `fmt` and `check` all read
-them. Put an `nginx-conf-lang.toml` at the top of the project:
+them. Put a `.nginx-conf-lang.toml` at the top of the project:
 
 ```toml
 #:schema https://raw.githubusercontent.com/tadams42/nginx-conf-lang/main/nginx-conf-lang.toml.schema.json
@@ -190,14 +190,12 @@ indent-width = 4
 line-width = 100
 ```
 
-The file can also be JSON, `nginx-conf-lang.json`, with the keys in camelCase as in the editor's
-settings (`pathMappings`, `format.indentStyle`), comments and trailing commas allowed. Either name
-can start with a dot (`.nginx-conf-lang.toml`) to hide the file. When one directory holds more
-than one, the TOML file wins over the JSON one and the hidden name over the plain one; the editor
-marks the others as ignored.
+That name is the only one read, and TOML the only format. The names v0.2.0 also read,
+`nginx-conf-lang.toml`, `.nginx-conf-lang.json` and `nginx-conf-lang.json`, are not read any
+more: rename the file, and convert a JSON one to TOML, with the keys in kebab-case
+(`pathMappings` becomes `path-mappings`, `format.indentStyle` becomes `format.indent-style`).
 
-The `#:schema` line (`"$schema"` in JSON, with `nginx-conf-lang.schema.json`) gives completion
-and validation in editors that support schemas. Editor settings with the same names override the
+The `#:schema` line gives completion and validation in editors that support schemas. Editor settings with the same names override the
 file, except `format`, where the file wins so that the editor formats exactly as
 `nginx-conf fmt` does in CI. Some keys in the schema (`lints`, `extra-directives`) belong to
 features that are not built yet.

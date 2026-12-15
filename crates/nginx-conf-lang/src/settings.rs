@@ -7,10 +7,9 @@
 //! [`Settings::effective`] lays the editor's over the project file's, except for the `format` keys,
 //! where the project file wins (A77).
 //!
-//! [`schema`] derives the schema of the settings file, in either format, from these types. Both are
-//! committed at the repository root (`nginx-conf-lang.schema.json`, and
-//! `nginx-conf-lang.toml.schema.json` with the keys in kebab-case), and a test fails when either is
-//! out of date.
+//! [`schema`] derives the settings file's schema from these types, with the keys in kebab-case. It
+//! is committed at the repository root (`nginx-conf-lang.toml.schema.json`), and a test fails when
+//! it is out of date.
 
 pub mod project;
 
@@ -224,28 +223,22 @@ pub enum Severity {
     Hint,
 }
 
-/// The JSON Schema of the settings file in `format`, as committed in `nginx-conf-lang.schema.json`
-/// and `nginx-conf-lang.toml.schema.json`.
+/// The JSON Schema of the settings file, `.nginx-conf-lang.toml`, as committed in
+/// `nginx-conf-lang.toml.schema.json`.
 ///
-/// Draft 7, which every JSON and TOML editor supports. Besides the settings it allows the
-/// `$schema` key that points an editor at this schema. The TOML one spells the keys in kebab-case
-/// and has no `null`, which TOML lacks: a key is set or left out.
+/// Draft 7, which every TOML editor with schema support reads. Besides the settings it allows the
+/// `$schema` key that points an editor at this schema. It spells the keys in kebab-case and has
+/// no `null`, which TOML lacks: a key is set or left out.
 #[must_use]
-pub fn schema(format: project::Format) -> serde_json::Value {
+pub fn schema() -> serde_json::Value {
     let schema = schemars::generate::SchemaSettings::draft07()
         .into_generator()
         .into_root_schema_for::<Settings>();
     let mut value = schema.to_value();
     tidy_schema(&mut value);
-    if format == project::Format::Toml {
-        tomlify_schema(&mut value);
-    }
-    let name = match format {
-        project::Format::Toml => "nginx-conf-lang.toml",
-        project::Format::Json => "nginx-conf-lang.json",
-    };
+    tomlify_schema(&mut value);
     if let Some(root) = value.as_object_mut() {
-        root.insert("title".to_owned(), name.into());
+        root.insert("title".to_owned(), project::FILE_NAME.into());
         root.insert(
             "description".to_owned(),
             "Project settings of nginx-conf, the language server and checks for nginx \
@@ -497,19 +490,12 @@ mod tests {
 
     use super::*;
 
-    fn schema_text(format: project::Format) -> String {
-        let mut text = serde_json::to_string_pretty(&schema(format)).unwrap();
-        text.push('\n');
-        text
-    }
-
-    /// Run with `UPDATE_EXPECT=1` to rewrite the committed schemas.
+    /// Run with `UPDATE_EXPECT=1` to rewrite the committed schema.
     #[test]
-    fn committed_schemas_are_up_to_date() {
-        expect_file!["../../../nginx-conf-lang.schema.json"]
-            .assert_eq(&schema_text(project::Format::Json));
-        expect_file!["../../../nginx-conf-lang.toml.schema.json"]
-            .assert_eq(&schema_text(project::Format::Toml));
+    fn the_committed_schema_is_up_to_date() {
+        let mut text = serde_json::to_string_pretty(&schema()).unwrap();
+        text.push('\n');
+        expect_file!["../../../nginx-conf-lang.toml.schema.json"].assert_eq(&text);
     }
 
     fn settings(value: serde_json::Value) -> Settings { serde_json::from_value(value).unwrap() }
