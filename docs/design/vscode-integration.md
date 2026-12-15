@@ -81,7 +81,8 @@ binary, and the extension adds the `lsp` argument itself.
 
 - The extension pins an exact server version and bundles it. Users never mix versions unless they
   set `server.path`.
-- The server reports its version in `InitializeResult.serverInfo`. With a custom `server.path`, the
+- The server reports its version in `InitializeResult.serverInfo`, in the same form as
+  `--version` prints it: `0.2.0 (af4ba154f74f)`. With a custom `server.path`, the
   extension logs it and relies on `experimental` capabilities, not on version numbers.
 - Custom request params and results are versioned by adding optional fields only. A breaking change
   gets a new method name (`nginx/simulateRequest2`), and the old one stays for a release.

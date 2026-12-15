@@ -3,6 +3,8 @@
 - fix: `nginx-conf check` without `--root` ignored the `roots` setting of the project settings
   file and discovered roots by scanning instead, so a snippet named `nginx.conf` was checked as a
   root
+- fix: the language server reports the commit it was built from in `serverInfo`, as
+  `--version` does, so the extension's log shows it
 
 ## v0.2.0 (2026-12-14)
 

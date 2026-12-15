@@ -243,7 +243,7 @@ fn serve(connection: &Connection) -> Result<ExitCode, Box<dyn std::error::Error>
         capabilities: capabilities(encoding),
         server_info:  Some(ServerInfo {
             name:    "nginx-conf".to_owned(),
-            version: Some(env!("CARGO_PKG_VERSION").to_owned()),
+            version: Some(crate::VERSION.to_owned()),
         }),
     };
     connection.initialize_finish(id, serde_json::to_value(result)?)?;
