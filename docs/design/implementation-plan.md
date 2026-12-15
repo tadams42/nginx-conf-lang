@@ -151,6 +151,9 @@ Update the status column at the end of each session.
 | S12 | symbol tables, goto, references, rename                          | M5      | S11        | done   |
 | S13 | `check`, document links, signature help, quick fixes             | M5      | S12        | done   |
 | S21 | argument completion                                              | M5      | S13        | done   |
+| S23 | settings file: `.nginx-conf-lang.toml` only (A132)               | M4      | -          | todo   |
+| S24 | nested settings files, one scope each (A133)                     | M4      | S23        | todo   |
+| X3  | extension: one settings file name, pinned server bumped          | -       | S24        | todo   |
 | S22 | include refactorings, `willRenameFiles`                          | M6      | S21        | todo   |
 | S14 | versions, effective values, custom views, regex validation       | M7      | S22        | todo   |
 | S15 | request simulator                                                | M8      | S11        | todo   |
@@ -348,6 +351,113 @@ Every row of the completion table that S8 left out. The database types only abou
 arguments (the slot handlers through `handler-args.toml`, and the `args.toml` overlay), so first
 list which rows the data supports, and bring the gaps (more `Path`, `Enum` or `Ref` kinds) to the
 user before adding overlays. (Done: A114 to A117.)
+
+**S23. One settings file: `.nginx-conf-lang.toml`** (A132). Docs: `language-server.md`
+("Project settings file", "Precedence"), `cli.md`, `formatter.md` (D56), `vscode-integration.md`,
+`README.md`, `docs/development_notes.md`.
+The project settings file is `.nginx-conf-lang.toml` and nothing else: no plain
+`nginx-conf-lang.toml`, no JSON. This removes A128, A129 (several files in one directory, which one
+wins), A131 (the JSON spelling of the file), D102 (`--config` by extension) and A127's name list.
+Decided with it, as defaults to log under Default:
+
+- A leftover `nginx-conf-lang.toml`, `nginx-conf-lang.json` or `.nginx-conf-lang.json` is not read
+  but not silent either: v0.2.0 told people to use those names a day ago. Where the server looks
+  for the settings file, such a file gets a warning on itself ("no longer read: rename it to
+  `.nginx-conf-lang.toml`", converting from JSON for the JSON ones); reuse what A129's shadowed
+  files get today. The CLI prints the same as one line on stderr, once per file, and carries on.
+- `--config PATH` reads any path as TOML; the explicit path is the user's choice. A path ending in
+  `.json` is a usage error (exit 2) saying JSON is no longer read.
+- The JSON project-file reader goes (`settings/project/json.rs`, `jsonc-parser` if nothing else
+  needs it). Trace every use before deleting: D62 renames TOML keys into the JSON spelling in
+  place and reads settings from that tree, and editor settings still arrive in camelCase.
+- `nginx-conf-lang.schema.json` stays and is released as before: it is the schema of the editor's
+  settings now. The extension's `src/manifest.test.ts` checks its declared settings against it, and
+  `.github/workflows/release.yml` and the extension's `scripts/targets.mjs` (`SCHEMA_ASSETS`) name
+  the asset. Its description stops mentioning a project file. `nginx-conf-lang.toml.schema.json`
+  stays the TOML file's schema.
+- D103 (a key in the other spelling warns) stays for TOML: people paste camelCase keys from their
+  VS Code settings.
+
+Tests use `nginx-conf-lang.json` and the plain TOML name in many places (`tests/check.rs`,
+`tests/fmt.rs`, `tests/lsp.rs`, `settings/project.rs`); move them to `.nginx-conf-lang.toml`, and
+test the warning for each leftover name in the server and the CLI. A `breaking:` line in
+`CHANGELOG.md`.
+
+**S24. Nested settings files** (A133). Docs: `language-server.md` ("Where it is found",
+"Precedence"), `workspace-model.md` ("Roots"), `cli.md` (`check`: which roots, the flags),
+`formatter.md` (D56).
+D64 reads the settings file at the top of each workspace folder and no other. A repository backing
+up several servers' configurations side by side breaks that:
+
+```text
+hosted-configs/
+  forgejo.tellus.hr/
+    .nginx-conf-lang.toml          roots = ["etc/nginx/nginx.conf"], /etc/nginx → etc/nginx
+    etc/nginx/nginx.conf           the server's root: include /etc/nginx/sites-enabled/*
+    etc/nginx/sites-enabled/...    → home/tellus/forgejo.tellus.hr/nginx.conf
+    home/tellus/forgejo.tellus.hr/nginx.conf   a snippet: top-level upstream and server
+  npm.tellus.hr/
+    ...                            another server, its own /etc/nginx
+```
+
+Opened at `hosted-configs/`, the editor ignores the nested file, the folder's scan makes the
+snippet a root because of its name, and it gets `wrong-context` errors "(as the root)". One file at
+the top can't help: `pathMappings` belong to the file, not to a root, and `/etc/nginx` means a
+different directory for each server. `nginx-conf check` run inside `forgejo.tellus.hr/` does find
+the nested file (D56's walk up), so the editor and the command line disagree; for formatting they
+already do, since `fmt` takes a nested file's `format` keys and the editor the folder's.
+
+Every settings file is read, and each one's directory is a **scope** of its own:
+
+1. **The nearest file wins, with no merging.** A document's settings come from the nearest
+   `.nginx-conf-lang.toml` above it, as `fmt` (D56) and the editor outside folders (D64) already
+   do; files further up don't add to it. Merging, as `.editorconfig` does, would save repeating
+   `format` and `diagnostics`, but needs merge rules for every key (merging `roots` means nothing)
+   and a marker to stop it. An explicit `extend = "../.nginx-conf-lang.toml"` can come later if
+   the repetition hurts.
+2. **A scope owns its subtree.** The folder's scan for `nginx.conf` doesn't enter a directory that
+   holds a settings file. There that file's `roots` decide, or, without `roots`, the scan runs
+   again with that file's `pathMappings`. The walk up from an open file stops at the top of its
+   scope. A `roots` entry naming a file inside a nested scope gets a warning on the entry and is
+   ignored, so a root never has two sets of mappings.
+3. **Settings about the running nginx come from the root's scope, settings about a file from the
+   file's own.** A root may include a file in another scope, such as shared snippets at the top of
+   the repository. `version`, `modules`, `pathMappings` and `extraDirectives` describe the nginx the
+   root is started with, so they come from the root's scope; a file two roots reach is checked once
+   per root, as now. `format` and `diagnostics` come from the file's own scope, so a file formats as
+   `fmt` formats it and its diagnostics don't change with who includes it.
+4. **The editor settings `roots` and `pathMappings` apply to the folder's scope only.** They are
+   written relative to the workspace folder, and applied everywhere one setting would override
+   every server's mappings. The other editor settings override every scope as they override the one
+   file now; `format` keeps A77, the file winning.
+5. **`check` builds the same scopes as the editor.** The walk up from the current directory (D56)
+   still finds the current directory's own scope; in addition, the walk that scans for
+   `nginx.conf` (which respects `.gitignore`) finds the settings files below, one scope each.
+   `--root` and `--path-mapping` describe one configuration, so they turn nested discovery off and
+   the scope is the current directory's, as `--root` turns the scan off now. `--config` uses one
+   file for everything, as in `fmt`, and `--no-config` none.
+
+What follows without a decision: `nginx/status` already names the settings file covering a
+document, so the extension's status bar needs no change; D64's `**/` watch glob already covers
+nested files. Log 1 to 5 in the decision log (A133 is the summary row; D64 is superseded inside
+folders, D56 unchanged), and much of L7 is answered: configurations for different nginx versions
+in separate directories get a `version` each.
+
+Acceptance: the layout above, as a temporary tree in `tests/check.rs` (run from `hosted-configs/`,
+the snippet checked inside `http`, no `wrong-context`) and in `tests/lsp.rs` (workspace folder one
+level above the nested file, same result for the opened snippet, and `nginx/status` naming the
+nested file). Then run the release build over the real tree,
+`~/projects/tellus-build-repositories/hosted-configs/`, from its top and from inside
+`forgejo.tellus.hr/`, and report the output. A `feat:` line in `CHANGELOG.md`.
+
+**X3. One settings file name in the extension** (run in the extension's own repository, after a
+server release with S23 and S24). Docs: its `docs/design.md`, `README.md`, and this repository's
+`language-server.md` ("Project settings file").
+Drop the `jsonc` language entry for the settings file and `jsonValidation`; cut `tomlValidation`'s
+`fileMatch` down to `.nginx-conf-lang.toml` (and `src/manifest.test.ts` with it); keep the bundled
+`nginx-conf-lang.schema.json`, now the editor settings' schema. Bump `serverVersion` and the pinned
+`tomlValidation` URL together, to a server release that exists. A `breaking:` line in its
+`CHANGELOG.md`.
 
 **S22. Include refactorings.** Docs: `roadmap.md` (M6), `language-server.md` ("Refactorings"), `workspace-model.md`
 (roots, path mappings).

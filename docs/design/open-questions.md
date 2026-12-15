@@ -24,6 +24,10 @@ needs it.
 
 L8 was settled on 2026-12-11: a byte order mark is an error, since nginx rejects the file (A39).
 
+L9 was settled on 2026-12-15: every settings file is read, each one's directory a scope of its own
+(A133), and the file is `.nginx-conf-lang.toml` only (A132). The proposal, with the reasoning for
+each part, is the prompt of S24 in [implementation-plan.md](implementation-plan.md).
+
 ## Data and project
 
 P1 to P3 were settled on 2026-12-10: the nginx.org docs are 2-clause BSD (D14), settings use the

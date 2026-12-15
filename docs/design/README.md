@@ -166,6 +166,8 @@ the linked document, and the ones most worth a second look are repeated in
 | A129 | several settings files in one dir    | the first of `.nginx-conf-lang.toml`, `nginx-conf-lang.toml`, `.nginx-conf-lang.json`, `nginx-conf-lang.json`; the others warn (2026-12-14)                           |
 | A130 | TOML key spelling                    | kebab-case (`check-paths`, `format.indent-style`); keys of `path-mappings`, `diagnostics.severity` are data, unchanged (2026-12-14)                                   |
 | A131 | JSON key spelling                    | camelCase, as before and as the editor's settings; two schemas, one per format (language-server.md, 2026-12-14)                                                       |
+| A132 | settings file: one name, TOML        | `.nginx-conf-lang.toml` only: no plain name, no JSON; the other three names warn. Supersedes A127 to A129, A131 (S23, 2026-12-15)                                     |
+| A133 | nested settings files                | each file read, its directory a scope owning its subtree; nearest file wins, unmerged; supersedes D64 in folders (S24, 2026-12-15)                                    |
 
 ### Default (overrule freely)
 
