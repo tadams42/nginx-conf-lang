@@ -1,5 +1,7 @@
 ## unreleased
 
+## v0.3.0 (2026-12-15)
+
 - breaking: the project settings file is `.nginx-conf-lang.toml` only. `nginx-conf-lang.toml`,
   `.nginx-conf-lang.json` and `nginx-conf-lang.json` are no longer read: rename the file, and
   convert a JSON one to TOML, with the keys in kebab-case. `--config` reads any path as TOML.
