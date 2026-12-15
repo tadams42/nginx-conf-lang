@@ -109,11 +109,12 @@ jobs:
           - target: aarch64-unknown-linux-musl
             os: ubuntu-latest
             run: qemu-aarch64
+          # Both pinned: on 2026-12-15 `macos-latest` gave a job no runner four times out of five
+          # (cancelled after 15 minutes queued), while `macos-15` ran at once. It is arm64, so
+          # x86_64 runs under Rosetta.
           - target: x86_64-apple-darwin
-            os: macos-latest
+            os: macos-15
             run: arch -x86_64
-          # Pinned: on 2026-12-15 `macos-latest` never gave this job a runner (cancelled after
-          # 15 minutes queued, three times), while the x86_64 one above got one each time.
           - target: aarch64-apple-darwin
             os: macos-15
             run: ""
