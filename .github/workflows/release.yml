@@ -112,8 +112,10 @@ jobs:
           - target: x86_64-apple-darwin
             os: macos-latest
             run: arch -x86_64
+          # Pinned: on 2026-12-15 `macos-latest` never gave this job a runner (cancelled after
+          # 15 minutes queued, three times), while the x86_64 one above got one each time.
           - target: aarch64-apple-darwin
-            os: macos-latest
+            os: macos-15
             run: ""
           - target: x86_64-pc-windows-msvc
             os: windows-latest
