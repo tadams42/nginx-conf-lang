@@ -153,7 +153,7 @@ Update the status column at the end of each session.
 | S21 | argument completion                                              | M5      | S13        | done   |
 | S23 | settings file: `.nginx-conf-lang.toml` only (A132)               | M4      | -          | done   |
 | S24 | nested settings files, one scope each (A133)                     | M4      | S23        | done   |
-| X3  | extension: one settings file name, pinned server bumped          | -       | S24        | todo   |
+| X3  | extension: one settings file name, pinned server bumped          | -       | S24        | done   |
 | S22 | include refactorings, `willRenameFiles`                          | M6      | S21        | todo   |
 | S14 | versions, effective values, custom views, regex validation       | M7      | S22        | todo   |
 | S15 | request simulator                                                | M8      | S11        | todo   |
